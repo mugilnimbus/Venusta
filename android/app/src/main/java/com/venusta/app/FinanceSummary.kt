@@ -240,10 +240,10 @@ fun accountBalances(state: FinanceState, asOf: LocalDate = LocalDate.now()): Map
     return balances.toList().sortedBy { it.first }.toMap()
 }
 
-private fun FriendGroup.currentName(cachedName: String, userId: String?): String =
+internal fun FriendGroup.currentName(cachedName: String, userId: String?): String =
     userId?.let { id -> memberAccounts.firstOrNull { it.userId == id }?.displayName } ?: cachedName
 
-private fun FriendGroup.participantNames(entry: SharedExpense): List<String> =
+internal fun FriendGroup.participantNames(entry: SharedExpense): List<String> =
     if (entry.participantUserIds.size == entry.participants.size) {
         entry.participants.indices.map { index -> currentName(entry.participants[index], entry.participantUserIds[index]) }
     } else entry.participants

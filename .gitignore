@@ -68,3 +68,6 @@ captures/
 Thumbs.db
 Desktop.ini
 __pycache__/
+
+# Slice worktrees
+.worktrees/

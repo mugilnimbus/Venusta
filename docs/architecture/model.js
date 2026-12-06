@@ -161,7 +161,9 @@ window.ARCH_MODEL = {
               children: [
                 { id: 'start', kind: 'event', name: 'First start after the update', trigger: 'The app starts and finds the ledger saved as one block' },
                 { id: 'convert', kind: 'step', name: 'Convert records', in: 'ledger_state', out: 'transaction',
-                  does: 'Turns every account, entry, loan, group entry and investment entry into transactions and postings.' },
+                  does: 'Turns every account, entry, loan, group entry and investment entry into transactions and postings.',
+                  rules: ['Every balance from the postings must equal today\'s balance, or the difference is listed', 'A record that cannot be converted is listed with its reason, never dropped'],
+                  code: 'android/app/src/main/java/com/venusta/app/LedgerConversion.kt' },
                 { id: 'match', kind: 'decision', name: 'Balances match?', test: 'every balance from the new rows equals the balance from the old block',
                   branches: { match: 'phone.ledger.migrate.retire', otherwise: 'phone.ledger.migrate.keep' } },
                 { id: 'retire', kind: 'step', name: 'Use the new rows', in: 'transaction', out: 'none',
