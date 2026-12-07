@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -29,6 +31,67 @@ interface SnapshotDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(snapshot: AppSnapshot)
+
+    /** Removes the old single block after its records were moved into rows. */
+    @Query("DELETE FROM app_snapshot")
+    fun delete()
+}
+
+/** One encrypted record of a FinanceState list. Rows of one list share listKey; position orders them (ascending). */
+@Entity(tableName = "ledger_records", indices = [Index("listKey")])
+data class LedgerRecordRow(
+    @PrimaryKey val recordKey: String,
+    val listKey: String,
+    val position: Long,
+    val ciphertext: String
+)
+
+/** FinanceState without its record lists (profile, theme, panels, privacy, schemaVersion). */
+@Entity(tableName = "ledger_settings")
+data class LedgerSettingsRow(@PrimaryKey val id: Int = 1, val ciphertext: String)
+
+/** One encrypted pending operation, held operation, or entityVersions entry. */
+@Entity(tableName = "sync_records", indices = [Index("listKey")])
+data class SyncRecordRow(
+    @PrimaryKey val recordKey: String,
+    val listKey: String,
+    val position: Long,
+    val ciphertext: String
+)
+
+/** LocalSyncState without pending, held and entityVersions. */
+@Entity(tableName = "sync_settings")
+data class SyncSettingsRow(@PrimaryKey val id: Int = 1, val ciphertext: String)
+
+data class RecordPosition(val recordKey: String, val position: Long)
+data class RecordCiphertext(val recordKey: String, val ciphertext: String)
+
+/** Plain row access for LedgerStore. Callers pass at most 500 keys per IN list (SQLite's 999-variable limit on old phones). */
+@Dao
+interface LedgerRowsDao {
+    @Query("SELECT * FROM ledger_settings WHERE id = 1") fun ledgerSettings(): LedgerSettingsRow?
+    @Upsert fun upsertLedgerSettings(row: LedgerSettingsRow)
+    @Query("DELETE FROM ledger_settings") fun clearLedgerSettings(): Int
+    @Query("SELECT * FROM ledger_records ORDER BY listKey, position") fun allLedgerRecords(): List<LedgerRecordRow>
+    @Query("SELECT recordKey, position FROM ledger_records WHERE listKey = :listKey") fun ledgerPositions(listKey: String): List<RecordPosition>
+    @Query("SELECT recordKey, ciphertext FROM ledger_records WHERE recordKey IN (:keys) AND substr(ciphertext, 1, 4) = 'lv1:'")
+    fun ledgerFileMarkers(keys: List<String>): List<RecordCiphertext>
+    @Upsert fun upsertLedgerRecords(rows: List<LedgerRecordRow>)
+    @Query("DELETE FROM ledger_records WHERE recordKey IN (:keys)") fun deleteLedgerRecords(keys: List<String>): Int
+    @Query("DELETE FROM ledger_records") fun clearLedgerRecords(): Int
+    @Query("SELECT COUNT(*) FROM ledger_records") fun countLedgerRecords(): Int
+
+    @Query("SELECT * FROM sync_settings WHERE id = 1") fun syncSettings(): SyncSettingsRow?
+    @Upsert fun upsertSyncSettings(row: SyncSettingsRow)
+    @Query("DELETE FROM sync_settings") fun clearSyncSettings(): Int
+    @Query("SELECT * FROM sync_records ORDER BY listKey, position") fun allSyncRecords(): List<SyncRecordRow>
+    @Query("SELECT recordKey, position FROM sync_records WHERE listKey = :listKey") fun syncPositions(listKey: String): List<RecordPosition>
+    @Query("SELECT recordKey, ciphertext FROM sync_records WHERE recordKey IN (:keys) AND substr(ciphertext, 1, 4) = 'lv1:'")
+    fun syncFileMarkers(keys: List<String>): List<RecordCiphertext>
+    @Upsert fun upsertSyncRecords(rows: List<SyncRecordRow>)
+    @Query("DELETE FROM sync_records WHERE recordKey IN (:keys)") fun deleteSyncRecords(keys: List<String>): Int
+    @Query("DELETE FROM sync_records") fun clearSyncRecords(): Int
+    @Query("SELECT COUNT(*) FROM sync_records") fun countSyncRecords(): Int
 }
 
 @Database(
@@ -39,20 +102,25 @@ interface SnapshotDao {
         AssistantPendingConfirmationEntity::class,
         AssistantActionReceiptEntity::class,
         JournalEntryEntity::class,
-        JournalPostingEntity::class
+        JournalPostingEntity::class,
+        LedgerRecordRow::class,
+        LedgerSettingsRow::class,
+        SyncRecordRow::class,
+        SyncSettingsRow::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun snapshots(): SnapshotDao
     abstract fun assistant(): AssistantDao
+    abstract fun ledgerRows(): LedgerRowsDao
 
     companion object {
         @Volatile private var instance: FinanceDatabase? = null
         fun get(context: Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "venusta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build().also { instance = it }
         }
 
@@ -73,6 +141,18 @@ abstract class FinanceDatabase : RoomDatabase() {
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE assistant_messages ADD COLUMN undoCiphertext TEXT")
+            }
+        }
+
+        /** One encrypted row per record. app_snapshot stays until LedgerStore.moveFromSnapshot has verified the move. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_records` (`recordKey` TEXT NOT NULL, `listKey` TEXT NOT NULL, `position` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`recordKey`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_records_listKey` ON `ledger_records` (`listKey`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_settings` (`id` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sync_records` (`recordKey` TEXT NOT NULL, `listKey` TEXT NOT NULL, `position` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`recordKey`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_records_listKey` ON `sync_records` (`listKey`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sync_settings` (`id` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`id`))")
             }
         }
 

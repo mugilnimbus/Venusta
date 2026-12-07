@@ -10,7 +10,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypts the local ledger before it is written to Room. The key never leaves Android Keystore. */
-internal class LocalCipher {
+internal class LocalCipher : RecordCipher {
     private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private fun key(): SecretKey {
@@ -30,19 +30,19 @@ internal class LocalCipher {
         }
     }
 
-    fun encrypt(plainText: String): String {
+    override fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val packed = cipher.iv + cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val packed = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(packed, Base64.NO_WRAP)
     }
 
-    fun decrypt(encoded: String): String {
-        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+    override fun decrypt(cipher: String): String {
+        val packed = Base64.decode(cipher, Base64.NO_WRAP)
         require(packed.size > IV_BYTES) { "Encrypted local data is incomplete" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, packed.copyOfRange(0, IV_BYTES)))
-        return cipher.doFinal(packed.copyOfRange(IV_BYTES, packed.size)).toString(Charsets.UTF_8)
+        val aes = Cipher.getInstance(TRANSFORMATION)
+        aes.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, packed.copyOfRange(0, IV_BYTES)))
+        return aes.doFinal(packed.copyOfRange(IV_BYTES, packed.size)).toString(Charsets.UTF_8)
     }
 
     private companion object {

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.time.LocalDate
@@ -32,14 +33,17 @@ class FinanceRepository private constructor(context: Context) {
     private val database = FinanceDatabase.get(context)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val localCipher = LocalCipher()
-    private val initialSnapshot = loadOrMigrate()
-    private val initialFinance = runCatching { decodeFinance(snapshotFinance(initialSnapshot)) }
-    private val initialSync = runCatching { decodeSync(snapshotSync(initialSnapshot)) }
-    private val _localDataError = MutableStateFlow(initialFinance.exceptionOrNull()?.message ?: initialSync.exceptionOrNull()?.message)
+    private val ledgerStore = LedgerStore(database, localCipher, FolderAttachmentFiles(File(context.filesDir, "ledger-attachments")))
+    private val startup = openLedger()
+    /** ROWS: one row per record. SNAPSHOT: the old single block, kept for this run when the one-time move did not happen. */
+    private val storage = startup.storage
+    /** What the rows hold now: the `before` of the next save. Changes only after a commit. */
+    @Volatile private var lastSaved: StoredLedger? = startup.saved
+    private val _localDataError = MutableStateFlow(startup.error)
     val localDataError: StateFlow<String?> = _localDataError.asStateFlow()
-    private val _state = MutableStateFlow(initialFinance.getOrElse { FinanceState() })
+    private val _state = MutableStateFlow(startup.finance ?: FinanceState())
     val state: StateFlow<FinanceState> = _state.asStateFlow()
-    private val _syncState = MutableStateFlow(initialSync.getOrElse { LocalSyncState() })
+    private val _syncState = MutableStateFlow(startup.sync ?: LocalSyncState())
     val syncState: StateFlow<LocalSyncState> = _syncState.asStateFlow()
 
     /**
@@ -100,9 +104,9 @@ class FinanceRepository private constructor(context: Context) {
         )
         val completed = runBlocking {
             withContext(Dispatchers.IO) {
-                database.runInTransaction<AssistantCommandReceipt> {
-                    existingReceipt()?.let { return@runInTransaction it }
-                    database.snapshots().save(encryptedSnapshot(next, nextSync))
+                ledgerStore.inTransaction<AssistantCommandReceipt> {
+                    existingReceipt()?.let { return@inTransaction it }
+                    writeLedger(next, nextSync)
                     if (spec.postings.isNotEmpty()) {
                         assistant.insertJournalEntry(
                             JournalEntryEntity(journalId, spec.commandId, localCipher.encrypt(spec.journalDescription), spec.journalEpochDay, now)
@@ -118,6 +122,7 @@ class FinanceRepository private constructor(context: Context) {
             }
         }
         if (!completed.duplicate) {
+            rememberSaved(next, nextSync)
             _state.value = next
             _syncState.value = nextSync
             _localDataError.value = null
@@ -362,10 +367,56 @@ class FinanceRepository private constructor(context: Context) {
         check(_localDataError.value == null) { "Local data is locked for recovery and was not overwritten" }
     }
 
-    private fun persist(state: FinanceState, sync: LocalSyncState) = runBlocking {
+    @Synchronized
+    private fun persist(state: FinanceState, sync: LocalSyncState) {
+        runBlocking {
+            withContext(Dispatchers.IO) {
+                ledgerStore.inTransaction { writeLedger(state, sync) }
+            }
+        }
+        rememberSaved(state, sync)
+    }
+
+    /** Writes the ledger inside the caller's LedgerStore transaction: changed rows, or the old block for this run. */
+    private fun writeLedger(state: FinanceState, sync: LocalSyncState) {
+        when (storage) {
+            LedgerStorage.ROWS -> ledgerStore.save(lastSaved, StoredLedger(state, sync))
+            LedgerStorage.SNAPSHOT -> database.snapshots().save(encryptedSnapshot(state, sync))
+        }
+    }
+
+    /** Call only after the transaction that wrote [state] and [sync] committed. */
+    private fun rememberSaved(state: FinanceState, sync: LocalSyncState) {
+        if (storage == LedgerStorage.ROWS) lastSaved = StoredLedger(state, sync)
+    }
+
+    /**
+     * Loads the ledger rows. On the first start after the update there are none: the old block is read as before
+     * and moved into rows once (LedgerStore.moveFromSnapshot). When the move is refused, this run keeps the block.
+     */
+    private fun openLedger(): Startup = runBlocking {
         withContext(Dispatchers.IO) {
-            database.runInTransaction {
-                database.snapshots().save(encryptedSnapshot(state, sync))
+            val stored = try {
+                ledgerStore.load()
+            } catch (error: LedgerStoreException) {
+                return@withContext Startup(LedgerStorage.ROWS, saved = null, finance = null, sync = null, error = error.message)
+            }
+            if (stored != null) {
+                val finance = runCatching { normalizeFinanceState(stored.finance) }
+                return@withContext Startup(LedgerStorage.ROWS, stored, finance.getOrNull(), stored.sync, finance.exceptionOrNull()?.message)
+            }
+            val snapshot = loadOrMigrate()
+            val rawFinance = runCatching { decodeFinanceJson(snapshotFinance(snapshot)) }
+            val finance = rawFinance.mapCatching(::normalizeFinanceState)
+            val sync = runCatching { decodeSync(snapshotSync(snapshot)) }
+            val error = finance.exceptionOrNull()?.message ?: sync.exceptionOrNull()?.message
+            if (finance.isFailure || sync.isFailure) {
+                return@withContext Startup(LedgerStorage.SNAPSHOT, null, finance.getOrNull(), sync.getOrNull(), error)
+            }
+            val decoded = StoredLedger(rawFinance.getOrThrow(), sync.getOrThrow())
+            when (ledgerStore.moveFromSnapshot(decoded)) {
+                MoveResult.Moved -> Startup(LedgerStorage.ROWS, decoded, finance.getOrThrow(), decoded.sync, null)
+                is MoveResult.Kept -> Startup(LedgerStorage.SNAPSHOT, null, finance.getOrThrow(), decoded.sync, null)
             }
         }
     }
@@ -412,10 +463,10 @@ class FinanceRepository private constructor(context: Context) {
     private fun snapshotSync(snapshot: AppSnapshot): String = snapshot.syncStateCiphertext?.let(localCipher::decrypt)
         ?: snapshot.syncStateJson
 
-    private fun decodeFinance(raw: String): FinanceState = normalizeFinanceState(
-        runCatching { json.decodeFromString<FinanceState>(raw) }
-            .getOrElse { throw IllegalStateException("Local finance data is unreadable. It was not replaced or erased.", it) }
-    )
+    private fun decodeFinance(raw: String): FinanceState = normalizeFinanceState(decodeFinanceJson(raw))
+
+    private fun decodeFinanceJson(raw: String): FinanceState = runCatching { json.decodeFromString<FinanceState>(raw) }
+        .getOrElse { throw IllegalStateException("Local finance data is unreadable. It was not replaced or erased.", it) }
 
     /**
      * Upgrades legacy name-based account references to stable IDs. Unknown legacy
@@ -535,6 +586,16 @@ class FinanceRepository private constructor(context: Context) {
         )
     }
 }
+
+private enum class LedgerStorage { ROWS, SNAPSHOT }
+
+private class Startup(
+    val storage: LedgerStorage,
+    val saved: StoredLedger?,
+    val finance: FinanceState?,
+    val sync: LocalSyncState?,
+    val error: String?
+)
 
 internal fun PendingOperation.entityKey(): String = "$scopeType:$scopeId:$entityType:$entityId"
 private fun SyncChange.entityKey(): String = "$scopeType:$scopeId:$entityType:$entityId"

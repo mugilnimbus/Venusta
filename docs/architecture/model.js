@@ -126,7 +126,8 @@ window.ARCH_MODEL = {
                   branches: { open: 'phone.ledger.write.diff', otherwise: 'app.main.notice (ui)' } },
                 { id: 'diff', kind: 'step', name: 'Find changed records', in: 'transaction', out: 'record_change',
                   does: 'Compares the records before and after the change by ID and lists only those that differ.',
-                  rules: ['The saved rows must always rebuild the same ledger as in memory (tested)'] },
+                  rules: ['The saved rows must always rebuild the same ledger as in memory (tested)'],
+                  code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' },
                 { id: 'totals', kind: 'step', name: 'Update monthly totals', in: 'record_change', out: 'period_total',
                   does: 'Takes the old postings out of their account-months and adds the new ones.',
                   rules: ['An edit changes at most four account-months', 'A change to an account opening, an account name or the owner name rebuilds that account', 'At start, a full rebuild in the background checks the totals'] },
@@ -138,7 +139,7 @@ window.ARCH_MODEL = {
                   does: 'Encrypts and writes only the changed records, their monthly totals, the outbox and the earlier versions, in one database transaction.',
                   rules: ['AES-GCM with a key kept in the Android Keystore, one row per record', 'Every edit and delete keeps the earlier version'],
                   failure: 'A failed write leaves every row as it was; an unreadable database locks the app and never resets the records.',
-                  code: 'android/app/src/main/java/com/venusta/app/data/LocalCipher.kt' }
+                  code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' }
               ] },
             { id: 'read', kind: 'group', name: 'Read', does: 'Calculates balances from monthly totals and converts them to the home currency.',
               children: [
