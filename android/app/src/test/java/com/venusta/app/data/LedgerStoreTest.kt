@@ -545,7 +545,21 @@ class LedgerStoreTest {
     // ---------------------------------------------------------------- 8. Migration 5 -> 6 -> 7
 
     @Test
-    fun test_migration_5_to_7_keeps_the_app_snapshot_row_and_adds_the_record_and_totals_tables() {
+    fun test_history_keeps_earlier_versions_newest_first_and_encrypted() {
+        val first = com.venusta.app.RecordChange("TRANSACTION", "SELF", "tx-1", "{\"amountMinor\":1}", "{\"amountMinor\":2}")
+        val second = first.copy(before = first.after, after = null)
+        store.saveHistory(listOf(first), 1_000)
+        store.saveHistory(listOf(second, first.copy(id = "tx-new", before = null)), 2_000)
+        assertEquals(listOf(2_000L to second, 1_000L to first), store.history("TRANSACTION", "SELF", "tx-1"))
+        assertTrue("a created record has no earlier version", store.history("TRANSACTION", "SELF", "tx-new").isEmpty())
+        val raw = database.openHelper.readableDatabase.query("SELECT ciphertext FROM record_history").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        assertTrue("expected no plain record text in history rows", raw.none { "amountMinor" in it })
+        store.clearHistory()
+        assertTrue(store.history("TRANSACTION", "SELF", "tx-1").isEmpty())
+    }
+
+    @Test
+    fun test_migration_5_to_8_keeps_the_app_snapshot_row_and_adds_the_record_totals_and_history_tables() {
         // Contract acceptance 8: a version 5 database with an app_snapshot row opens at the current version (7) and keeps the row.
         val context = RuntimeEnvironment.getApplication()
         resetDatabaseSingleton()
@@ -570,10 +584,10 @@ class LedgerStoreTest {
             val tables = migrated.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { c ->
                 buildSet { while (c.moveToNext()) add(c.getString(0)) }
             }
-            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "ledger_totals")) {
+            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "ledger_totals", "record_history")) {
                 assertTrue("expected table $table after migration, actual $tables", table in tables)
             }
-            assertEquals("expected database version 7", 7, migrated.openHelper.readableDatabase.version)
+            assertEquals("expected database version 8", 8, migrated.openHelper.readableDatabase.version)
             assertNull("expected no saved totals yet, so the app builds them", LedgerStore(migrated, cipher, files).loadTotals())
             assertNull("expected no ledger rows yet, so the app runs the move", LedgerStore(migrated, cipher, files).load())
         } finally {

@@ -29,7 +29,8 @@ fun ActivityDetailSheet(
     state: FinanceState,
     onDismiss: () -> Unit,
     onEdit: (() -> Unit)?,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    history: List<Pair<Long, com.venusta.app.RecordChange>> = emptyList()
 ) {
     val explanation = explainActivity(activity, state)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -86,6 +87,7 @@ fun ActivityDetailSheet(
                         }
                     }
                 }
+                RecordHistoryList(history)
                 Spacer(Modifier.height(4.dp))
             }
             HorizontalDivider()

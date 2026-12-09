@@ -182,39 +182,10 @@ data class PostedJournalEntry(
     val sourceId: CanonicalId,
     val postings: List<JournalPosting>,
     val postedAtEpochMillis: Long,
+    /** Older data only: corrections are edits in place with kept history (Q-02, M-08), never reversal entries. */
     val reversesEntryId: CanonicalId? = null,
     val reversedByEntryId: CanonicalId? = null
-) {
-    fun reversal(
-        newEntryId: CanonicalId,
-        newSourceId: CanonicalId,
-        newPostingIds: List<CanonicalId>,
-        moment: BusinessMoment,
-        description: String = "Reversal: ${this.description}"
-    ): JournalDraft {
-        require(reversedByEntryId == null) { "a posted entry can be reversed only once" }
-        require(newPostingIds.size == postings.size) { "one reversal posting ID is required per original posting" }
-        return JournalDraft(
-            id = newEntryId,
-            bookId = bookId,
-            moment = moment,
-            description = description,
-            sourceType = JournalSourceType.REVERSAL,
-            sourceId = newSourceId,
-            postings = postings.zip(newPostingIds).map { (posting, id) ->
-                JournalPostingDraft(
-                    id = id,
-                    accountId = posting.accountId,
-                    amount = -posting.amount,
-                    categoryId = posting.categoryId,
-                    counterpartyId = posting.counterpartyId,
-                    dimensionRefs = posting.dimensionRefs
-                )
-            },
-            reversesEntryId = id
-        )
-    }
-}
+)
 
 /** Correlates separately balanced entries when value crosses accounting books. */
 @Serializable
@@ -243,14 +214,6 @@ data class LedgerJournal(
         require(!entries.containsKey(draft.id)) { "journal entry ID already exists" }
         val posted = draft.post(accounts, postedAtEpochMillis)
         return copy(entries = entries + (posted.id to posted))
-    }
-
-    fun reverse(originalId: CanonicalId, reversal: JournalDraft, postedAtEpochMillis: Long): LedgerJournal {
-        val original = entries[originalId] ?: error("journal entry does not exist")
-        require(original.reversedByEntryId == null) { "journal entry is already reversed" }
-        require(reversal.reversesEntryId == originalId) { "reversal must link to the original entry" }
-        val posted = reversal.post(accounts, postedAtEpochMillis)
-        return copy(entries = entries + (originalId to original.copy(reversedByEntryId = posted.id)) + (posted.id to posted))
     }
 
     fun accountBalance(accountId: CanonicalId, throughEpochDay: Long = Long.MAX_VALUE): Money {

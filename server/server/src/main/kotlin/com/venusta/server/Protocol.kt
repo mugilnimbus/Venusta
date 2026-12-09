@@ -66,6 +66,10 @@ data class AuthUser(val userId: UUID, val username: String, val displayName: Str
     val id: String, val amountMinor: Long, val fromAccount: String, val toAccount: String, val epochDay: Long, val note: String = "",
     val receivedMinor: Long? = null
 )
+@Serializable internal data class BalanceCheckPayload(
+    val id: String, val accountId: String, val epochDay: Long, val statedMinor: Long, val note: String = ""
+)
+@Serializable internal data class MonthLockPayload(val id: String, val month: String, val lockedAtEpochMillis: Long = 0)
 @Serializable internal data class ExchangeRatePayload(
     val id: String, val epochDay: Long, val base: String, val quote: String, val rate: String, val note: String = ""
 )

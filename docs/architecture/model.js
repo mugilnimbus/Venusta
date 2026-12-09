@@ -153,10 +153,12 @@ window.ARCH_MODEL = {
                   rules: ['Balances at the rate of the report date; income and spending at the rate of their own date (IAS 21)', 'Rates are the ones the user entered and the ones transfers between currencies used; the latest on or before the date, never a later one', 'A currency without a rate is listed as missing, never converted at a guessed rate', 'Amounts stay in hundredths of their own currency; a conversion rounds half-even to hundredths', 'Planned: the screens show these totals (today they still add up balances without converting)'],
                   code: 'android/app/src/main/java/com/venusta/app/Currencies.kt' },
                 { id: 'statement', kind: 'step', name: 'Monthly statement', in: 'period_total', out: 'statement',
-                  does: 'Shows one account for one month: balance before, the postings, balance after (Issue #34).' },
+                  does: 'Shows one account for one month: balance before, the postings, balance after (Issue #34).',
+                  code: 'android/app/src/main/java/com/venusta/app/LedgerChecks.kt' },
                 { id: 'check', kind: 'step', name: 'Balance check', in: 'balance_check', out: 'check_result',
                   does: 'Compares a balance from a bank or lender statement with the calculated balance and shows the difference.',
-                  rules: ['A balance check never changes a balance'] }
+                  rules: ['A balance check never changes a balance', 'The user can set the opening from a check when the check is on or after the tracking start and the opening stays zero or more', 'Moving the tracking start earlier keeps the old start balance as a check', 'A locked month refuses any added, edited or deleted record dated in it; locks and checks stay free', 'Each local edit or delete keeps the earlier version, encrypted, with the time it changed'],
+                  code: 'android/app/src/main/java/com/venusta/app/LedgerChecks.kt' }
               ] },
             { id: 'lock', kind: 'step', name: 'Month lock', in: 'month_lock', out: 'none',
                   does: 'Saves which months are locked. A locked month refuses entries, edits and deletes dated in it.' },

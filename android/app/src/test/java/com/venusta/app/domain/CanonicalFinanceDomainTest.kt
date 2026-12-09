@@ -95,32 +95,6 @@ class CanonicalFinanceDomainTest {
     }
 
     @Test
-    fun `posted history is corrected with an exact linked reversal`() {
-        val owner = id("owner")
-        val book = LedgerBook(id("book"), LedgerBookType.PERSONAL, ScopeRef(ScopeType.PERSONAL, owner), "Personal", eur)
-        val bank = LedgerAccount(id("bank"), book.id, "ASSET.BANK", "Bank", LedgerAccountClass.ASSET, LedgerAccountSubtype.BANK, eur)
-        val food = LedgerAccount(id("food"), book.id, "EXPENSE.FOOD", "Food", LedgerAccountClass.EXPENSE, LedgerAccountSubtype.CATEGORY_EXPENSE, eur)
-        val accounts = listOf(bank, food).associateBy { it.id }
-        val original = JournalDraft(
-            id("original"), book.id, moment("2026-08-25"), "Wrong expense", JournalSourceType.TRANSACTION, id("transaction"),
-            listOf(
-                JournalPostingDraft(id("original-1"), food.id, Money(1_000, eur)),
-                JournalPostingDraft(id("original-2"), bank.id, Money(-1_000, eur))
-            )
-        )
-        val posted = original.post(accounts, 1_777_000_000_000L)
-        val reversal = posted.reversal(id("reversal"), id("reversal-source"), listOf(id("reversal-1"), id("reversal-2")), moment("2026-08-26"))
-
-        val journal = LedgerJournal(mapOf(book.id to book), accounts)
-            .post(original, 1_777_000_000_000L)
-            .reverse(original.id, reversal, 1_777_000_000_100L)
-
-        assertEquals(0L, journal.accountBalance(bank.id).minor)
-        assertEquals(reversal.id, journal.entries[original.id]?.reversedByEntryId)
-        assertTrue(runCatching { journal.reverse(original.id, reversal.copy(id = id("second-reversal")), 1_777_000_000_200L) }.isFailure)
-    }
-
-    @Test
     fun `domain records enforce exact allocations payments and occurrence links`() {
         val transactionId = id("transaction")
         val allocation = TransactionAllocationRecord(id("allocation"), transactionId, 0, id("category"), Money(1_500, eur), "Food")

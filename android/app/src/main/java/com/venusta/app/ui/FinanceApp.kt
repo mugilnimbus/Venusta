@@ -110,6 +110,11 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
         val bottomDestinations = remember { AppTab.entries.filterNot { it == AppTab.SETTINGS } }
 
         LaunchedEffect(Unit) { viewModel.syncNow() }
+        // M-14: say why a change in a locked month did nothing.
+        val refused by viewModel.refusedChange.collectAsStateWithLifecycle()
+        LaunchedEffect(refused) {
+            refused?.let { snackbarHostState.showSnackbar(it, withDismissAction = true); viewModel.clearRefusedChange() }
+        }
         // Other phones and group members change shared data too: pull when the app returns to the
         // foreground and once a minute while it stays there. Stops while the app is in the background.
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -191,7 +196,8 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                     onDeleteLoanPayment = viewModel::deleteLoanPayment,
                     onEditLoanPayment = { loan, payment -> editingLoanPayment = loan to payment },
                     onDeleteInvestmentEntry = viewModel::deleteInvestmentEntry,
-                    onEditInvestmentEntry = { editingInvestmentEntry = it }
+                    onEditInvestmentEntry = { editingInvestmentEntry = it },
+                    history = { type, id -> viewModel.recordHistory(type, id) }
                 )
                 AppTab.REPORTS -> ReportsScreen(state, Modifier.padding(padding), requestedReportScope) { requestedReportScope = null }
                 AppTab.INVESTMENTS -> InvestmentsScreen(state, viewModel, Modifier.padding(padding))
@@ -387,9 +393,9 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 currencyCode = state.currencyCode,
                 existing = com.venusta.app.data.AccountTransfer(draft.id, draft.amountMinor, draft.accountId, draft.toAccountId, draft.date.toEpochDay(), draft.note),
                 onDismiss = { assistantReview = null }
-            ) { amount, from, to, date, note ->
+            ) { amount, from, to, date, note, received ->
                 val before = viewModel.state.value.transfers.size
-                viewModel.saveTransfer(null, amount, from, to, date, note)
+                viewModel.saveTransfer(null, amount, from, to, date, note, received)
                 assistantReview = null
                 if (viewModel.state.value.transfers.size > before) viewModel.assistantDraftReviewed(draft.id)
             }
@@ -465,8 +471,8 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
             }
         }
         if (addTransfer || editingTransfer != null) {
-            TransferDialog(accounts = state.financialAccounts, existing = editingTransfer, currencyCode = state.currencyCode, onDismiss = { addTransfer = false; editingTransfer = null }) { amount, from, to, date, note ->
-                viewModel.saveTransfer(editingTransfer?.id, amount, from, to, date, note)
+            TransferDialog(accounts = state.financialAccounts, existing = editingTransfer, currencyCode = state.currencyCode, onDismiss = { addTransfer = false; editingTransfer = null }) { amount, from, to, date, note, received ->
+                viewModel.saveTransfer(editingTransfer?.id, amount, from, to, date, note, received)
                 addTransfer = false; editingTransfer = null
             }
         }

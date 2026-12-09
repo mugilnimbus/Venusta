@@ -67,6 +67,15 @@ data class SyncSettingsRow(@PrimaryKey val id: Int = 1, val ciphertext: String)
 @Entity(tableName = "ledger_totals")
 data class LedgerTotalsRow(@PrimaryKey val totalsKey: String, val ciphertext: String)
 
+/** One earlier version of a ledger record (M-08): the encrypted RecordChange, kept when an edit or delete replaced it. */
+@Entity(tableName = "record_history", indices = [Index("recordKey")])
+data class RecordHistoryRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recordKey: String,
+    val changedAtMillis: Long,
+    val ciphertext: String
+)
+
 data class RecordPosition(val recordKey: String, val position: Long)
 data class RecordCiphertext(val recordKey: String, val ciphertext: String)
 
@@ -101,6 +110,10 @@ interface LedgerRowsDao {
     @Upsert fun upsertTotals(rows: List<LedgerTotalsRow>)
     @Query("DELETE FROM ledger_totals WHERE totalsKey IN (:keys)") fun deleteTotals(keys: List<String>): Int
     @Query("DELETE FROM ledger_totals") fun clearTotals(): Int
+
+    @Insert fun insertHistory(rows: List<RecordHistoryRow>)
+    @Query("SELECT * FROM record_history WHERE recordKey = :recordKey ORDER BY changedAtMillis DESC, id DESC") fun history(recordKey: String): List<RecordHistoryRow>
+    @Query("DELETE FROM record_history") fun clearHistory(): Int
 }
 
 @Database(
@@ -116,9 +129,10 @@ interface LedgerRowsDao {
         LedgerSettingsRow::class,
         SyncRecordRow::class,
         SyncSettingsRow::class,
-        LedgerTotalsRow::class
+        LedgerTotalsRow::class,
+        RecordHistoryRow::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -130,7 +144,7 @@ abstract class FinanceDatabase : RoomDatabase() {
         @Volatile private var instance: FinanceDatabase? = null
         fun get(context: Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "venusta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build().also { instance = it }
         }
 
@@ -170,6 +184,14 @@ abstract class FinanceDatabase : RoomDatabase() {
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_totals` (`totalsKey` TEXT NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`totalsKey`))")
+            }
+        }
+
+        /** Earlier versions of edited and deleted records (M-08). Starts empty. */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `record_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `recordKey` TEXT NOT NULL, `changedAtMillis` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_history_recordKey` ON `record_history` (`recordKey`)")
             }
         }
 

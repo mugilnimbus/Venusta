@@ -290,9 +290,9 @@ internal fun orderedPendingOperations(pending: List<PendingOperation>): List<Pen
 
 private fun syncEntityDependencyRank(entityType: String): Int = when (entityType.uppercase()) {
     "PROFILE", "GROUP" -> 0
-    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT", "EXCHANGE_RATE" -> 10
+    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT", "EXCHANGE_RATE", "MONTH_LOCK" -> 10
     "EXPENSE_SET", "SCHEDULED_PAYMENT", "LOAN", "BUDGET" -> 20
-    "TRANSFER", "INVESTMENT_ACCOUNT", "GROUP_EXPENSE", "SETTLEMENT" -> 30
+    "TRANSFER", "INVESTMENT_ACCOUNT", "GROUP_EXPENSE", "SETTLEMENT", "BALANCE_CHECK" -> 30
     "TRANSACTION", "LOAN_PAYMENT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION" -> 40
     else -> 50
 }

@@ -40,7 +40,8 @@ fun TransactionsScreen(
     onDeleteLoanPayment: (String) -> Unit,
     onEditLoanPayment: (Loan, LoanPayment) -> Unit,
     onDeleteInvestmentEntry: (String) -> Unit,
-    onEditInvestmentEntry: (InvestmentEntry) -> Unit
+    onEditInvestmentEntry: (InvestmentEntry) -> Unit,
+    history: (String, String) -> List<Pair<Long, com.venusta.app.RecordChange>> = { _, _ -> emptyList() }
 ) {
     var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -133,8 +134,17 @@ fun TransactionsScreen(
             activity.investmentEntryId != null -> ({ selectedActivity = null; state.investmentEntries.firstOrNull { it.id == activity.investmentEntryId }?.let(onEditInvestmentEntry) })
             else -> null
         }
+        val record = when {
+            activity.personalTransactionId != null -> "TRANSACTION" to activity.personalTransactionId
+            activity.transferId != null -> "TRANSFER" to activity.transferId
+            activity.loanPaymentId != null -> "LOAN_PAYMENT" to activity.loanPaymentId
+            activity.investmentEntryId != null -> "INVESTMENT_ENTRY" to activity.investmentEntryId
+            activity.loanId != null -> "LOAN" to activity.loanId
+            else -> null
+        }
+        val versions = remember(activity, state) { record?.let { (type, id) -> history(type, id) }.orEmpty() }
         ActivityDetailSheet(
-            activity = activity, state = state, onDismiss = { selectedActivity = null }, onEdit = edit,
+            activity = activity, state = state, onDismiss = { selectedActivity = null }, onEdit = edit, history = versions,
             onDelete = { selectedActivity = null; pendingDelete = activity }
         )
     }

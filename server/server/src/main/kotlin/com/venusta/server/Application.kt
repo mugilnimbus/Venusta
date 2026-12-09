@@ -619,7 +619,7 @@ class Database(config: ServerConfig) : AutoCloseable {
         val operationId = operation.operationId.asUuid("operationId")
         val entityId = operation.entityId.asUuid("entityId")
         val entityType = operation.entityType.uppercase()
-        require(entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE", "GROUP", "GROUP_EXPENSE", "SETTLEMENT")) { "Unsupported entity type" }
+        require(entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE", "BALANCE_CHECK", "MONTH_LOCK", "GROUP", "GROUP_EXPENSE", "SETTLEMENT")) { "Unsupported entity type" }
         val action = operation.action.uppercase()
         require(action in setOf("UPSERT", "DELETE")) { "Unsupported action" }
 
@@ -627,7 +627,7 @@ class Database(config: ServerConfig) : AutoCloseable {
 
         val scopeType = operation.scopeType.uppercase()
         require(
-            (scopeType == "PERSONAL" && entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE")) ||
+            (scopeType == "PERSONAL" && entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE", "BALANCE_CHECK", "MONTH_LOCK")) ||
                 (scopeType == "GROUP" && entityType in setOf("GROUP", "GROUP_EXPENSE", "SETTLEMENT"))
         ) { "Entity type is not valid for this scope" }
         val scopeId = when (scopeType) {
@@ -780,9 +780,9 @@ internal fun orderedSyncOperations(operations: List<SyncOperation>): List<SyncOp
 
 private fun syncEntityDependencyRank(entityType: String): Int = when (entityType.uppercase()) {
     "PROFILE", "GROUP" -> 0
-    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT", "EXCHANGE_RATE" -> 10
+    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT", "EXCHANGE_RATE", "MONTH_LOCK" -> 10
     "EXPENSE_SET", "SCHEDULED_PAYMENT", "LOAN", "BUDGET" -> 20
-    "TRANSFER", "INVESTMENT_ACCOUNT", "GROUP_EXPENSE", "SETTLEMENT" -> 30
+    "TRANSFER", "INVESTMENT_ACCOUNT", "GROUP_EXPENSE", "SETTLEMENT", "BALANCE_CHECK" -> 30
     "TRANSACTION", "LOAN_PAYMENT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION" -> 40
     else -> 50
 }
@@ -1033,6 +1033,15 @@ internal fun validatePayload(entityType: String, entityId: UUID, payload: JsonEl
             require(it.id == entityId.toString() && it.amountMinor in 1..MAX_AMOUNT_MINOR) { "Transfer is invalid" }
             require(it.fromAccount.trim().length in 1..80 && it.toAccount.trim().length in 1..80 && it.fromAccount != it.toAccount && it.note.length <= 2_000) { "Transfer text is invalid" }
             require(it.receivedMinor == null || it.receivedMinor in 1..MAX_AMOUNT_MINOR) { "Transfer received amount is outside the supported range" }
+        }
+        "BALANCE_CHECK" -> apiJson.decodeFromJsonElement<BalanceCheckPayload>(payload).also {
+            require(it.id == entityId.toString()) { "Balance check payload ID must match entity ID" }
+            require(it.accountId.trim().length in 1..80 && it.statedMinor in -MAX_AMOUNT_MINOR..MAX_AMOUNT_MINOR) { "Balance check is invalid" }
+            require(it.epochDay in -100_000L..200_000L && it.note.length <= 500) { "Balance check date or note is invalid" }
+        }
+        "MONTH_LOCK" -> apiJson.decodeFromJsonElement<MonthLockPayload>(payload).also {
+            require(it.id == entityId.toString()) { "Month lock payload ID must match entity ID" }
+            require(it.month.matches(Regex("""\d{4}-(0[1-9]|1[0-2])"""))) { "Month lock month must be yyyy-MM" }
         }
         "EXCHANGE_RATE" -> apiJson.decodeFromJsonElement<ExchangeRatePayload>(payload).also {
             require(it.id == entityId.toString()) { "Exchange rate payload ID must match entity ID" }

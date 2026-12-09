@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.biometric.BiometricManager
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -232,6 +233,7 @@ fun SettingsScreen(
     var monthStartDay by remember(state.monthStartDay) { mutableStateOf(state.monthStartDay.toString()) }
     var addingFinancialAccount by remember { mutableStateOf(false) }
     var editingFinancialAccount by remember { mutableStateOf<FinancialAccount?>(null) }
+    var openAccount by remember { mutableStateOf<FinancialAccount?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.OVERVIEW) }
     var notificationsAllowed by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
@@ -438,10 +440,11 @@ fun SettingsScreen(
                             }, null, tint = if (account.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).clickable { openAccount = account }) {
                             Text(account.name, fontWeight = FontWeight.SemiBold)
-                            val opening = if (account.openingBalanceMinor == 0L) "" else " • opening ${money(account.openingBalanceMinor, state.currencyCode)}"
-                            Text("${account.type.label} • ${account.nature.label}$opening${if (account.active) "" else " • archived"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val code = account.currencyCode ?: state.currencyCode
+                            val opening = if (account.openingBalanceMinor == 0L) "" else " • opening ${money(account.openingBalanceMinor, code)}"
+                            Text("${account.type.label} • ${account.nature.label}${if (code != state.currencyCode) " • $code" else ""}$opening${if (account.active) "" else " • archived"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { editingFinancialAccount = account }) { Icon(Icons.Default.Edit, "Edit ${account.name}") }
                         IconButton(enabled = canToggleActive, onClick = { viewModel.setFinancialAccountActive(account.id, !account.active) }) {
@@ -450,9 +453,10 @@ fun SettingsScreen(
                     }
                     if (index != state.financialAccounts.lastIndex) HorizontalDivider()
                 }
-                Text("Archiving hides an account from new-entry forms but keeps all of its history and balances.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Archiving hides an account from new-entry forms but keeps all of its history and balances. Tap an account for its statement and balance checks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        item { LedgerSettingsCard(state, viewModel) }
         }
         if (settingsPage == SettingsPage.ADVANCED) {
         item { SectionTitle("Venusta assistant", icon = Icons.Default.AutoAwesome, description = "Control its prompt, style, session profile, and telemetry") }
@@ -834,12 +838,18 @@ fun SettingsScreen(
             existing = editingFinancialAccount,
             existingNames = state.financialAccounts.filterNot { it.id == editingFinancialAccount?.id }.map { it.name },
             onDismiss = { addingFinancialAccount = false; editingFinancialAccount = null },
-            onSave = { name, type, opening, openingDate, nature, liquidity ->
-                viewModel.saveFinancialAccount(editingFinancialAccount?.id, name, type, opening, openingDate, nature, liquidity)
+            homeCurrency = state.currencyCode,
+            onSave = { name, type, opening, openingDate, nature, liquidity, currencyCode ->
+                viewModel.saveFinancialAccount(editingFinancialAccount?.id, name, type, opening, openingDate, nature, liquidity, currencyCode)
                 addingFinancialAccount = false
                 editingFinancialAccount = null
             }
         )
+    }
+
+    openAccount?.let { account ->
+        val current = state.financialAccounts.firstOrNull { it.id == account.id } ?: account
+        AccountLedgerSheet(state, current, viewModel, onDismiss = { openAccount = null })
     }
 
     accountDeletionPermanent?.let { permanent ->
@@ -987,9 +997,12 @@ private fun transactionsCsv(state: FinanceState): String = buildString {
 private fun FinancialAccountDialog(
     existing: FinancialAccount?,
     existingNames: List<String>,
+    homeCurrency: String,
     onDismiss: () -> Unit,
-    onSave: (String, FinancialAccountType, Long, LocalDate?, AccountNature, AccountLiquidity) -> Unit
+    onSave: (String, FinancialAccountType, Long, LocalDate?, AccountNature, AccountLiquidity, String?) -> Unit
 ) {
+    var currency by remember(existing) { mutableStateOf(existing?.currencyCode ?: homeCurrency) }
+    val currencyValid = currency.trim().matches(Regex("[A-Za-z]{3}"))
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
     var type by remember(existing) { mutableStateOf(existing?.type ?: FinancialAccountType.BANK) }
     var nature by remember(existing) { mutableStateOf(existing?.nature ?: AccountNature.ASSET) }
@@ -1008,6 +1021,12 @@ private fun FinancialAccountDialog(
                     value = name, onValueChange = { name = it.take(80) }, label = { Text("Account name") },
                     placeholder = { Text("AIB current account") }, singleLine = true, isError = duplicate,
                     supportingText = { Text(if (duplicate) "That account name already exists" else "Use the name you recognise on statements") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = currency, onValueChange = { currency = it.take(3).uppercase() }, label = { Text("Currency") },
+                    isError = !currencyValid, singleLine = true,
+                    supportingText = { Text("Three-letter code, such as INR. Amounts on this account are in this currency.") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Account type", style = MaterialTheme.typography.labelLarge)
@@ -1038,7 +1057,7 @@ private fun FinancialAccountDialog(
                 }
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank() && !duplicate && openingMinor >= 0, onClick = { onSave(name.trim(), type, if (useOpeningBalance) openingMinor else 0L, openingDate.takeIf { useOpeningBalance }, nature, liquidity) }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank() && !duplicate && openingMinor >= 0 && currencyValid, onClick = { onSave(name.trim(), type, if (useOpeningBalance) openingMinor else 0L, openingDate.takeIf { useOpeningBalance }, nature, liquidity, currency.trim().uppercase()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

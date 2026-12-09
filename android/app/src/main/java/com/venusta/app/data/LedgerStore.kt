@@ -109,7 +109,10 @@ internal class LedgerStore(
             inTransaction {
                 if (rows.ledgerSettings() != null || rows.syncSettings() != null) throw MoveRefused("Ledger rows already exist")
                 save(null, decoded)
-                if (readAll() != decoded) throw MoveRefused("The read-back differs from the old block")
+                val moved = readAll() ?: throw MoveRefused("Nothing was read back")
+                if (moved != decoded) throw MoveRefused("The read-back differs from the old block")
+                // Issue #36 criterion 8: every balance from the new rows equals the old balance, or the old block stays.
+                if (balancesOf(moved.finance) != balancesOf(decoded.finance)) throw MoveRefused("A balance differs from the old block")
                 database.snapshots().delete()
             }
             MoveResult.Moved
@@ -120,6 +123,15 @@ internal class LedgerStore(
             MoveResult.Kept("The move failed: ${error.javaClass.simpleName}")
         }
     }
+
+    /** Every account balance and loan amount still owed, as of the latest date in the ledger. */
+    private fun balancesOf(finance: FinanceState): Map<String, Long> {
+        val asOf = java.time.LocalDate.ofEpochDay(maxOf(java.time.LocalDate.now().toEpochDay(), com.venusta.app.firstRecordDay(finance) ?: 0L, latestDay(finance)))
+        return com.venusta.app.accountBalances(finance, asOf) + finance.loans.associate { "loan:${it.id}" to com.venusta.app.loanOutstandingPrincipal(it, finance) }
+    }
+
+    private fun latestDay(finance: FinanceState): Long =
+        (finance.transactions.map { it.epochDay } + finance.transfers.map { it.epochDay } + finance.loanPayments.map { it.epochDay }).maxOrNull() ?: 0L
 
     // ------------------------------------------------------------------ monthly totals
 
@@ -148,6 +160,24 @@ internal class LedgerStore(
         rows.clearTotals()
         saveTotals(TotalsChange(all, emptyList(), rebuilt = true))
     }
+
+    /** Keeps the earlier version of each edited or deleted record (M-08), inside the caller's transaction. */
+    fun saveHistory(changes: List<com.venusta.app.RecordChange>, changedAtMillis: Long) = inTransaction {
+        val replaced = changes.filter { it.before != null }
+        if (replaced.isNotEmpty()) rows.insertHistory(replaced.map {
+            RecordHistoryRow(recordKey = historyKey(it.type, it.scopeId, it.id), changedAtMillis = changedAtMillis,
+                ciphertext = cipher.encrypt(json.encodeToString(com.venusta.app.RecordChange.serializer(), it)))
+        })
+    }
+
+    fun clearHistory() = inTransaction { rows.clearHistory() }
+
+    /** Earlier versions of one record, newest first, each with the time it was replaced. */
+    fun history(type: String, scopeId: String, id: String): List<Pair<Long, com.venusta.app.RecordChange>> = inTransaction {
+        rows.history(historyKey(type, scopeId, id)).map { it.changedAtMillis to json.decodeFromString(com.venusta.app.RecordChange.serializer(), cipher.decrypt(it.ciphertext)) }
+    }
+
+    private fun historyKey(type: String, scopeId: String, id: String) = "h:" + digest("$type\u0000$scopeId\u0000$id", 32)
 
     // ------------------------------------------------------------------ reading
 
@@ -185,7 +215,9 @@ internal class LedgerStore(
             investmentAccounts = ledger.read(Kinds.INVESTMENT_ACCOUNT),
             investmentEntries = ledger.read(Kinds.INVESTMENT_ENTRY),
             investmentValuations = ledger.read(Kinds.INVESTMENT_VALUATION),
-            exchangeRates = ledger.read(Kinds.EXCHANGE_RATE)
+            exchangeRates = ledger.read(Kinds.EXCHANGE_RATE),
+            balanceChecks = ledger.read(Kinds.BALANCE_CHECK),
+            monthLocks = ledger.read(Kinds.MONTH_LOCK)
         )
         ledger.requireAllRead()
 
@@ -410,6 +442,8 @@ internal class LedgerStore(
             add(RecordList(Kinds.INVESTMENT_ENTRY.name, Kinds.INVESTMENT_ENTRY, finance.investmentEntries))
             add(RecordList(Kinds.INVESTMENT_VALUATION.name, Kinds.INVESTMENT_VALUATION, finance.investmentValuations))
             add(RecordList(Kinds.EXCHANGE_RATE.name, Kinds.EXCHANGE_RATE, finance.exchangeRates))
+            add(RecordList(Kinds.BALANCE_CHECK.name, Kinds.BALANCE_CHECK, finance.balanceChecks))
+            add(RecordList(Kinds.MONTH_LOCK.name, Kinds.MONTH_LOCK, finance.monthLocks))
         }
     }
 
@@ -426,7 +460,9 @@ internal class LedgerStore(
             groups = emptyList(), expenseSets = emptyList(), transfers = emptyList(), loans = emptyList(),
             loanPayments = emptyList(), scheduledPayments = emptyList(), investments = emptyList(),
             investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList(),
-            exchangeRates = emptyList()
+            exchangeRates = emptyList(),
+            balanceChecks = emptyList(),
+            monthLocks = emptyList()
         )
     )
 
@@ -559,6 +595,8 @@ internal class LedgerStore(
         val INVESTMENT_ENTRY = Kind("investment_entry", InvestmentEntry.serializer(), { it.id }, { it.attachments }, { item, list -> item.copy(attachments = list) })
         val INVESTMENT_VALUATION = Kind("investment_valuation", InvestmentValuation.serializer(), { it.id })
         val EXCHANGE_RATE = Kind("exchange_rate", ExchangeRate.serializer(), { it.id })
+        val BALANCE_CHECK = Kind("balance_check", BalanceCheck.serializer(), { it.id })
+        val MONTH_LOCK = Kind("month_lock", MonthLock.serializer(), { it.id })
         val PENDING = Kind("pending", PendingOperation.serializer(), { it.operationId })
         val HELD = Kind("held", HeldOperation.serializer(), { it.operation.operationId })
         val VERSION = Kind("entity_version", VersionEntry.serializer(), { it.key })

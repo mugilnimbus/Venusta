@@ -146,6 +146,27 @@ data class AccountTransfer(
     val receivedMinor: Long? = null
 )
 
+/**
+ * A balance check (M-09): on [epochDay] the account's statement says [statedMinor], as a normal balance
+ * (what an asset holds, or what a liability owes). It never changes a balance; the app shows the difference.
+ */
+@Serializable
+data class BalanceCheck(
+    val id: String,
+    val accountId: String,
+    val epochDay: Long,
+    val statedMinor: Long,
+    val note: String = ""
+)
+
+/** A locked month (M-14), [month] as "yyyy-MM": entries, edits and deletes dated in it are refused until it is unlocked. */
+@Serializable
+data class MonthLock(
+    val id: String,
+    val month: String,
+    val lockedAtEpochMillis: Long = 0
+)
+
 /** A rate the user entered: on [epochDay], 1 [base] = [rate] [quote]. [rate] is a positive decimal written with a dot. */
 @Serializable
 data class ExchangeRate(
@@ -447,7 +468,9 @@ data class FinanceState(
     val investmentAccounts: List<InvestmentAccount> = emptyList(),
     val investmentEntries: List<InvestmentEntry> = emptyList(),
     val investmentValuations: List<InvestmentValuation> = emptyList(),
-    val exchangeRates: List<ExchangeRate> = emptyList()
+    val exchangeRates: List<ExchangeRate> = emptyList(),
+    val balanceChecks: List<BalanceCheck> = emptyList(),
+    val monthLocks: List<MonthLock> = emptyList()
 ) {
     companion object {
         val defaultFinancialAccounts = listOf(

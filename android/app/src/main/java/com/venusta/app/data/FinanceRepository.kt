@@ -1,5 +1,9 @@
 package com.venusta.app.data
 
+import com.venusta.app.LedgerRecords
+import com.venusta.app.RecordChange
+import com.venusta.app.lockedMonthChange
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
@@ -65,6 +69,17 @@ class FinanceRepository private constructor(context: Context) {
     }
     private val checkQueued = AtomicBoolean(false)
 
+    /** What the local change being saved replaced; written to the edit history with it. */
+    private var pendingHistory: List<RecordChange> = emptyList()
+
+    /** Earlier versions of one record, newest first (M-08). */
+    fun recordHistory(type: String, scopeId: String, id: String): List<Pair<Long, RecordChange>> = ledgerStore.history(type, scopeId, id)
+
+    private val _refusedChange = MutableStateFlow<String?>(null)
+    /** Why the last local change was refused, for a message on screen; null after [clearRefusedChange]. */
+    val refusedChange: StateFlow<String?> = _refusedChange.asStateFlow()
+    fun clearRefusedChange() { _refusedChange.value = null }
+
     /** Monthly totals that match the current state, or null while they are not ready. Read-only. */
     internal fun ledgerTotals(): LedgerTotals? = totals
 
@@ -76,6 +91,13 @@ class FinanceRepository private constructor(context: Context) {
     fun update(operations: List<PendingOperation> = emptyList(), transform: (FinanceState) -> FinanceState): Boolean {
         if (_localDataError.value != null) return false
         val next = normalizeFinanceState(transform(_state.value))
+        val changes = LedgerRecords.diff(_state.value, next)
+        // M-14: a change dated in a locked month is refused whole, so nothing is queued for sync either.
+        lockedMonthChange(_state.value, changes)?.let {
+            _refusedChange.value = "That month is locked. Unlock it to change its entries."
+            return false
+        }
+        pendingHistory = changes
         val nextSync = queueOperations(_syncState.value, operations)
         persist(next, nextSync)
         _state.value = next
@@ -109,6 +131,7 @@ class FinanceRepository private constructor(context: Context) {
         validateAssistantJournal(spec.postings)
 
         val next = normalizeFinanceState(transform(_state.value))
+        require(lockedMonthChange(_state.value, LedgerRecords.diff(_state.value, next)) == null) { "That month is locked. Unlock it before changing its entries." }
         val nextSync = queueOperations(_syncState.value, operations)
         val now = System.currentTimeMillis()
         val journalId = UUID.randomUUID().toString()
@@ -173,6 +196,8 @@ class FinanceRepository private constructor(context: Context) {
         val emptySync = LocalSyncState()
         if (_localDataError.value != null) rowCipher.replaceUnreadableKey()
         persist(emptyState, emptySync)
+        // Erasing the ledger erases the earlier versions too.
+        ledgerStore.clearHistory()
         _state.value = emptyState
         _syncState.value = emptySync
         _localDataError.value = null
@@ -273,6 +298,8 @@ class FinanceRepository private constructor(context: Context) {
         state.investmentEntries.forEach { add(upsert("INVESTMENT_ENTRY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.investmentValuations.forEach { add(upsert("INVESTMENT_VALUATION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.exchangeRates.forEach { add(upsert("EXCHANGE_RATE", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+        state.balanceChecks.forEach { add(upsert("BALANCE_CHECK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+        state.monthLocks.forEach { add(upsert("MONTH_LOCK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.budgets.forEach { add(upsert("BUDGET", stableId("budget:${it.category}"), "PERSONAL", "SELF", json.encodeToString(it))) }
         state.groups.forEach { group ->
             add(upsert("GROUP", group.id, "GROUP", group.id, json.encodeToString(group.copy(expenses = emptyList(), settlements = emptyList()))))
@@ -306,6 +333,8 @@ class FinanceRepository private constructor(context: Context) {
                 "INVESTMENT_ENTRY" -> state.copy(investmentEntries = mergeItem(state.investmentEntries, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentEntry.serializer(), it) })
                 "INVESTMENT_VALUATION" -> state.copy(investmentValuations = mergeItem(state.investmentValuations, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentValuation.serializer(), it) })
                 "EXCHANGE_RATE" -> state.copy(exchangeRates = mergeItem(state.exchangeRates, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ExchangeRate.serializer(), it) })
+                "BALANCE_CHECK" -> state.copy(balanceChecks = mergeItem(state.balanceChecks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(BalanceCheck.serializer(), it) })
+                "MONTH_LOCK" -> state.copy(monthLocks = mergeItem(state.monthLocks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(MonthLock.serializer(), it) })
                 "BUDGET" -> {
                     val incoming = if (delete) null else json.decodeFromJsonElement(Budget.serializer(), change.payload!!)
                     state.copy(budgets = state.budgets.filterNot { stableId("budget:${it.category}") == change.entityId } + listOfNotNull(incoming))
@@ -372,7 +401,10 @@ class FinanceRepository private constructor(context: Context) {
         is InvestmentValuation -> item.id
         is SharedExpense -> item.id
         is Settlement -> item.id
-        else -> ""
+        is ExchangeRate -> item.id
+        is BalanceCheck -> item.id
+        is MonthLock -> item.id
+        else -> error("no sync ID for ${item::class.simpleName}")
     }
 
     private fun saveSync(next: LocalSyncState) {
@@ -416,6 +448,9 @@ class FinanceRepository private constructor(context: Context) {
             LedgerStorage.ROWS -> ledgerStore.save(lastSaved, StoredLedger(state, sync))
             LedgerStorage.SNAPSHOT -> database.snapshots().save(encryptedSnapshot(state, sync))
         }
+        // M-08: the earlier versions of what a local edit replaced, in the same transaction as the edit.
+        pendingHistory.takeIf { it.isNotEmpty() }?.let { ledgerStore.saveHistory(it, System.currentTimeMillis()) }
+        pendingHistory = emptyList()
         // Totals are derived data: an overflow in them must never block saving the records. The check rebuilds them.
         val update = try {
             totals?.update(_state.value, state)

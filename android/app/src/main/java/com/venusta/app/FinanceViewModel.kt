@@ -397,12 +397,95 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         syncManager.schedule()
     }
 
-    fun saveTransfer(id: String? = null, amountMinor: Long, fromAccount: String, toAccount: String, date: LocalDate, note: String) {
-        if (amountMinor <= 0 || fromAccount == toAccount) return
-        val item = AccountTransfer(id ?: UUID.randomUUID().toString(), amountMinor, fromAccount, toAccount, date.toEpochDay(), note.trim())
+    fun saveTransfer(id: String? = null, amountMinor: Long, fromAccount: String, toAccount: String, date: LocalDate, note: String, receivedMinor: Long? = null) {
+        if (amountMinor <= 0 || fromAccount == toAccount || (receivedMinor != null && receivedMinor <= 0)) return
+        val item = AccountTransfer(id ?: UUID.randomUUID().toString(), amountMinor, fromAccount, toAccount, date.toEpochDay(), note.trim(), receivedMinor = receivedMinor)
         repository.update(listOf(FinanceRepository.upsert("TRANSFER", item.id, "PERSONAL", "SELF", json.encodeToString(item)))) { current ->
             current.copy(transfers = listOf(item) + current.transfers.filterNot { it.id == item.id })
         }
+        syncManager.schedule()
+    }
+
+    // ------------------------------------------------------------ ledger checks (M-06, M-08, M-09, M-14)
+
+    /** Why the last change was refused (a locked month); the app shows it once. */
+    val refusedChange: StateFlow<String?> = repository.refusedChange
+    fun clearRefusedChange() = repository.clearRefusedChange()
+
+    /** Earlier versions of one record, newest first, with the time each was replaced. */
+    fun recordHistory(type: String, id: String, scopeId: String = "SELF"): List<Pair<Long, RecordChange>> =
+        runCatching { repository.recordHistory(type, scopeId, id) }.getOrDefault(emptyList())
+
+    private fun upsertPersonal(type: String, id: String, raw: String, transform: (FinanceState) -> FinanceState) {
+        repository.update(listOf(FinanceRepository.upsert(type, id, "PERSONAL", "SELF", raw)), transform)
+        syncManager.schedule()
+    }
+
+    fun saveBalanceCheck(id: String?, accountId: String, date: LocalDate, statedMinor: Long, note: String = "") {
+        val item = BalanceCheck(id ?: UUID.randomUUID().toString(), accountId, date.toEpochDay(), statedMinor, note.trim().take(500))
+        upsertPersonal("BALANCE_CHECK", item.id, json.encodeToString(item)) { it.copy(balanceChecks = listOf(item) + it.balanceChecks.filterNot { c -> c.id == item.id }) }
+    }
+
+    fun deleteBalanceCheck(id: String) {
+        repository.update(listOf(FinanceRepository.delete("BALANCE_CHECK", id, "PERSONAL", "SELF"))) { it.copy(balanceChecks = it.balanceChecks.filterNot { c -> c.id == id }) }
+        syncManager.schedule()
+    }
+
+    /** Sets the account's opening so the check agrees (the user resolves a difference, M-09). False when not possible. */
+    fun setOpeningFromCheck(check: BalanceCheck): Boolean {
+        val next = openingFromCheck(state.value, check) ?: return false
+        val account = next.financialAccounts.first { it.id == check.accountId }
+        upsertPersonal("FINANCIAL_ACCOUNT", account.id, json.encodeToString(account)) { current ->
+            current.copy(financialAccounts = current.financialAccounts.map { if (it.id == account.id) account else it })
+        }
+        return true
+    }
+
+    /** Moves the tracking start earlier and keeps the old start's balance as a check (section 8). False when not possible. */
+    fun moveTrackingStart(accountId: String, newStart: LocalDate): Boolean {
+        val next = moveTrackingStart(state.value, accountId, newStart, UUID.randomUUID().toString()) ?: return false
+        val account = next.financialAccounts.first { it.id == accountId }
+        val check = next.balanceChecks.first()
+        repository.update(listOf(
+            FinanceRepository.upsert("FINANCIAL_ACCOUNT", account.id, "PERSONAL", "SELF", json.encodeToString(account)),
+            FinanceRepository.upsert("BALANCE_CHECK", check.id, "PERSONAL", "SELF", json.encodeToString(check))
+        )) { current ->
+            current.copy(
+                financialAccounts = current.financialAccounts.map { if (it.id == accountId) account else it },
+                balanceChecks = listOf(check) + current.balanceChecks
+            )
+        }
+        syncManager.schedule()
+        return true
+    }
+
+    fun lockMonth(month: java.time.YearMonth) {
+        val key = month.toString()
+        if (state.value.monthLocks.any { it.month == key }) return
+        val item = MonthLock(FinanceRepository.stableId("month-lock:$key"), key, System.currentTimeMillis())
+        upsertPersonal("MONTH_LOCK", item.id, json.encodeToString(item)) { it.copy(monthLocks = listOf(item) + it.monthLocks.filterNot { l -> l.month == key }) }
+    }
+
+    fun unlockMonth(month: java.time.YearMonth) {
+        val key = month.toString()
+        val ids = state.value.monthLocks.filter { it.month == key }.map { it.id }
+        if (ids.isEmpty()) return
+        repository.update(ids.map { FinanceRepository.delete("MONTH_LOCK", it, "PERSONAL", "SELF") }) { it.copy(monthLocks = it.monthLocks.filterNot { l -> l.month == key }) }
+        syncManager.schedule()
+    }
+
+    fun saveExchangeRate(date: LocalDate, base: String, quote: String, rate: String, note: String = ""): Boolean {
+        val from = com.venusta.app.domain.ledgerCurrencyCodeOrNull(base.trim().uppercase()) ?: return false
+        val to = com.venusta.app.domain.ledgerCurrencyCodeOrNull(quote.trim().uppercase()) ?: return false
+        val value = parseRate(rate) ?: return false
+        if (from == to) return false
+        val item = ExchangeRate(UUID.randomUUID().toString(), date.toEpochDay(), from, to, value.toPlainString(), note.trim().take(500))
+        upsertPersonal("EXCHANGE_RATE", item.id, json.encodeToString(item)) { it.copy(exchangeRates = listOf(item) + it.exchangeRates) }
+        return true
+    }
+
+    fun deleteExchangeRate(id: String) {
+        repository.update(listOf(FinanceRepository.delete("EXCHANGE_RATE", id, "PERSONAL", "SELF"))) { it.copy(exchangeRates = it.exchangeRates.filterNot { r -> r.id == id }) }
         syncManager.schedule()
     }
 
@@ -612,16 +695,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         openingBalanceMinor: Long = 0,
         openingDate: LocalDate? = null,
         nature: AccountNature = if (type == FinancialAccountType.CREDIT_CARD) AccountNature.LIABILITY else AccountNature.ASSET,
-        liquidity: AccountLiquidity = if (nature == AccountNature.ASSET) AccountLiquidity.LIQUID else AccountLiquidity.NON_LIQUID
+        liquidity: AccountLiquidity = if (nature == AccountNature.ASSET) AccountLiquidity.LIQUID else AccountLiquidity.NON_LIQUID,
+        currencyCode: String? = null
     ) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || cleanName.length > 80 || openingBalanceMinor < 0) return
         val existing = id?.let { accountId -> state.value.financialAccounts.firstOrNull { it.id == accountId } }
         if (state.value.financialAccounts.any { it.id != id && it.name.equals(cleanName, true) }) return
-        val account = FinancialAccount(
-            id ?: UUID.randomUUID().toString(), cleanName, type, existing?.active ?: true,
-            openingBalanceMinor, openingDate?.toEpochDay(), nature,
-            if (nature == AccountNature.LIABILITY) AccountLiquidity.NON_LIQUID else liquidity
+        val code = currencyCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() && it != state.value.currencyCode }
+        if (code != null && com.venusta.app.domain.ledgerCurrencyCodeOrNull(code) == null) return
+        val account = (existing ?: FinancialAccount(id ?: UUID.randomUUID().toString(), cleanName, type)).copy(
+            name = cleanName, type = type, openingBalanceMinor = openingBalanceMinor, openingEpochDay = openingDate?.toEpochDay(),
+            nature = nature, liquidity = if (nature == AccountNature.LIABILITY) AccountLiquidity.NON_LIQUID else liquidity,
+            currencyCode = code
         )
         repository.update(listOf(FinanceRepository.upsert("FINANCIAL_ACCOUNT", account.id, "PERSONAL", "SELF", json.encodeToString(account)))) { current ->
             current.copy(financialAccounts = listOf(account) + current.financialAccounts.filterNot { it.id == account.id })

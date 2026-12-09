@@ -2,7 +2,9 @@ package com.venusta.app
 
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.Budget
+import com.venusta.app.data.BalanceCheck
 import com.venusta.app.data.ExchangeRate
+import com.venusta.app.data.MonthLock
 import com.venusta.app.data.ExpenseSet
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
@@ -52,6 +54,16 @@ object LedgerRecords {
         fun snapshot(state: FinanceState): Map<Pair<String, String>, String> =
             list(state).associate { (scope, id, item) -> (scope to id) to json.encodeToString(serializer, item) }
 
+        fun changes(before: FinanceState, after: FinanceState): List<RecordChange> {
+            val old = list(before).associate { (scope, id, item) -> (scope to id) to item }
+            val new = list(after).associate { (scope, id, item) -> (scope to id) to item }
+            return (old.keys + new.keys).filter { old[it] != new[it] }.mapNotNull { key ->
+                val was = old[key]?.let { json.encodeToString(serializer, it) }
+                val now = new[key]?.let { json.encodeToString(serializer, it) }
+                if (was == now) null else RecordChange(type, key.first, key.second, was, now)
+            }
+        }
+
         fun putJson(state: FinanceState, scope: String, raw: String) = put(state, scope, json.decodeFromString(serializer, raw))
     }
 
@@ -83,6 +95,8 @@ object LedgerRecords {
         personal("INVESTMENT_ENTRY", InvestmentEntry.serializer(), { it.investmentEntries }, { it.id }) { s, l -> s.copy(investmentEntries = l) },
         personal("INVESTMENT_VALUATION", InvestmentValuation.serializer(), { it.investmentValuations }, { it.id }) { s, l -> s.copy(investmentValuations = l) },
         personal("EXCHANGE_RATE", ExchangeRate.serializer(), { it.exchangeRates }, { it.id }) { s, l -> s.copy(exchangeRates = l) },
+        personal("BALANCE_CHECK", BalanceCheck.serializer(), { it.balanceChecks }, { it.id }) { s, l -> s.copy(balanceChecks = l) },
+        personal("MONTH_LOCK", MonthLock.serializer(), { it.monthLocks }, { it.id }) { s, l -> s.copy(monthLocks = l) },
         // A group record is its name and members; its entries and settlements are records of their own.
         Kind(
             "GROUP", true, FriendGroup.serializer(),
@@ -109,12 +123,8 @@ object LedgerRecords {
     )
     private val byType = kinds.associateBy { it.type }
 
-    /** Every record that differs between two ledgers. */
-    fun diff(before: FinanceState, after: FinanceState): List<RecordChange> = kinds.flatMap { kind ->
-        val old = kind.snapshot(before)
-        val new = kind.snapshot(after)
-        (old.keys + new.keys).filter { old[it] != new[it] }.map { (scope, id) -> RecordChange(kind.type, scope, id, old[scope to id], new[scope to id]) }
-    }
+    /** Every record that differs between two ledgers. Only the changed records are encoded, so a save stays cheap. */
+    fun diff(before: FinanceState, after: FinanceState): List<RecordChange> = kinds.flatMap { it.changes(before, after) }
 
     /**
      * Puts back what [changes] replaced. Returns null when any of those records changed again since,

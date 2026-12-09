@@ -874,7 +874,7 @@ fun LoanPaymentEditorSheet(
 }
 
 @Composable
-fun TransferDialog(accounts: List<FinancialAccount>, existing: AccountTransfer? = null, currencyCode: String = "EUR", onDismiss: () -> Unit, onSave: (Long, String, String, LocalDate, String) -> Unit) {
+fun TransferDialog(accounts: List<FinancialAccount>, existing: AccountTransfer? = null, currencyCode: String = "EUR", onDismiss: () -> Unit, onSave: (Long, String, String, LocalDate, String, Long?) -> Unit) {
     val draft = rememberEntryDraft("transfer", existing?.id)
     var amount by draft.remember("amount") { mutableStateOf(existing?.let { minorInput(it.amountMinor) }.orEmpty()) }
     val active = accounts.filter { it.active }
@@ -882,20 +882,26 @@ fun TransferDialog(accounts: List<FinancialAccount>, existing: AccountTransfer? 
     var to by draft.remember("to") { mutableStateOf(existing?.toAccount ?: active.drop(1).firstOrNull()?.id ?: DEFAULT_CASH_ACCOUNT_ID) }
     var note by draft.remember("note") { mutableStateOf(existing?.note.orEmpty()) }
     var date by draft.remember("date") { mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.epochDay) } ?: LocalDate.now()) }
+    var received by draft.remember("received") { mutableStateOf(existing?.receivedMinor?.let { minorInput(it) }.orEmpty()) }
+    fun currencyOf(id: String) = accounts.firstOrNull { it.id == id }?.currencyCode ?: currencyCode
+    val sentIn = currencyOf(from)
+    val receivedIn = currencyOf(to)
+    val crossCurrency = sentIn != receivedIn
     val validAmount = parseMinor(amount)?.let { it > 0 } == true
+    val receivedMinor = parseMinor(received)?.takeIf { it > 0 }
     ProtectedEntrySheet(onDismiss) {
         EditorSheetContent(
             draft = draft, editing = existing != null, onDismiss = onDismiss,
             title = if (existing == null) "Move money" else "Edit transfer",
             actionLabel = when {
                 existing != null -> "Save changes"
-                validAmount -> "Move ${money(parseMinor(amount)!!, currencyCode)}"
+                validAmount -> "Move ${money(parseMinor(amount)!!, sentIn)}"
                 else -> "Move"
             },
-            actionEnabled = validAmount && from != to,
-            onAction = { onSave(parseMinor(amount)!!, from, to, date, note); onDismiss() }
+            actionEnabled = validAmount && from != to && (!crossCurrency || receivedMinor != null),
+            onAction = { onSave(parseMinor(amount)!!, from, to, date, note, receivedMinor.takeIf { crossCurrency }); onDismiss() }
         ) {
-            AmountHero(amount, { amount = it }, currencyCode, isError = amount.isNotBlank() && !validAmount, focusOnOpen = existing == null && amount.isBlank())
+            AmountHero(amount, { amount = it }, sentIn, isError = amount.isNotBlank() && !validAmount, focusOnOpen = existing == null && amount.isBlank())
             EditorHint(
                 if (from == to) "Pick two different accounts." else "Moves money between your accounts. It is not income or spending.",
                 error = from == to
@@ -912,6 +918,19 @@ fun TransferDialog(accounts: List<FinancialAccount>, existing: AccountTransfer? 
                 }
                 DateLine(date) { date = it }
                 NoteLine(note, { note = it })
+            }
+            if (crossCurrency) {
+                OutlinedTextField(
+                    received, { received = it }, label = { Text("Amount received in $receivedIn") },
+                    supportingText = {
+                        val sent = parseMinor(amount)?.takeIf { it > 0 }
+                        Text(if (sent != null && receivedMinor != null) "Rate: 1 $sentIn = ${java.math.BigDecimal.valueOf(receivedMinor).divide(java.math.BigDecimal.valueOf(sent), 6, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()} $receivedIn"
+                        else "The accounts hold different currencies. Enter what arrived, from the statement.")
+                    },
+                    isError = received.isNotBlank() && receivedMinor == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
