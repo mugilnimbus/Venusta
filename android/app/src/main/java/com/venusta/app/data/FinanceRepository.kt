@@ -2,6 +2,8 @@ package com.venusta.app.data
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Log
+import com.venusta.app.LedgerTotals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +16,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.time.LocalDate
 
 internal fun balanceLoanPaymentComponents(payment: LoanPayment): LoanPayment {
@@ -45,6 +49,18 @@ class FinanceRepository private constructor(context: Context) {
     val state: StateFlow<FinanceState> = _state.asStateFlow()
     private val _syncState = MutableStateFlow(startup.sync ?: LocalSyncState())
     val syncState: StateFlow<LocalSyncState> = _syncState.asStateFlow()
+
+    /** Monthly totals of _state.value; null until the background load finishes, and while local data is locked. */
+    @Volatile private var totals: LedgerTotals? = null
+    /** False after a save that could not update the saved totals; the background check then rewrites them. */
+    @Volatile private var totalsRowsCurrent = true
+    private val totalsWorker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ledger-totals").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }
+    private val checkQueued = AtomicBoolean(false)
+
+    /** Monthly totals that match the current state, or null while they are not ready. Read-only. */
+    internal fun ledgerTotals(): LedgerTotals? = totals
 
     /**
      * Applies one local change. Returns false, and changes nothing, while local data is locked for recovery;
@@ -102,11 +118,12 @@ class FinanceRepository private constructor(context: Context) {
             createdAtMillis = now,
             updatedAtMillis = now
         )
+        var nextTotals: LedgerTotals? = null
         val completed = runBlocking {
             withContext(Dispatchers.IO) {
                 ledgerStore.inTransaction<AssistantCommandReceipt> {
                     existingReceipt()?.let { return@inTransaction it }
-                    writeLedger(next, nextSync)
+                    nextTotals = writeLedger(next, nextSync)
                     if (spec.postings.isNotEmpty()) {
                         assistant.insertJournalEntry(
                             JournalEntryEntity(journalId, spec.commandId, localCipher.encrypt(spec.journalDescription), spec.journalEpochDay, now)
@@ -122,7 +139,7 @@ class FinanceRepository private constructor(context: Context) {
             }
         }
         if (!completed.duplicate) {
-            rememberSaved(next, nextSync)
+            rememberSaved(next, nextSync, nextTotals)
             _state.value = next
             _syncState.value = nextSync
             _localDataError.value = null
@@ -141,6 +158,7 @@ class FinanceRepository private constructor(context: Context) {
         _state.value = next
         _syncState.value = nextSync
         _localDataError.value = null
+        scheduleTotalsCheck()
     }
 
     fun reset() {
@@ -150,6 +168,7 @@ class FinanceRepository private constructor(context: Context) {
         _state.value = emptyState
         _syncState.value = emptySync
         _localDataError.value = null
+        scheduleTotalsCheck()
     }
 
     @Synchronized
@@ -369,25 +388,97 @@ class FinanceRepository private constructor(context: Context) {
 
     @Synchronized
     private fun persist(state: FinanceState, sync: LocalSyncState) {
-        runBlocking {
+        val nextTotals = runBlocking {
             withContext(Dispatchers.IO) {
                 ledgerStore.inTransaction { writeLedger(state, sync) }
             }
         }
-        rememberSaved(state, sync)
+        rememberSaved(state, sync, nextTotals)
     }
 
-    /** Writes the ledger inside the caller's LedgerStore transaction: changed rows, or the old block for this run. */
-    private fun writeLedger(state: FinanceState, sync: LocalSyncState) {
+    /**
+     * Writes the ledger inside the caller's LedgerStore transaction: changed rows and their monthly totals, or the
+     * old block for this run. Returns the totals for [state], or null when there were none to update.
+     * Call it before _state.value changes: the totals are updated from _state.value to [state].
+     */
+    private fun writeLedger(state: FinanceState, sync: LocalSyncState): LedgerTotals? {
         when (storage) {
             LedgerStorage.ROWS -> ledgerStore.save(lastSaved, StoredLedger(state, sync))
             LedgerStorage.SNAPSHOT -> database.snapshots().save(encryptedSnapshot(state, sync))
         }
+        // Totals are derived data: an overflow in them must never block saving the records. The check rebuilds them.
+        val update = try {
+            totals?.update(_state.value, state)
+        } catch (_: ArithmeticException) {
+            null
+        } ?: return null
+        if (storage == LedgerStorage.ROWS) ledgerStore.saveTotals(update.change)
+        return update.totals
     }
 
     /** Call only after the transaction that wrote [state] and [sync] committed. */
-    private fun rememberSaved(state: FinanceState, sync: LocalSyncState) {
+    private fun rememberSaved(state: FinanceState, sync: LocalSyncState, nextTotals: LedgerTotals?) {
         if (storage == LedgerStorage.ROWS) lastSaved = StoredLedger(state, sync)
+        totals = nextTotals
+        if (nextTotals == null) {
+            totalsRowsCurrent = false
+            scheduleTotalsCheck()
+        }
+    }
+
+    /** Queues one background check; a check already waiting covers later saves too. */
+    private fun scheduleTotalsCheck() {
+        if (checkQueued.compareAndSet(false, true)) totalsWorker.execute {
+            checkQueued.set(false)
+            checkTotals()
+        }
+    }
+
+    /** Uses the saved totals at once, when they belong to the state loaded at start. [checkTotals] then verifies them. */
+    private fun loadTotals() {
+        if (storage != LedgerStorage.ROWS || _localDataError.value != null) return
+        val loaded = _state.value
+        val saved = runCatching { ledgerStore.loadTotals() }.getOrNull() ?: return
+        val restored = runCatching { LedgerTotals.restore(loaded, saved) }.getOrNull() ?: return
+        synchronized(this) {
+            if (_state.value === loaded && totalsRowsCurrent && totals == null) totals = restored
+        }
+    }
+
+    /**
+     * Rebuilds the totals from every record, off the main thread, and replaces the saved totals when they differ
+     * (ADR 0010: at start, a full rebuild checks the totals). Retries when a save changed the state meanwhile.
+     */
+    private fun checkTotals() {
+        repeat(TOTALS_CHECK_ATTEMPTS) {
+            if (_localDataError.value != null) return
+            val state = _state.value
+            val rebuilt = try {
+                LedgerTotals.rebuild(state)
+            } catch (error: Exception) {
+                Log.w(TAG, "Monthly totals could not be built: ${error.javaClass.simpleName}")
+                return
+            }
+            synchronized(this) {
+                if (_state.value !== state || _localDataError.value != null) return@synchronized
+                val current = totals
+                if (current == null || !current.sameTotals(rebuilt) || !totalsRowsCurrent) {
+                    if (current != null && !current.sameTotals(rebuilt)) Log.w(TAG, "Monthly totals differed from the records and were rebuilt")
+                    if (storage == LedgerStorage.ROWS) {
+                        try {
+                            runBlocking(Dispatchers.IO) { ledgerStore.replaceTotals(rebuilt.months()) }
+                            totalsRowsCurrent = true
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Monthly totals were not saved: ${error.javaClass.simpleName}")
+                        }
+                    } else {
+                        totalsRowsCurrent = true
+                    }
+                }
+                totals = rebuilt
+                return
+            }
+        }
     }
 
     /**
@@ -569,7 +660,15 @@ class FinanceRepository private constructor(context: Context) {
     private fun decodeSync(raw: String): LocalSyncState = runCatching { json.decodeFromString<LocalSyncState>(raw) }
         .getOrElse { throw IllegalStateException("Local sync queue is unreadable. It was not replaced or erased.", it) }
 
+    // Last in the class body, so the worker never sees a field that is not set yet.
+    init {
+        totalsWorker.execute(::loadTotals)
+        scheduleTotalsCheck()
+    }
+
     companion object {
+        private const val TAG = "FinanceRepository"
+        private const val TOTALS_CHECK_ATTEMPTS = 3
         @Volatile private var instance: FinanceRepository? = null
         fun get(context: Context): FinanceRepository = instance ?: synchronized(this) {
             instance ?: FinanceRepository(context.applicationContext).also { instance = it }

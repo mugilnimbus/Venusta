@@ -541,11 +541,11 @@ class LedgerStoreTest {
         assertTrue("expected no attachment file left after a failed move, actual ${files.list()}", files.list().isEmpty())
     }
 
-    // ---------------------------------------------------------------- 8. Migration 5 -> 6
+    // ---------------------------------------------------------------- 8. Migration 5 -> 6 -> 7
 
     @Test
-    fun test_migration_5_to_6_keeps_the_app_snapshot_row_and_adds_the_record_tables() {
-        // Contract acceptance 8: a version 5 database with an app_snapshot row opens at version 6 and keeps the row.
+    fun test_migration_5_to_7_keeps_the_app_snapshot_row_and_adds_the_record_and_totals_tables() {
+        // Contract acceptance 8: a version 5 database with an app_snapshot row opens at the current version (7) and keeps the row.
         val context = RuntimeEnvironment.getApplication()
         resetDatabaseSingleton()
         val path = context.getDatabasePath("venusta.db")
@@ -569,10 +569,11 @@ class LedgerStoreTest {
             val tables = migrated.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { c ->
                 buildSet { while (c.moveToNext()) add(c.getString(0)) }
             }
-            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings")) {
+            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "ledger_totals")) {
                 assertTrue("expected table $table after migration, actual $tables", table in tables)
             }
-            assertEquals("expected database version 6", 6, migrated.openHelper.readableDatabase.version)
+            assertEquals("expected database version 7", 7, migrated.openHelper.readableDatabase.version)
+            assertNull("expected no saved totals yet, so the app builds them", LedgerStore(migrated, cipher, files).loadTotals())
             assertNull("expected no ledger rows yet, so the app runs the move", LedgerStore(migrated, cipher, files).load())
         } finally {
             migrated.close()
@@ -589,6 +590,62 @@ class LedgerStoreTest {
         worker.start()
         worker.join()
         failure?.let { throw it }
+    }
+
+    // ---------------------------------------------------------------- Monthly totals rows (slice 3)
+
+    @Test
+    fun test_totals_round_trip_and_an_edit_writes_only_the_changed_account_months() {
+        val before = com.venusta.app.mixedLedgerState()
+        val totals = com.venusta.app.LedgerTotals.rebuild(before)
+        assertEquals(totals.months().size, store.replaceTotals(totals.months()))
+        assertEquals(totals.months().toSet(), store.loadTotals()!!.toSet())
+
+        val edited = before.transactions.first { it.id == "t-food" }.copy(amountMinor = 2_222, account = "Cash", category = "Transport", epochDay = com.venusta.app.fixtureDay(1, 20))
+        val after = before.copy(transactions = listOf(edited) + before.transactions.filterNot { it.id == "t-food" })
+        val update = totals.update(before, after)
+        val keysBefore = database.ledgerRows().allTotals().associate { it.totalsKey to it.ciphertext }
+        store.saveTotals(update.change)
+        val keysAfter = database.ledgerRows().allTotals().associate { it.totalsKey to it.ciphertext }
+        val touched = (keysBefore.keys + keysAfter.keys).count { keysBefore[it] != keysAfter[it] }
+        assertTrue("expected at most four totals rows written or deleted, actual $touched", touched in 1..4)
+        assertEquals(update.totals.months().toSet(), store.loadTotals()!!.toSet())
+    }
+
+    @Test
+    fun test_totals_rows_reveal_no_account_name_or_amount() {
+        val state = com.venusta.app.mixedLedgerState()
+        store.replaceTotals(com.venusta.app.LedgerTotals.rebuild(state).months())
+        database.ledgerRows().allTotals().forEach { row ->
+            assertTrue("totals key is a hash: ${row.totalsKey}", row.totalsKey.matches(Regex("t:[0-9a-f]{32}")))
+            assertFalse("ciphertext holds no plaintext JSON", row.ciphertext.contains("days"))
+        }
+    }
+
+    @Test
+    fun test_unreadable_totals_load_as_null_so_the_app_rebuilds_them_and_the_ledger_still_loads() {
+        val ledger = realisticLedger()
+        store.save(null, ledger)
+        store.replaceTotals(com.venusta.app.LedgerTotals.rebuild(ledger.finance).months())
+        database.ledgerRows().upsertTotals(listOf(LedgerTotalsRow("t:broken", "not a ciphertext")))
+        assertNull(store.loadTotals())
+        assertEquals(ledger, store.load())
+    }
+
+    @Test
+    fun test_a_failed_transaction_rolls_back_the_totals_rows_with_the_records() {
+        val before = com.venusta.app.mixedLedgerState()
+        val totals = com.venusta.app.LedgerTotals.rebuild(before)
+        store.replaceTotals(totals.months())
+        val rowsBefore = database.ledgerRows().allTotals().toSet()
+        val after = before.copy(transactions = before.transactions.drop(1))
+        assertThrows(IllegalStateException::class.java) {
+            store.inTransaction {
+                store.saveTotals(totals.update(before, after).change)
+                throw IllegalStateException("injected failure after the totals were written")
+            }
+        }
+        assertEquals(rowsBefore, database.ledgerRows().allTotals().toSet())
     }
 
     // ---------------------------------------------------------------- Safety: no plaintext in keys or file names

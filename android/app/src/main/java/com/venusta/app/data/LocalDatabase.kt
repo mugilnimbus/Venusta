@@ -63,6 +63,10 @@ data class SyncRecordRow(
 @Entity(tableName = "sync_settings")
 data class SyncSettingsRow(@PrimaryKey val id: Int = 1, val ciphertext: String)
 
+/** One encrypted MonthTotals: one ledger account in one calendar month. Derived data, rebuilt from the records when needed. */
+@Entity(tableName = "ledger_totals")
+data class LedgerTotalsRow(@PrimaryKey val totalsKey: String, val ciphertext: String)
+
 data class RecordPosition(val recordKey: String, val position: Long)
 data class RecordCiphertext(val recordKey: String, val ciphertext: String)
 
@@ -92,6 +96,11 @@ interface LedgerRowsDao {
     @Query("DELETE FROM sync_records WHERE recordKey IN (:keys)") fun deleteSyncRecords(keys: List<String>): Int
     @Query("DELETE FROM sync_records") fun clearSyncRecords(): Int
     @Query("SELECT COUNT(*) FROM sync_records") fun countSyncRecords(): Int
+
+    @Query("SELECT * FROM ledger_totals") fun allTotals(): List<LedgerTotalsRow>
+    @Upsert fun upsertTotals(rows: List<LedgerTotalsRow>)
+    @Query("DELETE FROM ledger_totals WHERE totalsKey IN (:keys)") fun deleteTotals(keys: List<String>): Int
+    @Query("DELETE FROM ledger_totals") fun clearTotals(): Int
 }
 
 @Database(
@@ -106,9 +115,10 @@ interface LedgerRowsDao {
         LedgerRecordRow::class,
         LedgerSettingsRow::class,
         SyncRecordRow::class,
-        SyncSettingsRow::class
+        SyncSettingsRow::class,
+        LedgerTotalsRow::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -120,7 +130,7 @@ abstract class FinanceDatabase : RoomDatabase() {
         @Volatile private var instance: FinanceDatabase? = null
         fun get(context: Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "venusta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build().also { instance = it }
         }
 
@@ -153,6 +163,13 @@ abstract class FinanceDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_records` (`recordKey` TEXT NOT NULL, `listKey` TEXT NOT NULL, `position` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`recordKey`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_records_listKey` ON `sync_records` (`listKey`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_settings` (`id` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            }
+        }
+
+        /** Monthly totals per ledger account. Empty after the migration; the app builds them in the background. */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_totals` (`totalsKey` TEXT NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`totalsKey`))")
             }
         }
 

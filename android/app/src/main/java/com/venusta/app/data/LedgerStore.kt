@@ -1,5 +1,8 @@
 package com.venusta.app.data
 
+import com.venusta.app.MonthKey
+import com.venusta.app.MonthTotals
+import com.venusta.app.TotalsChange
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -116,6 +119,34 @@ internal class LedgerStore(
             // Exception messages can quote decoded JSON, so only the type is reported.
             MoveResult.Kept("The move failed: ${error.javaClass.simpleName}")
         }
+    }
+
+    // ------------------------------------------------------------------ monthly totals
+
+    /**
+     * The saved monthly totals, or null when there are none or a row cannot be read or decoded. Totals are derived
+     * from the records, so the caller rebuilds them; an unreadable totals row never locks the ledger.
+     */
+    fun loadTotals(): List<MonthTotals>? = try {
+        inTransaction { rows.allTotals() }.takeIf { it.isNotEmpty() }
+            ?.map { json.decodeFromString(MonthTotals.serializer(), cipher.decrypt(it.ciphertext)) }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Writes and deletes the changed account-months, inside the caller's transaction when there is one. Returns rows written. */
+    fun saveTotals(change: TotalsChange): Int = inTransaction {
+        change.deleted.map(::totalsKey).chunked(IN_LIMIT).forEach { rows.deleteTotals(it) }
+        change.written.chunked(IN_LIMIT).forEach { chunk ->
+            rows.upsertTotals(chunk.map { LedgerTotalsRow(totalsKey(it.key), cipher.encrypt(json.encodeToString(MonthTotals.serializer(), it))) })
+        }
+        change.written.size
+    }
+
+    /** Replaces every saved total with [all]. */
+    fun replaceTotals(all: List<MonthTotals>) = inTransaction {
+        rows.clearTotals()
+        saveTotals(TotalsChange(all, emptyList(), rebuilt = true))
     }
 
     // ------------------------------------------------------------------ reading
@@ -462,6 +493,9 @@ internal class LedgerStore(
                 kind.name + ":" + digest("$listKey\u0000$id\u0000$occurrence", 32)
             }
         }
+
+        /** Reveals no amount: the account ID and month only, hashed. */
+        fun totalsKey(key: MonthKey): String = "t:" + digest("${key.accountId}\u0000${key.month}", 32)
 
         fun childListKey(kind: Kind<*>, groupKey: String): String = kind.name + "@" + groupKey.substringAfter(':')
 

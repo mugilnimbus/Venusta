@@ -56,6 +56,44 @@ data class LedgerConversion(
     val skipped: List<SkippedRecord>
 )
 
+/** One record whose postings depend only on itself and the structure (accounts, loans, investments, groups, categories). */
+internal sealed interface LedgerRecord {
+    val id: String
+    data class Entry(val item: Transaction) : LedgerRecord { override val id get() = item.id }
+    data class Transfer(val item: AccountTransfer) : LedgerRecord { override val id get() = item.id }
+    data class GroupEntry(val groupId: String, val item: SharedExpense) : LedgerRecord { override val id get() = item.id }
+    data class GroupSettlement(val groupId: String, val item: Settlement) : LedgerRecord { override val id get() = item.id }
+    data class Payment(val item: LoanPayment) : LedgerRecord { override val id get() = item.id }
+    data class InvestmentMove(val item: InvestmentEntry) : LedgerRecord { override val id get() = item.id }
+}
+
+/**
+ * Converts single records against the structure of [state], without converting every record.
+ * Gives the same postings as [ledgerConversion] for the same record, when no record ID is duplicated.
+ * Null when the profile currency or [zoneId] is invalid: then nothing posts.
+ */
+internal class RecordPostings private constructor(private val builder: ConversionBuilder) {
+    /** The record's transactions; empty when it is skipped or its group does not exist. */
+    fun of(record: LedgerRecord): List<JournalDraft> {
+        builder.post(record)
+        return builder.drain()
+    }
+
+    /** Loan reconciliations and account openings, from the record postings that [postedThrough] sums. */
+    fun derived(postedThrough: (CanonicalId, Long) -> Long): List<JournalDraft> {
+        builder.postDerived(postedThrough)
+        return builder.drain()
+    }
+
+    companion object {
+        fun of(state: FinanceState, zoneId: String = "UTC"): RecordPostings? {
+            val currency = runCatching { CurrencyUnit.ledger(state.currencyCode) }.getOrNull() ?: return null
+            if (runCatching { ZoneId.of(zoneId) }.isFailure) return null
+            return RecordPostings(ConversionBuilder(state, currency, zoneId, 0L).apply { registerStructure() })
+        }
+    }
+}
+
 data class SkippedRecord(val recordId: String, val reason: String)
 
 data class BalanceDifference(val what: String, val expectedMinor: Long, val postedMinor: Long)
@@ -277,62 +315,33 @@ private class ConversionBuilder(
     private val investmentsById = investments.associateBy { it.id }
     private val groups = firstOfEach(state.groups) { it.id }
 
-    fun build(): LedgerConversion {
+    /** Registers every account that depends only on structure: accounts, loans, investments, group members, categories. */
+    fun registerStructure() {
         financialAccounts.forEach(::registerFinancialAccount)
         loans.forEach(::registerLoan)
         investments.forEach(::registerInvestment)
         groups.forEach(::registerGroupMembers)
         state.categories.sortedWith(compareBy({ it.type }, { it.name }, { it.id })).forEach { category(it.type, it.name) }
+    }
 
-        firstOfEach(state.transactions) { it.id }.forEach { item ->
-            record(item.id, "transaction", JournalSourceType.TRANSACTION, item.epochDay,
-                item.note.ifBlank { item.category }, item.minuteOfDay) { transactionLines(item) }
-        }
-        firstOfEach(state.transfers) { it.id }.forEach { transfer ->
-            record(transfer.id, "transfer", JournalSourceType.TRANSFER, transfer.epochDay,
-                transfer.note.ifBlank { "Transfer" }) { transferLines(transfer) }
-        }
+    fun build(): LedgerConversion {
+        registerStructure()
+        firstOfEach(state.transactions) { it.id }.forEach { post(LedgerRecord.Entry(it)) }
+        firstOfEach(state.transfers) { it.id }.forEach { post(LedgerRecord.Transfer(it)) }
         val seenEntries = hashSetOf<String>()
         val seenSettlements = hashSetOf<String>()
         groups.forEach { group ->
-            firstOfEach(group.expenses, seenEntries) { it.id }.forEach { entry ->
-                record(entry.id, "group-entry", JournalSourceType.GROUP_ENTRY, entry.epochDay,
-                    entry.title.ifBlank { entry.category }) { groupEntryLines(group, entry) }
-            }
-            firstOfEach(group.settlements, seenSettlements) { it.id }.forEach { settlement ->
-                record(settlement.id, "group-settlement", JournalSourceType.GROUP_SETTLEMENT, settlement.epochDay,
-                    "Settlement: ${settlement.from} paid ${settlement.to}") { settlementLines(group, settlement) }
-            }
+            firstOfEach(group.expenses, seenEntries) { it.id }.forEach { post(LedgerRecord.GroupEntry(group.id, it)) }
+            firstOfEach(group.settlements, seenSettlements) { it.id }.forEach { post(LedgerRecord.GroupSettlement(group.id, it)) }
         }
         loans.forEach { loan ->
             record(loan.id, "loan-start", JournalSourceType.LOAN_ORIGINATION, loan.startEpochDay,
                 loanName(loan)) { loanStartLines(loan) }
         }
-        firstOfEach(state.loanPayments) { it.id }.forEach { payment ->
-            record(payment.id, "loan-payment", JournalSourceType.LOAN_PAYMENT, payment.epochDay,
-                "Payment: ${loansById[payment.loanId]?.let(::loanName) ?: payment.loanId}") { loanPaymentLines(payment) }
-        }
-        firstOfEach(state.investmentEntries) { it.id }.forEach { entry ->
-            val investment = investmentsById[entry.investmentId]
-            val posted = record(entry.id, "investment-entry", JournalSourceType.INVESTMENT, entry.epochDay,
-                "${entry.type.label}: ${investment?.name ?: entry.investmentId}") { investmentLines(entry, investment) }
-            if (posted && investment == null) {
-                skipped += SkippedRecord(entry.id, "posted with warning: investment ${entry.investmentId} does not exist; cash effect kept")
-            }
-        }
-        // Reconciliations read the loan postings above; openings read every posting above.
-        loans.forEach { loan ->
-            val reconciled = loan.reconciledBalanceMinor
-            val reconciledOn = loan.reconciledEpochDay
-            if (reconciled == null || reconciledOn == null) return@forEach
-            record(loan.id, "loan-reconciliation", JournalSourceType.ADJUSTMENT, maxOf(reconciledOn, loan.startEpochDay),
-                "Reconciled: ${loanName(loan)}", omitWhenZero = true) { loanReconciliationLines(loan, reconciled, reconciledOn) }
-        }
-        val firstRecordDay = recordDays().minOrNull() ?: 0L
-        financialAccounts.forEach { account ->
-            record(account.id, "opening", JournalSourceType.OPENING_BALANCE, account.openingEpochDay ?: firstRecordDay,
-                "Opening balance: ${account.name}", omitWhenZero = true) { openingLines(account) }
-        }
+        firstOfEach(state.loanPayments) { it.id }.forEach { post(LedgerRecord.Payment(it)) }
+        firstOfEach(state.investmentEntries) { it.id }.forEach { post(LedgerRecord.InvestmentMove(it)) }
+        val base = transactions.toList()
+        postDerived { accountId, throughEpochDay -> base.sumPostings(accountId) { it.moment.epochDay <= throughEpochDay } }
 
         return LedgerConversion(
             book = book,
@@ -356,6 +365,67 @@ private class ConversionBuilder(
         items.filter { item ->
             seen.add(id(item)).also { first -> if (!first) skipped += SkippedRecord(id(item), DUPLICATE) }
         }
+
+    /** Converts one record that is not structural. */
+    fun post(item: LedgerRecord) {
+        when (item) {
+            is LedgerRecord.Entry -> item.item.let { tx ->
+                record(tx.id, "transaction", JournalSourceType.TRANSACTION, tx.epochDay,
+                    tx.note.ifBlank { tx.category }, tx.minuteOfDay) { transactionLines(tx) }
+            }
+            is LedgerRecord.Transfer -> item.item.let { transfer ->
+                record(transfer.id, "transfer", JournalSourceType.TRANSFER, transfer.epochDay,
+                    transfer.note.ifBlank { "Transfer" }) { transferLines(transfer) }
+            }
+            is LedgerRecord.GroupEntry -> {
+                // Like build(): entries of a group that is not in the state never post.
+                val group = groups.firstOrNull { it.id == item.groupId } ?: return
+                record(item.item.id, "group-entry", JournalSourceType.GROUP_ENTRY, item.item.epochDay,
+                    item.item.title.ifBlank { item.item.category }) { groupEntryLines(group, item.item) }
+            }
+            is LedgerRecord.GroupSettlement -> {
+                val group = groups.firstOrNull { it.id == item.groupId } ?: return
+                val settlement = item.item
+                record(settlement.id, "group-settlement", JournalSourceType.GROUP_SETTLEMENT, settlement.epochDay,
+                    "Settlement: ${settlement.from} paid ${settlement.to}") { settlementLines(group, settlement) }
+            }
+            is LedgerRecord.Payment -> item.item.let { payment ->
+                record(payment.id, "loan-payment", JournalSourceType.LOAN_PAYMENT, payment.epochDay,
+                    "Payment: ${loansById[payment.loanId]?.let(::loanName) ?: payment.loanId}") { loanPaymentLines(payment) }
+            }
+            is LedgerRecord.InvestmentMove -> {
+                val entry = item.item
+                val investment = investmentsById[entry.investmentId]
+                val posted = record(entry.id, "investment-entry", JournalSourceType.INVESTMENT, entry.epochDay,
+                    "${entry.type.label}: ${investment?.name ?: entry.investmentId}") { investmentLines(entry, investment) }
+                if (posted && investment == null) {
+                    skipped += SkippedRecord(entry.id, "posted with warning: investment ${entry.investmentId} does not exist; cash effect kept")
+                }
+            }
+        }
+    }
+
+    /**
+     * Posts the transactions that read other postings: loan reconciliations, then account openings.
+     * [postedThrough] gives the sum of an account's record postings (not these) dated on or before a day.
+     */
+    fun postDerived(postedThrough: (CanonicalId, Long) -> Long) {
+        loans.forEach { loan ->
+            val reconciled = loan.reconciledBalanceMinor
+            val reconciledOn = loan.reconciledEpochDay
+            if (reconciled == null || reconciledOn == null) return@forEach
+            record(loan.id, "loan-reconciliation", JournalSourceType.ADJUSTMENT, maxOf(reconciledOn, loan.startEpochDay),
+                "Reconciled: ${loanName(loan)}", omitWhenZero = true) { loanReconciliationLines(loan, reconciled, reconciledOn, postedThrough) }
+        }
+        val firstRecordDay = firstRecordDay(state) ?: 0L
+        financialAccounts.forEach { account ->
+            record(account.id, "opening", JournalSourceType.OPENING_BALANCE, account.openingEpochDay ?: firstRecordDay,
+                "Opening balance: ${account.name}", omitWhenZero = true) { openingLines(account, postedThrough) }
+        }
+    }
+
+    /** Takes the transactions posted so far, leaving none. */
+    fun drain(): List<JournalDraft> = transactions.toList().also { transactions.clear() }
 
     // ---------- the one place that builds and validates a JournalDraft ----------
 
@@ -543,16 +613,28 @@ private class ConversionBuilder(
      * Moves the loan account to exactly the reconciled balance. Counts the origination and loan postings
      * dated on or before the reconciliation day, so later payments reduce the reconciled balance as today.
      */
-    private fun loanReconciliationLines(loan: Loan, reconciled: Long, reconciledOn: Long): List<Line> {
+    private fun loanReconciliationLines(
+        loan: Loan, reconciled: Long, reconciledOn: Long, postedThrough: (CanonicalId, Long) -> Long
+    ): List<Line> {
         val loanAccount = accountIdForLoan.getValue(loan.id)
-        val origination = canonicalId(NS_TRANSACTION, key("loan-start", loan.id))
-        val before = transactions.sumPostings(loanAccount) { it.id == origination || it.moment.epochDay <= reconciledOn }
+        // The origination counts even when it is dated after the reconciliation day.
+        val laterOrigination = if (loan.startEpochDay > reconciledOn) originationLoanLeg(loan, loanAccount) else 0L
+        val before = Math.addExact(postedThrough(loanAccount, reconciledOn), laterOrigination)
         val target = if (loan.direction == LoanDirection.BORROWED) Math.negateExact(reconciled) else reconciled
         val change = Math.subtractExact(target, before)
         return lines {
             post(change) { loanAccount }
             post(Math.negateExact(change)) { openingBalances() }
         }
+    }
+
+    /** What the loan's origination posts to the loan account, or 0 when the origination is skipped. */
+    private fun originationLoanLeg(loan: Loan, loanAccount: CanonicalId): Long = try {
+        merge(loanStartLines(loan)).firstOrNull { it.accountId == loanAccount }?.minor ?: 0L
+    } catch (_: SkipRecord) {
+        0L
+    } catch (_: ArithmeticException) {
+        0L
     }
 
     /**
@@ -602,10 +684,10 @@ private class ConversionBuilder(
     }
 
     /** Opening amount = today's opening balance minus what earlier records already posted to the account. */
-    private fun openingLines(account: FinancialAccount): List<Line> {
+    private fun openingLines(account: FinancialAccount, postedThrough: (CanonicalId, Long) -> Long): List<Line> {
         val id = accountIdForAccount.getValue(account.id)
         val opening = if (account.nature == AccountNature.LIABILITY) Math.negateExact(account.openingBalanceMinor) else account.openingBalanceMinor
-        val earlier = account.openingEpochDay?.let { start -> transactions.sumPostings(id) { it.moment.epochDay < start } } ?: 0L
+        val earlier = account.openingEpochDay?.let { start -> postedThrough(id, Math.subtractExact(start, 1L)) } ?: 0L
         val amount = Math.subtractExact(opening, earlier)
         return lines {
             post(amount) { id }
@@ -738,16 +820,20 @@ private class ConversionBuilder(
 
     private fun ownerUserId(group: FriendGroup): String? =
         group.memberAccounts.firstOrNull { it.displayName == state.ownerName }?.userId
+}
 
-    private fun recordDays(): List<Long> = buildList {
-        state.transactions.forEach { add(it.epochDay) }
-        state.transfers.forEach { add(it.epochDay) }
-        state.groups.forEach { group ->
-            group.expenses.forEach { add(it.epochDay) }
-            group.settlements.forEach { add(it.epochDay) }
-        }
-        state.loans.forEach { add(it.startEpochDay) }
-        state.loanPayments.forEach { add(it.epochDay) }
-        state.investmentEntries.forEach { add(it.epochDay) }
+/** The earliest day of any record that posts, or null when there is none. Used as the opening day of an account without one. */
+internal fun firstRecordDay(state: FinanceState): Long? {
+    var first = Long.MAX_VALUE
+    fun see(day: Long) { if (day < first) first = day }
+    state.transactions.forEach { see(it.epochDay) }
+    state.transfers.forEach { see(it.epochDay) }
+    state.groups.forEach { group ->
+        group.expenses.forEach { see(it.epochDay) }
+        group.settlements.forEach { see(it.epochDay) }
     }
+    state.loans.forEach { see(it.startEpochDay) }
+    state.loanPayments.forEach { see(it.epochDay) }
+    state.investmentEntries.forEach { see(it.epochDay) }
+    return first.takeIf { it != Long.MAX_VALUE }
 }
