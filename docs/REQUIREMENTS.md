@@ -105,7 +105,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | NFR-003 | Security | Rate and size limits | Sign-in 20 per 60 s per address and 8 per 300 s per username; sync 180 per 60 s; bodies 24 MB for push, 64 KB otherwise |
 | NFR-004 | Data protection | Backups | Server: daily, verified, encrypted, 30 days kept; RPO 24 h; RTO 24 h (`venusta.py restore`). Phone: encrypted file on demand |
 | NFR-005 | Performance | Sync delay between phones | Under 60 s while both apps are open |
-| NFR-006 | Data protection | Data at rest on the phone | Ledger, outbox, chat and session encrypted with an Android Keystore key; Android auto-backup off |
+| NFR-006 | Data protection | Data at rest on the phone | Ledger, outbox, chat and session encrypted with an Android Keystore key, directly or through a data key that the Keystore key wraps; Android auto-backup off |
 | NFR-007 | Security | Network exposure | Phones reach the server only through Tailscale HTTPS; no public port; API bound to 127.0.0.1 |
 | NFR-008 | Privacy | Assistant context | Only the facts a tool returns go to the model; assistant turns are not stored on the server |
 | NFR-009 | Compatibility | Platforms | Android 8.0 or later; server on Linux with Docker Engine (tested), Windows with Docker Desktop (untested) |

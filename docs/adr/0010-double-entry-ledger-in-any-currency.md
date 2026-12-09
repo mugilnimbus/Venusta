@@ -29,7 +29,7 @@
 | Currency | Each account has one ISO 4217 currency. Money between currencies passes through currency exchange accounts at the rate used. Totals convert to one home currency following IAS 21 |
 | Starting point | Each account has a tracking start date and an opening transaction. History before it is optional and can be added later |
 | Corrections | Edit and delete in place; every earlier version is kept. The user can lock a checked month |
-| Storage | One encrypted row for each record. An edit writes only the records that changed, in one database transaction. Photos move to their own encrypted files |
+| Storage | One encrypted row for each record. An edit writes only the records that changed, in one database transaction. Photos move to their own encrypted files. Rows are encrypted with an AES-256 data key; the data key is saved only wrapped by the Android Keystore key, so a run makes one Keystore call, not one per row (spike `keystore-timing`: 12.5 ms per Keystore call on the test phone) |
 | Balances | Monthly totals for each account, updated from the changed postings in the same transaction. A balance reads the totals, not every entry. At start, a full rebuild checks the totals in the background |
 | Migration | At first start, the old block is converted into records once. The old block is removed only when every balance matches |
 
@@ -41,6 +41,8 @@
 | Make the read window larger | Moves the limit; needs hidden Android settings below Android 9; memory and save time still grow |
 | Keep running balances and add each difference | A missed difference makes the balance wrong without a warning |
 | Reversal entries instead of edits | The owner chose edits with kept history for personal use (Q-02) |
+| Encrypt each row with the Keystore key directly | About 12.5 ms per row on the test phone: 5,000 entries take about 63 s to load at every start |
+| Pack many records into each row to make fewer Keystore calls | An edit rewrites a large row again; moves away from one row per record |
 | Encrypt the whole database file (SQLCipher) and let the database add up amounts | Needed only for millions of entries; adds a native library. Kept as the next step; the monthly totals carry over to it |
 
 ## Consequences

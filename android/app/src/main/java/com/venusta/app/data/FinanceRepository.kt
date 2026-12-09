@@ -37,7 +37,13 @@ class FinanceRepository private constructor(context: Context) {
     private val database = FinanceDatabase.get(context)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val localCipher = LocalCipher()
-    private val ledgerStore = LedgerStore(database, localCipher, FolderAttachmentFiles(File(context.filesDir, "ledger-attachments")))
+    /** Ledger rows use a data key wrapped by the Keystore key: one Keystore call per run instead of one per row. */
+    private val rowCipher = DataKeyCipher(localCipher, PreferencesKeySlot(context))
+    private val ledgerStore = LedgerStore(
+        database,
+        rowCipher,
+        FolderAttachmentFiles(File(context.filesDir, "ledger-attachments"))
+    )
     private val startup = openLedger()
     /** ROWS: one row per record. SNAPSHOT: the old single block, kept for this run when the one-time move did not happen. */
     private val storage = startup.storage
@@ -154,6 +160,7 @@ class FinanceRepository private constructor(context: Context) {
         val next = normalizeFinanceState(json.decodeFromString<FinanceState>(raw))
         require(next.schemaVersion in 1..3) { "Unsupported backup version" }
         val nextSync = _syncState.value.copy(initialUploadQueued = false)
+        if (_localDataError.value != null) rowCipher.replaceUnreadableKey()
         persist(next, nextSync)
         _state.value = next
         _syncState.value = nextSync
@@ -164,6 +171,7 @@ class FinanceRepository private constructor(context: Context) {
     fun reset() {
         val emptyState = FinanceState()
         val emptySync = LocalSyncState()
+        if (_localDataError.value != null) rowCipher.replaceUnreadableKey()
         persist(emptyState, emptySync)
         _state.value = emptyState
         _syncState.value = emptySync

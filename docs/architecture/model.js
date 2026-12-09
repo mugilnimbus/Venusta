@@ -138,7 +138,7 @@ window.ARCH_MODEL = {
                   code: 'android/app/src/main/java/com/venusta/app/data/FinanceRepository.kt' },
                 { id: 'save', kind: 'step', name: 'Save changed rows', in: 'record_change', out: 'none',
                   does: 'Encrypts and writes only the changed records, their monthly totals, the outbox and the earlier versions, in one database transaction.',
-                  rules: ['AES-GCM with a key kept in the Android Keystore, one row per record', 'Every edit and delete keeps the earlier version'],
+                  rules: ['AES-GCM, one row per record, with a data key that is saved only wrapped by the Android Keystore key', 'An unreadable data key locks the ledger; only Erase or Restore replaces it', 'Every edit and delete keeps the earlier version'],
                   failure: 'A failed write leaves every row as it was; an unreadable database locks the app and never resets the records.',
                   code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' }
               ] },
