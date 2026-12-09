@@ -68,7 +68,9 @@ data class AssistantUiState(
     val error: String? = null,
     val settings: FinanceAssistantSettings = FinanceAssistantSettings(),
     val telemetry: AssistantSessionTelemetry = AssistantSessionTelemetry(),
-    val lifetimeTelemetry: AssistantLifetimeTelemetry = AssistantLifetimeTelemetry()
+    val lifetimeTelemetry: AssistantLifetimeTelemetry = AssistantLifetimeTelemetry(),
+    /** Saves, undos and corrections over the kept turn traces (AI-11). */
+    val traceSummary: AssistantTraceSummary = AssistantTraceSummary(0, 0, 0, 0, 0)
 ) {
     val inferenceAvailable: Boolean get() = runtimeInstalled || remoteConfigured
 }
@@ -114,13 +116,18 @@ class FinanceAssistantController(
     private val store = AssistantLocalStore(appContext)
     private val settingsStore = FinanceAssistantSettingsStore(appContext)
     private val telemetryStore = AssistantTelemetryStore(appContext)
+    private val traceStore = AssistantTraceStore(appContext)
+    /** The trace of the turn that is running, and the turn that prepared each card. */
+    private var currentTurn: AssistantTurnTrace? = null
+    private val draftTurns = mutableMapOf<String, String>()
     private val tools = FinanceAssistantTools(repository)
     private val _state = MutableStateFlow(
         AssistantUiState(
             runtimeInstalled = runtime.isInstalled(),
             remoteConfigured = remote.isConfigured(),
             settings = settingsStore.load(),
-            lifetimeTelemetry = telemetryStore.load()
+            lifetimeTelemetry = telemetryStore.load(),
+            traceSummary = AssistantTraces.summary(traceStore.load())
         )
     )
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
@@ -254,7 +261,12 @@ class FinanceAssistantController(
                 draft.change != null -> "Venusta could not make this change. ${detail.ifBlank { "Check it in the app." }}"
                 else -> "Venusta could not save this entry. ${detail.ifBlank { "Open Review to correct it." }}"
             }
-            addAssistantMessage(text, authoritative = saved, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(text, records = it) })
+            val messageId = UUID.randomUUID().toString()
+            if (saved) draftTurns.remove(draft.id)?.let { turnId ->
+                val now = System.currentTimeMillis()
+                changeTraces { AssistantTraces.saved(it, turnId, record?.id, messageId, now) }
+            }
+            addAssistantMessage(text, authoritative = saved, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(text, records = it) }, id = messageId)
         }
     }
 
@@ -272,6 +284,7 @@ class FinanceAssistantController(
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         val undone = message.undo?.copy(undone = true) ?: return
         _state.value = _state.value.copy(messages = _state.value.messages.map { if (it.id == messageId) it.copy(undo = undone) else it })
+        changeTraces { AssistantTraces.undone(it, messageId) }
         scope.launch {
             withContext(Dispatchers.IO) { store.saveUndo(messageId, undone.encode()) }
             addAssistantMessage("Undid \u201c" + undone.label.removePrefix("Saved ").replaceFirstChar(Char::lowercase).substringBefore(" Tap Edit").removeSuffix(".") + "\u201d.", authoritative = true)
@@ -342,7 +355,12 @@ class FinanceAssistantController(
             inferenceSession?.close()
             inferenceSession = null
             val oldId = _state.value.conversationId
-            withContext(Dispatchers.IO) { if (oldId.isNotBlank()) store.closeAndClear(oldId, System.currentTimeMillis()) }
+            withContext(Dispatchers.IO) {
+                if (oldId.isNotBlank()) store.closeAndClear(oldId, System.currentTimeMillis())
+                // Issue #19: the turn traces go with the chat.
+                traceStore.clear()
+            }
+            draftTurns.clear()
             val id = UUID.randomUUID().toString()
             withContext(Dispatchers.IO) { store.openConversation(id, "Assistant", System.currentTimeMillis()) }
             val settings = settingsStore.load()
@@ -352,7 +370,8 @@ class FinanceAssistantController(
                 remoteConfigured = remote.isConfigured(),
                 settings = settings,
                 telemetry = AssistantSessionTelemetry(contextLimit = settings.contextTokens),
-                lifetimeTelemetry = telemetryStore.load()
+                lifetimeTelemetry = telemetryStore.load(),
+                traceSummary = AssistantTraces.summary(traceStore.load())
             )
         }
     }
@@ -464,11 +483,29 @@ class FinanceAssistantController(
         )
         // Cards from this turn replace unsaved cards from an earlier one.
         val turnDrafts = mutableListOf<AssistantEntryDraft>()
-        val outcome = runner.run(session, request, userText, _state.value.conversationId, object : AssistantTurnListener {
+        val started = System.currentTimeMillis()
+        currentTurn = AssistantTurnTrace(
+            id = UUID.randomUUID().toString(), startedAtMillis = started,
+            promptVersion = FinanceAssistantSettingsStore.PROMPT_CONTRACT_VERSION,
+            modelId = _state.value.telemetry.modelId, backend = _state.value.telemetry.backend,
+            contextTokens = settings.contextTokens, maxOutputTokens = settings.maxOutputTokens, maxToolCalls = settings.maxToolCalls
+        )
+        val outcome = try { runner.run(session, request, userText, _state.value.conversationId, object : AssistantTurnListener {
             override fun onDelta(text: String) {
                 _state.value = _state.value.copy(partial = (_state.value.partial + text).takeLast(4_000))
             }
-            override fun onUsage(usage: AiInferenceUsage) = recordUsage(usage)
+            override fun onUsage(usage: AiInferenceUsage) {
+                currentTurn = currentTurn?.let {
+                    it.copy(
+                        modelId = usage.modelId.ifBlank { it.modelId }, backend = usage.backend.ifBlank { it.backend },
+                        inputTokens = it.inputTokens + usage.promptTokens, outputTokens = it.outputTokens + usage.outputTokens
+                    )
+                }
+                recordUsage(usage)
+            }
+            override fun onToolDone(name: String, arguments: JSONObject, resultCharacters: Int, status: String) {
+                currentTurn = currentTurn?.let { it.copy(tools = it.tools + AssistantToolTrace(name, arguments.toString().take(500), resultCharacters, status)) }
+            }
             override fun onTrace(label: String, detail: String) = trace(label, detail)
             override fun onToolCall(name: String, arguments: JSONObject) {
                 _state.value = _state.value.copy(
@@ -483,7 +520,18 @@ class FinanceAssistantController(
                     _state.value = _state.value.copy(entryDrafts = turnDrafts.toList())
                 }
             }
-        })
+        }) } catch (failure: Throwable) {
+            finishTurn("error", emptyList(), started)
+            throw failure
+        }
+        finishTurn(
+            when (outcome) {
+                is AssistantTurnOutcome.Answer -> "answer"
+                is AssistantTurnOutcome.Clarification -> "clarification"
+                is AssistantTurnOutcome.Entries -> "entries"
+            },
+            (outcome as? AssistantTurnOutcome.Entries)?.drafts?.filter { it.setting == null }.orEmpty(), started
+        )
         when (outcome) {
             is AssistantTurnOutcome.Answer -> addAssistantMessage(outcome.text, outcome.authoritative)
             is AssistantTurnOutcome.Clarification -> addAssistantMessage(outcome.text, false)
@@ -497,10 +545,32 @@ class FinanceAssistantController(
         }
     }
 
-    private suspend fun addAssistantMessage(text: String, authoritative: Boolean, saved: SavedRecordRef? = null, undo: AssistantUndo? = null) {
+    /** Keeps the finished turn's trace (AI-03). The trace never holds credentials. */
+    private fun finishTurn(outcome: String, cards: List<AssistantEntryDraft>, started: Long) {
+        val turn = currentTurn ?: return
+        currentTurn = null
+        cards.forEach { draftTurns[it.id] = turn.id }
+        val finished = turn.copy(outcome = outcome, cards = cards.size, milliseconds = System.currentTimeMillis() - started)
+        changeTraces { AssistantTraces.upsert(it, finished) }
+    }
+
+    private fun changeTraces(block: (List<AssistantTurnTrace>) -> List<AssistantTurnTrace>) {
+        scope.launch(Dispatchers.IO) {
+            val traces = traceStore.change(block)
+            _state.value = _state.value.copy(traceSummary = AssistantTraces.summary(traces))
+        }
+    }
+
+    /** The user edited or deleted a record; soon after an assistant save, that counts as a correction (AI-11). */
+    fun recordEdited(recordId: String) {
+        val now = System.currentTimeMillis()
+        changeTraces { AssistantTraces.edited(it, recordId, now) }
+    }
+
+    private suspend fun addAssistantMessage(text: String, authoritative: Boolean, saved: SavedRecordRef? = null, undo: AssistantUndo? = null, id: String = UUID.randomUUID().toString()) {
         val clean = text.trim().take(4_000)
         if (clean.isBlank()) return
-        val message = AssistantUiMessage(UUID.randomUUID().toString(), AssistantMessageRole.ASSISTANT, clean, authoritative, saved, undo)
+        val message = AssistantUiMessage(id, AssistantMessageRole.ASSISTANT, clean, authoritative, saved, undo)
         _state.value = _state.value.copy(messages = _state.value.messages + message)
         withContext(Dispatchers.IO) {
             store.saveMessage(message.id, _state.value.conversationId, "ASSISTANT", clean, if (authoritative) "AUTHORITATIVE" else "DELIVERED", null, System.currentTimeMillis(), saved?.encode(), undo?.encode())

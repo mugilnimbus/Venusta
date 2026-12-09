@@ -100,7 +100,8 @@ class FinanceAssistantSettingsStore(context: Context) {
 
     fun restoreDefaults(): FinanceAssistantSettings = FinanceAssistantSettings().also(::save)
 
-    private companion object {
+    companion object {
+        /** The version of the system prompt; every turn trace records it (AI-02). */
         const val PROMPT_CONTRACT_VERSION = 5
         const val CONTEXT_DEFAULT_VERSION = 2
         /** Earlier defaults; a phone still on one of them moves to the current default once. */

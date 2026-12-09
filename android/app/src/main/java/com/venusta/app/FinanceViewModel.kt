@@ -246,6 +246,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         paymentMethod: String = ""
     ) {
         if (amountMinor <= 0) return
+        id?.let(assistant::recordEdited)
         val cleanLines = lineItems.mapNotNull { line ->
             val description = line.description.trim().take(160)
             val categoryName = line.category.trim().take(80)
@@ -320,6 +321,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteTransaction(id: String) {
+        assistant.recordEdited(id)
         val transaction = state.value.transactions.firstOrNull { it.id == id }
         val schedule = transaction?.scheduledPaymentId?.let { scheduleId -> state.value.scheduledPayments.firstOrNull { it.id == scheduleId } }
         val reopenedSchedule = if (schedule != null && transaction.scheduledDueEpochDay != null) {
@@ -399,6 +401,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveTransfer(id: String? = null, amountMinor: Long, fromAccount: String, toAccount: String, date: LocalDate, note: String, receivedMinor: Long? = null) {
         if (amountMinor <= 0 || fromAccount == toAccount || (receivedMinor != null && receivedMinor <= 0)) return
+        id?.let(assistant::recordEdited)
         val item = AccountTransfer(id ?: UUID.randomUUID().toString(), amountMinor, fromAccount, toAccount, date.toEpochDay(), note.trim(), receivedMinor = receivedMinor)
         repository.update(listOf(FinanceRepository.upsert("TRANSFER", item.id, "PERSONAL", "SELF", json.encodeToString(item)))) { current ->
             current.copy(transfers = listOf(item) + current.transfers.filterNot { it.id == item.id })

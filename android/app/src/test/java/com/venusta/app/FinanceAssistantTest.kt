@@ -58,6 +58,23 @@ class FinanceAssistantTest {
     }
 
     @Test
+    fun `parser reads a directive wrapped in its own kind`() {
+        val parsed = AssistantDirectiveParser.parse(
+            "{\"tool_call\":{\"type\":\"find_activity\",\"id\":\"1\",\"name\":\"find_activity\",\"arguments\":{\"text\":\"lunch\"}}}"
+        ) as AssistantModelDirective.ToolCall
+        assertEquals("find_activity", parsed.name)
+        assertEquals("lunch", parsed.arguments.getString("text"))
+
+        val final = AssistantDirectiveParser.parse("{\"final\":{\"message\":\"Done\"}}") as AssistantModelDirective.Final
+        assertEquals("Done", final.message)
+    }
+
+    @Test
+    fun `parser still refuses an unknown wrapper`() {
+        assertTrue(runCatching { AssistantDirectiveParser.parse("{\"answer\":{\"message\":\"hi\"}}") }.isFailure)
+    }
+
+    @Test
     fun `parser rejects multiple directives in one model turn`() {
         val value = "{\"type\":\"tool_call\",\"id\":\"1\",\"name\":\"query_activity\",\"arguments\":{}} " +
             "{\"type\":\"final\",\"message\":\"done\"}"

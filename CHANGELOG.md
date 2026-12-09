@@ -34,6 +34,15 @@ Each version lists what was added, changed, fixed and removed.
 - CI on Linux and Windows that you start from the GitHub Actions tab, and monthly Dependabot updates for Gradle, Docker and GitHub Actions.
 - The architecture model (`docs/architecture/index.html`): every part, line, journey and data item, with a checker.
 - Requirements as user stories with Given/When/Then acceptance criteria, and decision records 0001 to 0009 for the product and architecture decisions.
+- A double-entry ledger (ADR 0010): accounts in any currency, transfers between currencies with the amount received, monthly totals for each account, opening balances from a tracking start date, balance checks against a statement, month locks, edit history for each record, and a monthly statement for each account.
+- Share a group with a friend on your server or on their own server (ADR 0011). A friend with no account on the group's server scans the group QR and makes a group-only account there. Their own records stay on their phone and their own server. **Settings → Sync & backup → Group servers** lists these servers, with **Leave**.
+- The self-hosting guide explains the three ways to invite a friend, and how to share the server in Tailscale.
+- The dashboard shows server health: requests, errors and p95 time for sign-in, sync and server AI, and the backup state. `/metrics` gives the same numbers in Prometheus format, and `venusta.py status` prints them.
+- A missed server backup shows in the dashboard and as a notification on the server owner's phone.
+- Every server response has a request ID. The phone shows it for a server error, and the server logs carry it.
+- The assistant keeps an encrypted trace of each turn on the phone: model, prompt version, settings, tools, tokens, time, and whether you saved, undid or corrected the result. Clearing the chat deletes it. Settings shows tokens per turn and the correction rate.
+- The assistant eval has pass thresholds for each model; a run that misses one fails. `bench/run.py` runs it on every model and writes the results.
+- JSON fixtures in `docs/protocol/` that the phone and server tests both read, so the two sides cannot drift apart.
 
 ### Changed
 
@@ -60,6 +69,12 @@ Each version lists what was added, changed, fixed and removed.
 - A sync change the server refuses is held aside and shown; other changes and new records from the server still sync.
 
 ### Fixed
+
+- A fresh clone builds: the Nimbus AI contract is in `android/third_party/` (Issue #10).
+- The dashboard and owner routes answer only the server owner's Tailscale login. Friends who share the server get 404 (Issue #5).
+- Rate limits count each Tailscale user or address, not the Tailscale proxy as one caller (Issue #4).
+- The assistant reads a tool call that the model wraps in an extra `tool_call` object, instead of asking the model to repeat it. On Gemma 4 E4B this cut repair turns from 24 to 4 in the eval.
+- Device tests skip, with the reason, when Nimbus AI, a model, a server account or restored data is missing (Issue #11). `check.py` now builds them, so a change cannot break them unseen.
 
 **Invoice scanning**
 

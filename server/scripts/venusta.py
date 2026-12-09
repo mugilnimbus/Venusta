@@ -301,7 +301,9 @@ def build_server(skip_tests: bool) -> None:
     gradle_home = ROOT / "data" / "gradle-home"
     gradle_home.mkdir(parents=True, exist_ok=True)
     user = [] if WINDOWS else ["--user", f"{os.getuid()}:{os.getgid()}"]
-    run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/work", "-v", f"{gradle_home}:/gradle-home",
+    # The sync contract test (Issue #7) reads the shared fixtures in docs/protocol, outside the server folder.
+    fixtures = ["-v", f"{ROOT.parent / 'docs' / 'protocol'}:/docs/protocol:ro"] if (ROOT.parent / "docs" / "protocol").is_dir() else []
+    run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/work", *fixtures, "-v", f"{gradle_home}:/gradle-home",
          "-e", "GRADLE_USER_HOME=/gradle-home", "-e", "HOME=/gradle-home", "-w", "/work", BUILD_IMAGE,
          "sh", "./gradlew", *tasks, "--dependency-verification=strict", "--no-daemon"])
 

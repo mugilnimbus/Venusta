@@ -135,16 +135,29 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
 | AI-01 | One gateway for model calls | Met | `AssistantTurnRunner.kt` drives both backends |
-| AI-02 | Model, prompt version and parameters logged per call | Partly: local telemetry has model and tokens; no prompt version | `FinanceAssistantController.kt` |
-| AI-03 | Each run traced | Not met | [Issue #19](https://github.com/mugilnimbus/Venusta/issues/19) |
+| AI-02 | Model, prompt version and parameters logged per call | Met | Each turn trace keeps the model, backend, prompt version, context size, output limit and tool-call limit (`AssistantTraces.kt`) |
+| AI-03 | Each run traced | Met | One encrypted trace per turn on the phone: tools with arguments and result size, tokens, time, outcome, cards, saves, undos and corrections. The last 100 turns are kept; clearing the chat deletes them (`AssistantTracesTest.kt`) |
 | AI-04 | Structured output validated against a schema | Met | `FinanceAssistantTest.kt`: parser rejects multiple directives in one model turn |
 | AI-05 | Timeouts and a fallback path | Met | 180 s read; manual screens work without the model (R-102) |
 | AI-06 | Token budget per request | Met | `AssistantToolsTest.kt`: defaultResultsFitTheDefaultOnDeviceContext |
 | AI-07 | Untrusted input treated as data | Met | Tool results are data; invoice text is bounded context (R-81) |
 | AI-08 | No stored change without validation and approval | Met | US-011 |
-| AI-09 | Sensitive data redacted from traces | Met | No traces leave the phone |
+| AI-09 | Sensitive data redacted from traces | Met | Traces stay on the phone, encrypted, and hold no password, token or server address |
 | AI-10 | Golden dataset and component eval | Met | `eval/AssistantEvalTest.kt` with `cases.json` |
-| AI-11 | Quality, cost and correction-rate metrics with thresholds | Not met | Eval scores are recorded per run; no threshold; [Issue #20](https://github.com/mugilnimbus/Venusta/issues/20) |
+| AI-11 | Quality, cost and correction-rate metrics with thresholds | Met | Eval thresholds below; a full eval run that misses one fails. The phone counts tokens per turn, and undos and edits within 10 minutes of an assistant save (**Settings → Advanced → Venusta assistant**). Results: [bench/results](../bench/results/) |
+
+### Assistant eval thresholds
+
+A full run of the assistant eval fails when the model misses a threshold, so that model is not released. The values are in `android/app/src/test/resources/assistant-eval/thresholds.json`.
+
+| Model | Pass rate at least | JSON repairs per case at most | Tokens per case at most |
+|---|---|---|---|
+| `gemma-4-e2b` | 80% | 0.40 | 12,000 |
+| `gemma-4-e4b` | 90% | 0.25 | 12,000 |
+| `gemma-4-26b` | 93% | 0.25 | 12,000 |
+| Any other model | 90% | 0.25 | 12,000 |
+
+On the phone, a correction rate (undone or corrected saves, divided by saves) over 20% is a reason to check the prompt with the eval.
 
 ## Rules that protect data
 

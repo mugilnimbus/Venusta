@@ -20,7 +20,7 @@ import kotlin.math.abs
  * report, written to var/eval/<model>-<label>.md. VENUSTA_EVAL_ONLY runs one case id.
  */
 class AssistantEvalTest {
-    private data class Score(val id: String, val pass: Boolean, val outcome: String, val detail: String, val calls: Int, val ms: Long, val repairs: Int)
+    private data class Score(val id: String, val pass: Boolean, val outcome: String, val detail: String, val calls: Int, val ms: Long, val repairs: Int, val tokens: Int = 0, val repairSample: String = "")
 
     @Test
     fun scoreTheAssistant() = runBlocking {
@@ -61,7 +61,27 @@ class AssistantEvalTest {
             println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
             if (!score.pass || !only.isNullOrBlank()) traces.forEach { println("    · $it") }
         }
-        writeReport(model!!, label, scores, systemPrompt)
+        val misses = if (only.isNullOrBlank()) thresholdMisses(model!!, scores) else emptyList()
+        writeReport(model!!, label, scores, systemPrompt, misses)
+        // AI-11: a full run that misses a threshold fails, so the model is not released.
+        org.junit.Assert.assertTrue("Eval thresholds missed: ${misses.joinToString("; ")}", misses.isEmpty())
+    }
+
+    /** The thresholds of [model] from thresholds.json that this run missed. */
+    private fun thresholdMisses(model: String, scores: List<Score>): List<String> {
+        val all = JSONObject(javaClass.getResource("/assistant-eval/thresholds.json")!!.readText())
+        val models = all.getJSONObject("models")
+        val key = models.keys().asSequence().filter { model.contains(it, ignoreCase = true) }.maxByOrNull { it.length }
+        val limits = key?.let { models.getJSONObject(it) } ?: all.getJSONObject("default")
+        if (scores.isEmpty()) return listOf("no cases ran")
+        val passRate = scores.count { it.pass }.toDouble() / scores.size
+        val repairs = scores.sumOf { it.repairs }.toDouble() / scores.size
+        val tokens = scores.sumOf { it.tokens } / scores.size
+        return buildList {
+            if (passRate < limits.getDouble("minPassRate")) add("pass rate ${"%.2f".format(passRate)} < ${limits.getDouble("minPassRate")}")
+            if (repairs > limits.getDouble("maxRepairsPerCase")) add("JSON repairs per case ${"%.2f".format(repairs)} > ${limits.getDouble("maxRepairsPerCase")}")
+            if (tokens > limits.getInt("maxTokensPerCase")) add("tokens per case $tokens > ${limits.getInt("maxTokensPerCase")}")
+        }
     }
 
     private fun score(
@@ -69,7 +89,8 @@ class AssistantEvalTest {
         placeholders: Map<String, String>, session: OpenAiChatSession, traces: List<String>
     ): Score {
         val repairs = traces.count { it.startsWith("Protocol") }
-        fun result(pass: Boolean, kind: String, detail: String) = Score(id, pass, kind, detail, session.calls, session.milliseconds, repairs)
+        fun result(pass: Boolean, kind: String, detail: String) = Score(id, pass, kind, detail, session.calls, session.milliseconds, repairs, session.promptTokens + session.outputTokens,
+            traces.firstOrNull { it.startsWith("Protocol") }?.substringAfter(": ").orEmpty())
         val value = outcome.getOrElse { return result(false, "error", it.message.orEmpty().take(120).replace('|', '/')) }
         val tools = traces.filter { it.startsWith("Tool:") }.joinToString(", ") { it.removePrefix("Tool: ").substringBefore(' ') }.ifBlank { "no tool" }
         return when (expect.getString("outcome")) {
@@ -175,7 +196,7 @@ class AssistantEvalTest {
 
     private fun clip(text: String) = "“" + text.replace('\n', ' ').replace('|', '/').take(110) + "”"
 
-    private fun writeReport(model: String, label: String, scores: List<Score>, systemPrompt: String) {
+    private fun writeReport(model: String, label: String, scores: List<Score>, systemPrompt: String, misses: List<String>) {
         val root = File("").absoluteFile.let { if (it.name == "app") it.parentFile.parentFile else it }
         val file = File(root, "var/eval/${model.replace('/', '_')}-$label.md").also { it.parentFile.mkdirs() }
         val passed = scores.count { it.pass }
@@ -183,11 +204,20 @@ class AssistantEvalTest {
             appendLine("# Assistant eval: $model ($label)")
             appendLine()
             appendLine("Passed **$passed of ${scores.size}**. Model calls ${scores.sumOf { it.calls }}, JSON repairs ${scores.sumOf { it.repairs }}, " +
-                "model time ${scores.sumOf { it.ms } / 1000} s. System prompt ${systemPrompt.length} characters.")
+                "model time ${scores.sumOf { it.ms } / 1000} s, tokens ${scores.sumOf { it.tokens }}. System prompt ${systemPrompt.length} characters.")
             appendLine()
-            appendLine("| Case | Result | Outcome | Calls | ms | Detail |")
-            appendLine("|---|---|---|---|---|---|")
-            scores.forEach { appendLine("| ${it.id} | ${if (it.pass) "✅" else "❌"} | ${it.outcome} | ${it.calls} | ${it.ms} | ${it.detail} |") }
+            appendLine(if (misses.isEmpty()) "Thresholds: met." else "Thresholds: **missed**: ${misses.joinToString("; ")}.")
+            appendLine()
+            appendLine("| Case | Result | Outcome | Calls | Tokens | ms | Detail |")
+            appendLine("|---|---|---|---|---|---|---|")
+            scores.forEach { appendLine("| ${it.id} | ${if (it.pass) "✅" else "❌"} | ${it.outcome} | ${it.calls} | ${it.tokens} | ${it.ms} | ${it.detail} |") }
+            // The first reply of each case that needed a JSON repair, to show why the protocol failed.
+            scores.filter { it.repairSample.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { repaired ->
+                appendLine()
+                appendLine("## First JSON repair in each case")
+                appendLine()
+                repaired.forEach { appendLine("- ${it.id} (${it.repairs}): `${it.repairSample.replace('`', '\'').take(200)}`") }
+            }
         })
         println("Eval report: $file ($passed/${scores.size})")
     }

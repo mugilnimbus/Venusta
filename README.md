@@ -147,7 +147,8 @@ Report a vulnerability as described in [SECURITY.md](docs/SECURITY.md).
 | `server/` | Ktor sync and inference API, PostgreSQL migrations, Docker and Tailscale files, `venusta.py` |
 | `scripts/` | `setup.py`, which prepares a new computer, and `check.py`, which runs every check |
 | `.github/` | Manual-start CI (Linux and Windows) and Dependabot updates |
-| `docs/` | Requirements, architecture, API, decisions, security, guides |
+| `docs/` | Requirements, architecture, API, decisions, security, guides, sync format fixtures |
+| `bench/` | Assistant benchmark: runs the eval on each model and keeps the results |
 
 Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv](https://docs.astral.sh/uv/) for `server/`. The server checks use a JDK 17 container when the computer has no JDK 17.
 
@@ -155,15 +156,29 @@ Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv]
 |---|---|
 | Prepare a new computer (tools, Android SDK) | `uv run scripts/setup.py` |
 | Run every check | `uv run scripts/check.py` |
-| Android unit tests, lint and debug APK | `uv run scripts/check.py --android` |
+| Android unit tests, lint, debug APK and device test build | `uv run scripts/check.py --android` |
 | Server tests and jar | `uv run scripts/check.py --server` |
 | Documentation links | `uv run scripts/check.py --docs` |
 | Android unit tests only | `cd android && ./gradlew :app:testDebugUnitTest --dependency-verification=strict` |
 | Server setup (Windows or Linux) | `cd server && uv run scripts/venusta.py setup --tailscale` |
 | Architecture model check | `node docs/architecture/check.mjs` |
+| Assistant eval on one model, with thresholds | `cd android && VENUSTA_EVAL_MODEL=gemma-4-e4b-it ./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*' --rerun` |
+| Assistant benchmark on every model | `uv run bench/run.py` (LM Studio at `127.0.0.1:1234`) |
 | Run CI on GitHub | Actions tab, **CI**, **Run workflow** |
 
 [Requirements](docs/REQUIREMENTS.md) · [Architecture and test strategy](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Decision records](docs/adr/README.md) · [Changelog](CHANGELOG.md)
+
+## Assistant results
+
+i7-13700K · 2× RTX 3080 Ti · LM Studio · Venusta 1.0.0 · 32 golden cases · 3 runs (26B: 2 valid runs)
+
+| Model | Pass rate | Turn time p50 | p95 | Tokens per case | Thresholds |
+|---|---|---|---|---|---|
+| `gemma-4-e4b-it` | 31 of 32 | 2.6 s | 6.8 s | 3,494 | ✅ met |
+| `google/gemma-4-e2b` | 26 of 32 | 6.1 s | 31.2 s | 5,199 | ❌ missed: 1.00 JSON repairs per case |
+| `gemma-4-26b-a4b-it-qat` | 24 to 25 of 32 | 13.0 s | 38.8 s | 6,910 | ❌ missed: pass rate, 1.91 JSON repairs per case |
+
+The full table, method and environment are in [bench/results/1.0.0.md](bench/results/1.0.0.md). [bench/README.md](bench/README.md) has the plan and the command.
 
 ## Status and limitations
 

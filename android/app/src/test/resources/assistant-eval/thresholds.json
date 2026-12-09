@@ -1,0 +1,9 @@
+{
+  "about": "Pass thresholds for the assistant eval (AI-11). A full run fails when a model misses one. The first key that is part of the model name applies; otherwise default.",
+  "default": { "minPassRate": 0.90, "maxRepairsPerCase": 0.25, "maxTokensPerCase": 12000 },
+  "models": {
+    "gemma-4-e2b": { "minPassRate": 0.80, "maxRepairsPerCase": 0.40, "maxTokensPerCase": 12000 },
+    "gemma-4-e4b": { "minPassRate": 0.90, "maxRepairsPerCase": 0.25, "maxTokensPerCase": 12000 },
+    "gemma-4-26b": { "minPassRate": 0.93, "maxRepairsPerCase": 0.25, "maxTokensPerCase": 12000 }
+  }
+}

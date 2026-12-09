@@ -1,0 +1,1 @@
+{"records":[{"serverSeq":12,"operationId":null,"scopeType":"GROUP","scopeId":"243e74ef-9c51-4c13-8d87-66233e041bae","entityType":"GROUP","entityId":"243e74ef-9c51-4c13-8d87-66233e041bae","action":"UPSERT","serverVersion":1,"payload":{"id":"243e74ef-9c51-4c13-8d87-66233e041bae","name":"Trip","members":["Owner"]}}],"cursor":13,"hasMore":true}

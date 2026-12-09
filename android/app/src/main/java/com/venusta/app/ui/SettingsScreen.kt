@@ -466,6 +466,7 @@ fun SettingsScreen(
                 remoteStatus = assistantState.remoteStatus,
                 remoteStatusError = assistantState.remoteStatusError,
                 lifetimeTelemetry = assistantState.lifetimeTelemetry,
+                traceSummary = assistantState.traceSummary,
                 onSave = viewModel::updateAssistantSettings,
                 onRestore = viewModel::restoreAssistantSettings,
                 onTestRemote = viewModel::testAssistantServer,

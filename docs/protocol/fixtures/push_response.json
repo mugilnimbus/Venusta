@@ -1,0 +1,1 @@
+{"results":[{"operationId":"7f1c2b9e-0d7a-4a52-9c0e-3b1f5d2a8c11","status":"ACCEPTED","serverVersion":4,"serverSeq":12,"authoritativePayload":{"id":"1c5c396c-7d7a-4d1b-b803-d88460cee158"},"errorCode":null},{"operationId":"8a2d3c0f-1e8b-4b63-8d1f-4c2a6e3b9d22","status":"REJECTED","serverVersion":null,"serverSeq":null,"authoritativePayload":null,"errorCode":"GROUP_GUEST"}]}

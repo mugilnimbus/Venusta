@@ -34,8 +34,10 @@ def android() -> list[tuple[str, bool]]:
     if not (contract / "com" / "nimbus" / "mobile" / "nimbus-ai-contract").is_dir():
         print(f"The Nimbus AI contract is not in {contract}. Publish it first (README, Development).")
         return [("Android", False)]
-    command = [GRADLEW, ":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug", "--dependency-verification=strict"]
-    return [("Android unit tests, lint, debug APK", step(command, ROOT / "android"))]
+    command = [GRADLEW, ":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug",
+               # Device tests only compile here: running them uninstalls the app (Issue #11).
+               ":app:compileDebugAndroidTestKotlin", "--dependency-verification=strict"]
+    return [("Android unit tests, lint, debug APK, device test build", step(command, ROOT / "android"))]
 
 
 def server() -> list[tuple[str, bool]]:

@@ -14,6 +14,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import androidx.test.platform.app.InstrumentationRegistry
+import com.venusta.app.sync.SyncManager
 import org.junit.Rule
 import org.junit.Test
 
@@ -39,6 +42,13 @@ class AssistantUiDeviceTest {
 
     @Test
     fun privateServerSpendingQueryReturnsNewGroundedAnswer() {
+        // Issue #11: this test needs a signed-in server with server AI chosen in the assistant settings.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(
+            "Sign in to a Venusta server and choose Private server in the assistant settings before this device test",
+            SyncManager.get(context).isSignedIn() &&
+                FinanceAssistantSettingsStore(context).load().inferenceLocation == FinanceAssistantInferenceLocation.PRIVATE_SERVER
+        )
         compose.onNodeWithContentDescription("Open finance assistant").performClick()
         val authoritativeBefore = compose.onAllNodesWithText("Calculated by Venusta").fetchSemanticsNodes().size
         val emptyBefore = compose.onAllNodesWithText("The private model returned an empty response").fetchSemanticsNodes().size

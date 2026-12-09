@@ -40,7 +40,7 @@ internal object AssistantDirectiveParser {
         require(clean.substring(0, start).isBlank() && clean.substring(start + objectText.length).isBlank()) {
             "Response must contain exactly one JSON object and no other text"
         }
-        val value = JSONObject(objectText)
+        val value = JSONObject(objectText).let(::unwrap)
         return when (val type = value.requireShortString("type", 24)) {
             // Small models sometimes put the tool's name in "type"; the intent is plain, so accept it.
             in FinanceAssistantTools.TOOL_NAMES -> AssistantModelDirective.ToolCall(
@@ -55,6 +55,19 @@ internal object AssistantDirectiveParser {
             "clarification" -> AssistantModelDirective.Clarification(validateAssistantMessage(value.getString("message"), 1_000))
             else -> error("type must be tool_call, final, or clarification")
         }
+    }
+
+    /**
+     * Small models sometimes wrap the directive in its own kind: {"tool_call": {...}}. The intent is plain,
+     * so the one inner object is read as the directive. Anything else is left for the repair turn.
+     */
+    private fun unwrap(value: JSONObject): JSONObject {
+        if (value.has("type") || value.length() != 1) return value
+        val kind = value.keys().next()
+        val inner = value.optJSONObject(kind) ?: return value
+        if (kind !in setOf("tool_call", "final", "clarification")) return value
+        if (!inner.has("type")) inner.put("type", kind)
+        return inner
     }
 
     private fun extractObject(value: String): String {

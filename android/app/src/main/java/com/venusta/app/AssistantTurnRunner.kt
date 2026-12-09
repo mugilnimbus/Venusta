@@ -25,6 +25,8 @@ interface AssistantTurnListener {
     fun onTrace(label: String, detail: String) {}
     fun onToolCall(name: String, arguments: JSONObject) {}
     fun onToolResult(draft: AssistantEntryDraft?) {}
+    /** A tool call ended: its result size and status, for the turn trace (AI-03). */
+    fun onToolDone(name: String, arguments: JSONObject, resultCharacters: Int, status: String) {}
 }
 
 /** The first message of a turn: app facts, the ledger overview when it changed, and the user's words. */
@@ -131,6 +133,7 @@ class AssistantTurnRunner(
                     val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
                     val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                     val draft = result.draft?.takeIf { status == "OK" }
+                    listener.onToolDone(directive.name, directive.arguments, delivered.length, status)
                     listener.onToolResult(draft)
                     if (draft != null) {
                         drafts += draft

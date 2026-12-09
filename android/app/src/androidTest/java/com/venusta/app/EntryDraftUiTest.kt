@@ -92,7 +92,7 @@ class EntryDraftUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalEntryDraftStore provides store) {
                 MaterialTheme {
-                    if (visible) TransferDialog(emptyList(), onDismiss = { visible = false }, onSave = { _, _, _, _, _ -> })
+                    if (visible) TransferDialog(emptyList(), onDismiss = { visible = false }, onSave = { _, _, _, _, _, _ -> })
                 }
             }
         }

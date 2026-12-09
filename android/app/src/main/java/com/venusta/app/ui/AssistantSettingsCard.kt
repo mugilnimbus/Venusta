@@ -26,6 +26,7 @@ internal fun AssistantSettingsCard(
     remoteStatus: RemoteInferenceStatus?,
     remoteStatusError: String?,
     lifetimeTelemetry: AssistantLifetimeTelemetry,
+    traceSummary: com.venusta.app.AssistantTraceSummary,
     onSave: (FinanceAssistantSettings) -> Unit,
     onRestore: () -> Unit,
     onOpenRuntime: () -> Unit,
@@ -111,6 +112,11 @@ internal fun AssistantSettingsCard(
         AssistantMetricRow("Total tokens", lifetimeTelemetry.totalTokens.toString())
         AssistantMetricRow("Input / cached", "${lifetimeTelemetry.inputTokens} / ${lifetimeTelemetry.cachedInputTokens}")
         AssistantMetricRow("Output", lifetimeTelemetry.outputTokens.toString())
+        if (traceSummary.turns > 0) {
+            AssistantMetricRow("Tokens per turn", traceSummary.tokensPerTurn.toString())
+            AssistantMetricRow("Saved / undone / corrected", "${traceSummary.saved} / ${traceSummary.undone} / ${traceSummary.corrected}")
+            traceSummary.correctionRate?.let { AssistantMetricRow("Correction rate", "${(it * 100).toInt()}% of ${traceSummary.turns} turns") }
+        }
         OutlinedButton(onClick = onResetTelemetry, enabled = lifetimeTelemetry.requestCount > 0, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Reset usage counters")
         }

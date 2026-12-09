@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
@@ -26,8 +27,7 @@ class FinanceAssistantEndToEndDeviceTest {
         val conversationId = UUID.randomUUID().toString()
         store.openConversation(conversationId, "Read-only device acceptance", System.currentTimeMillis())
         val runtime = AiRuntimeClient(context)
-        assertTrue("Nimbus AI must be installed", runtime.isInstalled())
-        val session = runtime.openSession(
+        val session = runtime.openOrSkip(
             AiRuntimeSessionConfig(
                 clientName = "Venusta read-only acceptance",
                 systemPrompt = FinanceAssistantTools.systemPrompt(),
@@ -67,8 +67,7 @@ class FinanceAssistantEndToEndDeviceTest {
         val tools = FinanceAssistantTools(repository)
         val conversationId = UUID.randomUUID().toString()
         val runtime = AiRuntimeClient(context)
-        assertTrue("Nimbus AI must be installed", runtime.isInstalled())
-        val session = runtime.openSession(
+        val session = runtime.openOrSkip(
             AiRuntimeSessionConfig(
                 clientName = "Venusta screenshot regression",
                 systemPrompt = FinanceAssistantTools.systemPrompt() + "\nResponse style: " +
@@ -102,7 +101,7 @@ class FinanceAssistantEndToEndDeviceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val conversationId = UUID.randomUUID().toString()
         val runtime = AiRuntimeClient(context)
-        val session = runtime.openSession(
+        val session = runtime.openOrSkip(
             AiRuntimeSessionConfig(
                 clientName = "Venusta retained context probe",
                 systemPrompt = FinanceAssistantTools.systemPrompt(), modelId = "gemma-4-e2b-it",
@@ -196,5 +195,16 @@ class FinanceAssistantEndToEndDeviceTest {
             }
         }
         error("Local model exceeded the bounded read-only tool loop: ${transcript.joinToString(" | ")}")
+    }
+}
+
+/** Issue #11: a phone without Nimbus AI or its model skips these tests, with the reason, instead of failing. */
+private suspend fun AiRuntimeClient.openOrSkip(config: AiRuntimeSessionConfig): AiRuntimeSession {
+    assumeTrue("Nimbus AI must be installed for this device test", isInstalled())
+    return try {
+        openSession(config)
+    } catch (error: Exception) {
+        assumeTrue("Nimbus AI could not open a model session (is the model downloaded?): ${error.message}", false)
+        throw error
     }
 }

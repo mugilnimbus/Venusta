@@ -8,6 +8,7 @@ import com.venusta.app.domain.FinanceQueryEngine
 import com.venusta.app.domain.QueryDateRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -18,7 +19,7 @@ class FinanceAssistantDataProjectionDeviceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val state = FinanceRepository.get(context).state.value
         val activityByDay = financeActivity(state).groupBy { it.epochDay }
-        assertTrue("The restored ledger must contain at least one Activity entry", activityByDay.isNotEmpty())
+        assumeTrue("Restore a backup with Activity entries before this device test", activityByDay.isNotEmpty())
         val (epochDay, activity) = activityByDay.maxBy { it.value.size }
         val assistant = FinanceQueryEngine.query(
             CanonicalFinanceProjection().facts(state),

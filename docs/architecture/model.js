@@ -9,6 +9,8 @@ window.ARCH_MODEL = {
   lanes: { left: 'People', right: 'Outside the system' },
 
   data: [
+    { id: 'turn_trace', name: 'Turn trace', fields: { prompt_version: 'integer', model: 'string', tools: 'json', input_tokens: 'integer', output_tokens: 'integer', outcome: 'string', saved: 'integer', undone: 'integer', corrected: 'integer' } },
+    { id: 'bench_result', name: 'Benchmark result', fields: { model: 'string', pass_rate: 'number', turn_p50_ms: 'integer', turn_p95_ms: 'integer', tokens_per_case: 'integer', environment: 'json' } },
     { id: 'entry_form', name: 'Entry form', fields: { kind: 'enum', amount_minor: 'integer', account_id: 'uuid', category: 'string', date: 'date', note: 'text', group_id: 'uuid' } },
     { id: 'ledger_state', name: 'Ledger', note: 'The whole personal ledger as one encrypted aggregate. Planned: replaced by transaction rows (ADR 0010); kept until the migration matches.', fields: { accounts: 'json', transactions: 'json', loans: 'json', schedules: 'json', investments: 'json', groups: 'json', settings: 'json' } },
     { id: 'transaction', name: 'Transaction', fields: { id: 'uuid', date: 'date', description: 'text', postings: 'posting[]', rate: 'exchange_rate', version: 'integer' } },
@@ -195,7 +197,7 @@ window.ARCH_MODEL = {
             { id: 'turn', kind: 'group', name: 'Turn runner', does: 'Runs one turn: model, tools, model, answer.',
               code: 'android/app/src/main/java/com/venusta/app/AssistantTurnRunner.kt',
               children: [
-                { id: 'context', kind: 'step', name: 'Build model request', in: ['chat_turn', 'tool_result'], out: 'model_request',
+                { id: 'context', kind: 'step', name: 'Build model request', in: ['chat_turn', 'tool_result'], out: 'model_request', public: true,
                   does: 'Adds the system prompt, recent messages, tool list and the last tool result.',
                   rules: ['1 to 10 tool calls per turn (setting)', 'Only the facts a tool returns go to the model, never the whole ledger'] },
                 { id: 'route', kind: 'decision', name: 'Where to run?', test: 'the selected mode is On device',
@@ -211,7 +213,11 @@ window.ARCH_MODEL = {
                   does: 'Sends a wrong tool call back to the model with the exact mistake, in the same session.',
                   branches: { 'final answer': 'phone.assistant.turn.answer', 'valid tool call': 'phone.assistant.tools.kind', otherwise: 'phone.assistant.turn.context' } },
                 { id: 'answer', kind: 'step', name: 'Write answer', in: 'model_reply', out: 'chat_message',
-                  does: 'Saves the answer in the encrypted chat and shows it.' }
+                  does: 'Saves the answer in the encrypted chat and shows it.' },
+                { id: 'trace', kind: 'store', name: 'Turn traces', keeps: 'turn_trace',
+                  code: 'android/app/src/main/java/com/venusta/app/AssistantTraces.kt',
+                  does: 'Keeps an encrypted trace of the last 100 turns on the phone, with saves, undos and corrections. Clearing the chat deletes it.',
+                  rules: ['No password, token or server address', 'An edit within 10 minutes of an assistant save counts as a correction'] }
               ] },
             { id: 'tools', kind: 'group', name: 'Finance tools', does: 'Read facts, change settings, or prepare a change card.',
               code: 'android/app/src/main/java/com/venusta/app/FinanceAssistantTools.kt',
@@ -341,6 +347,27 @@ window.ARCH_MODEL = {
     { id: 'files', kind: 'external', lane: 'right', name: 'Phone storage and cloud drives',
       does: 'Keeps backup files: the phone, OneDrive, Google Drive or another app.' },
     { id: 'hosts', kind: 'external', lane: 'right', name: 'Model hosts', does: 'Serve model files for download.' },
+    { id: 'lmstudio', kind: 'external', lane: 'right', boundary: 'supporting', name: 'Local model server', headline: 'LM Studio, for tests',
+      does: 'Serves the models over an OpenAI-compatible API on the developer computer, for the eval and benchmark only.' },
+
+    { id: 'bench', kind: 'group', lane: 'bottom', boundary: 'supporting', name: 'Assistant benchmark', headline: 'bench/run.py',
+      does: 'Runs the assistant eval on each model several times and writes the results with the environment.',
+      code: 'bench/run.py',
+      children: [
+       { id: 'harness', kind: 'group', name: 'Harness', does: 'Runs the cases, checks the thresholds and keeps the results.',
+        children: [
+        { id: 'start', kind: 'event', name: 'Benchmark run', trigger: 'A developer runs uv run bench/run.py' },
+        { id: 'eval', kind: 'step', name: 'Run golden cases', in: 'chat_turn', out: 'chat_turn',
+          code: 'android/app/src/test/java/com/venusta/app/eval/AssistantEvalTest.kt',
+          does: 'Sends the 32 golden cases through the app\'s turn runner, tools and prompt, on a made-up ledger.',
+          rules: ['Temperature 0 and seed 0', 'One warm-up case per model', '3 runs per model'] },
+        { id: 'limits', kind: 'decision', name: 'Thresholds met?', test: 'the pass rate, JSON repairs and tokens per case meet the model\'s thresholds',
+          branches: { met: 'bench.harness.results', otherwise: 'bench.harness.fail' } },
+        { id: 'fail', kind: 'step', name: 'Fail the eval', in: 'bench_result', out: 'bench_result',
+          does: 'Fails the eval test, so that model is not released.', stops: 'The developer sees the missed thresholds.' },
+        { id: 'results', kind: 'store', name: 'Results', keeps: 'bench_result', does: 'bench/results/<app version>.md, and the raw reports in var/bench.' }
+        ] }
+      ] },
 
     { id: 'server', kind: 'group', name: 'Personal server', headline: 'Docker on the owner\'s computer',
       does: 'Syncs records between phones, runs shared groups and server AI, and keeps backups.',
@@ -572,6 +599,11 @@ window.ARCH_MODEL = {
     { from: 'server.api.ai.stream', to: 'phone.assistant.turn.check', label: 'model_reply', kind: 'result', contract: { mode: 'HTTPS stream', timeout: 'read 180 s', retry: 'none' } },
     { from: 'server.api.ai.unavailable', to: 'phone.assistant.turn.answer', label: 'api_error', kind: 'error', contract: { mode: 'HTTPS 503 JSON', timeout: 'read 180 s', retry: 'none; the user tries again or switches to On device' } },
     'phone.assistant.turn.answer -> phone.db : chat_message (store)',
+    'phone.assistant.turn.answer -> phone.assistant.turn.trace : turn_trace (store, async)',
+    'bench.harness.start -> bench.harness.eval : run the cases (control)',
+    { from: 'bench.harness.eval', to: 'phone.assistant.turn.context', label: 'chat_turn', contract: { mode: 'JVM unit test calling the turn runner', timeout: '180 s read per model call', retry: 'none; a failed case fails' } },
+    { from: 'bench.harness.eval', to: 'lmstudio', label: 'model_request', contract: { mode: 'HTTP POST /v1/chat/completions on 127.0.0.1:1234', timeout: '180 s', retry: 'none' } },
+    'bench.harness.eval -> bench.harness.limits : bench_result',
     'phone.assistant.turn.answer -> app.chat.messages : chat_message (ui)',
     'phone.db -> phone.assistant.tools.read : ledger_state (store)',
     'phone.assistant.tools.read -> phone.assistant.turn.context : tool_result (result)',
@@ -714,6 +746,7 @@ window.ARCH_MODEL = {
       'phone.db -> phone.assistant.tools.read',
       'phone.assistant.turn.check -> phone.assistant.turn.answer -> app.chat.messages',
       'phone.assistant.turn.answer -> phone.db',
+      'phone.assistant.turn.answer -> phone.assistant.turn.trace',
       'phone.assistant.turn.check -> phone.assistant.turn.context'
     ], notes: { 'phone.assistant.tools.read': 'The app calculates the facts; the model only words the answer.', 'phone.assistant.turn.check': 'A wrong tool call goes back to the model with the exact mistake.' } },
 
@@ -828,6 +861,14 @@ window.ARCH_MODEL = {
       'server.backups -> server.api.watch.age -> server.api.watch.alert -> phone.sync.down.notify',
       'server.api.watch.alert -> dash.health'
     ], notes: { 'server.api.watch.alert': 'Only the server owner\'s account gets it; friends and group guests do not.' } },
+    { id: 'benchmark', name: 'A developer benchmarks the assistant on each model', type: 'user', boundary: 'supporting', requirements: ['AI-10', 'AI-11'], paths: [
+      'bench.harness.start -> bench.harness.eval -> lmstudio',
+      'bench.harness.eval -> bench.harness.limits -> bench.harness.results',
+      'bench.harness.limits -> bench.harness.fail'
+    ], notes: { 'bench.harness.eval': 'Enters the app only through the turn runner\'s public request builder.' } },
+    { id: 'benchmark_enters_app', name: 'A golden case runs through the app\'s turn runner', type: 'call', boundary: 'supporting', paths: [
+      'bench.harness.eval -> phone.assistant.turn.context -> phone.assistant.turn.route -> phone.assistant.turn.local -> nimbus'
+    ], notes: { 'phone.assistant.turn.local': 'In the benchmark, the model session is the local model server instead of Nimbus AI.' } },
     { id: 'balance_check', name: 'The user checks an account against a statement', type: 'user', paths: [
       'app.main.check -> phone.ledger.read.check -> app.main.home',
       'phone.db -> phone.ledger.read.balances -> phone.ledger.read.check'

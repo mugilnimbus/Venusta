@@ -69,7 +69,7 @@ data class SyncChange(
 @Serializable data class SyncPullResponse(val changes: List<SyncChange>, val nextCursor: Long, val hasMore: Boolean)
 @Serializable data class SyncBootstrapResponse(val records: List<SyncChange>, val cursor: Long, val hasMore: Boolean = false)
 
-@Serializable data class UserResponse(val id: String, val username: String, val displayName: String)
+@Serializable data class UserResponse(val id: String, val username: String, val displayName: String, val groupGuest: Boolean = false)
 @Serializable data class TokenResponse(
     val accessToken: String,
     val refreshToken: String,
