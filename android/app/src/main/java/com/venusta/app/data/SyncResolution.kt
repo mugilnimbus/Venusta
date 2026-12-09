@@ -12,6 +12,7 @@ private val COMPLETED = setOf("ACCEPTED", "DUPLICATE")
  *   This also recovers a push whose response was lost.
  * - Missing entity: an update is sent again as a create; a delete is dropped.
  * - Rolled back with another change in the batch: kept and sent again.
+ * - A group change by a member who is not its admin: dropped, and the next pull starts from the beginning.
  * - Any other refusal: moved to [LocalSyncState.held], so it no longer blocks the queue.
  */
 internal fun resolvePush(current: LocalSyncState, results: List<SyncOperationResult>): PushOutcome {
@@ -21,6 +22,7 @@ internal fun resolvePush(current: LocalSyncState, results: List<SyncOperationRes
     val rebased = mutableMapOf<String, PendingOperation>()
     val held = mutableListOf<HeldOperation>()
     var progressed = false
+    var reload = false
     results.forEach { result ->
         val operation = pendingById[result.operationId] ?: return@forEach
         val key = operation.entityKey()
@@ -42,6 +44,14 @@ internal fun resolvePush(current: LocalSyncState, results: List<SyncOperationRes
                 progressed = true
             }
             result.errorCode == "BATCH_ROLLED_BACK" -> Unit
+            // Only the admin changes a group (Issue #16). The local change is dropped, and a full pull brings the
+            // group back as the server keeps it: pull is incremental, so otherwise it returns only when someone edits it.
+            result.errorCode == "NOT_GROUP_ADMIN" && operation.entityType.equals("GROUP", true) -> {
+                removed += operation.operationId
+                versions.remove(key)
+                reload = true
+                progressed = true
+            }
             else -> {
                 removed += operation.operationId
                 held += HeldOperation(operation, result.errorCode ?: result.status)
@@ -49,5 +59,6 @@ internal fun resolvePush(current: LocalSyncState, results: List<SyncOperationRes
         }
     }
     val pending = current.pending.filterNot { it.operationId in removed }.map { rebased[it.operationId] ?: it }
-    return PushOutcome(current.copy(pending = pending, entityVersions = versions, held = current.held + held), progressed, held)
+    val cursor = if (reload) 0L else current.cursor
+    return PushOutcome(current.copy(pending = pending, entityVersions = versions, held = current.held + held, cursor = cursor), progressed, held)
 }

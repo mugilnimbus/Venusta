@@ -47,4 +47,17 @@ class SyncResolutionTest {
         assertFalse(outcome.progressed)
         assertEquals(1, outcome.newlyHeld.size)
     }
+
+    @Test
+    fun aGroupDeleteByAMemberWhoIsNotAdminIsDroppedAndTheNextPullStartsOver() {
+        val delete = PendingOperation("del", "GROUP", "g1", "DELETE", "GROUP", "g1", null, 3)
+        val outcome = resolvePush(
+            LocalSyncState(cursor = 900, pending = listOf(delete), entityVersions = mapOf(delete.entityKey() to 3L)),
+            listOf(result("del", "REJECTED", code = "NOT_GROUP_ADMIN"))
+        )
+        assertTrue(outcome.sync.pending.isEmpty())
+        assertTrue(outcome.sync.held.isEmpty())
+        assertEquals(0L, outcome.sync.cursor)
+        assertTrue(outcome.progressed)
+    }
 }
