@@ -19,6 +19,7 @@ class SyncManager private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val repository = FinanceRepository.get(appContext)
     private val sessions = SessionStore(appContext)
+    private val groupServers = GroupServerStore(appContext)
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val refreshMutex = Mutex()
@@ -37,6 +38,9 @@ class SyncManager private constructor(context: Context) {
 
     fun serverUrl(): String = sessions.serverUrl
     fun isSignedIn(): Boolean = sessions.load() != null
+    /** True when there is anything to sync: the main account or a group server (ADR 0011). */
+    fun hasConnection(): Boolean = isSignedIn() || groupServers.all().isNotEmpty()
+    fun groupServers(): List<GroupServer> = groupServers.all()
     fun currentUser(): UserResponse? = sessions.load()?.user
 
     suspend fun register(serverUrl: String, invite: String, username: String, displayName: String, password: String): Result<Unit> = runCatching {
@@ -72,18 +76,29 @@ class SyncManager private constructor(context: Context) {
      * Skips when signed out or when a sync is already running, so calls never pile up.
      */
     suspend fun refreshIfIdle() {
-        if (sessions.load() == null || sessions.serverUrl.isBlank() || mutex.isLocked) return
+        if (!hasConnection() || mutex.isLocked) return
         syncNow()
     }
 
     suspend fun syncNow(): Result<Unit> = mutex.withLock {
         runCatching {
-            val session = sessions.load() ?: error("Sign in first")
+            val session = sessions.load()
+            if (session == null) {
+                if (groupServers.all().isEmpty()) error("Sign in first")
+                // A ledger without its own server can still share groups hosted elsewhere.
+                val problems = syncGroupServers()
+                _uiState.value = SyncUiState(
+                    pendingCount = repository.syncState.value.pending.size,
+                    message = problems ?: "Shared groups up to date", lastSyncMillis = System.currentTimeMillis()
+                )
+                return@runCatching
+            }
             require(sessions.serverUrl.isNotBlank()) { "Enter the server address" }
             _uiState.value = _uiState.value.copy(phase = SyncPhase.SYNCING, accountName = session.user.displayName, message = "Syncing…")
             repository.queueInitialUploadIfNeeded()
 
-            pushPending(repository.syncState.value.pending)
+            val hostedElsewhere = groupServers.hostedGroupIds()
+            pushPending(pendingForMain(repository.syncState.value.pending, hostedElsewhere), select = { pendingForMain(it, hostedElsewhere) })
 
             var more: Boolean
             do {
@@ -91,12 +106,15 @@ class SyncManager private constructor(context: Context) {
                 repository.applyRemote(response.changes, response.nextCursor)
                 more = response.hasMore
             } while (more)
+            // Issue #18: the server owner hears about a missed backup. A failure here never fails the sync.
+            runCatching { withAccess { api, token -> api.serverAlerts(token) } }.getOrNull()?.alerts?.let { ServerAlertNotifier.show(appContext, it) }
+            val groupProblems = syncGroupServers()
 
             val held = repository.syncState.value.held
             _uiState.value = SyncUiState(
                 if (held.isEmpty()) SyncPhase.UP_TO_DATE else SyncPhase.ATTENTION,
                 repository.syncState.value.pending.size, sessions.load()?.user?.displayName,
-                if (held.isEmpty()) "Up to date" else heldMessage(held),
+                if (held.isNotEmpty()) heldMessage(held) else groupProblems ?: "Up to date",
                 System.currentTimeMillis(), sessions.load()?.user?.username, sessions.load()?.user?.id
             )
         }.onFailure { error ->
@@ -119,6 +137,93 @@ class SyncManager private constructor(context: Context) {
                     else -> error.message ?: "Sign in to sync"
                 }
             )
+        }
+    }
+
+    // ------------------------------------------------------------ group servers (ADR 0011)
+
+    /** Pushes and pulls every group server. Returns a short message for the first one that failed, or null. */
+    private suspend fun syncGroupServers(): String? {
+        var problem: String? = null
+        groupServers.all().forEach { server ->
+            runCatching { syncGroupServer(server) }.onFailure { error ->
+                if (problem == null) problem = "Group server ${server.serverUrl.removePrefix("https://")}: ${error.message ?: "offline"}"
+            }
+        }
+        return problem
+    }
+
+    private suspend fun syncGroupServer(initial: GroupServer) {
+        var server = initial
+        val mainCursor = repository.syncState.value.cursor
+        pushPending(pendingForServer(repository.syncState.value.pending, server.groupIds), { pendingForServer(it, server.groupIds) }) { request ->
+            withGroupServer(server) { api, token -> api.push(token, request) }.also { server = groupServers.find(server.serverUrl) ?: server }
+        }
+        // A refused group change asks for a full pull (Issue #16): that is this server's pull, not the main one.
+        var cursor = server.cursor
+        if (repository.syncState.value.cursor != mainCursor) {
+            repository.restoreCursor(mainCursor)
+            cursor = 0
+        }
+        val seen = server.groupIds.toMutableSet()
+        do {
+            val page = withGroupServer(server) { api, token -> api.pull(token, cursor) }
+            // A group server answers only for its own groups; anything else is ignored.
+            val groupChanges = page.changes.filter { it.scopeType.equals("GROUP", true) }
+            repository.applyRemote(groupChanges, page.nextCursor, advanceCursor = false)
+            groupChanges.mapTo(seen) { it.scopeId }
+            cursor = maxOf(cursor, page.nextCursor)
+        } while (page.hasMore)
+        val latest = groupServers.find(server.serverUrl) ?: server
+        groupServers.upsert(latest.copy(cursor = cursor, groupIds = seen))
+    }
+
+    private suspend fun <T> withGroupServer(server: GroupServer, block: suspend (SyncApi, String) -> T): T {
+        val api = SyncApi(server.serverUrl)
+        val current = groupServers.find(server.serverUrl) ?: server
+        return try {
+            block(api, current.session.accessToken)
+        } catch (error: ApiException) {
+            if (error.statusCode != 401) throw error
+            val refreshed = refreshMutex.withLock {
+                val again = groupServers.find(server.serverUrl) ?: current
+                if (again.session.accessToken != current.session.accessToken) again
+                else again.copy(session = api.refresh(again.session.refreshToken).let { StoredSession(it.accessToken, it.refreshToken, it.user) })
+                    .also(groupServers::upsert)
+            }
+            block(api, refreshed.session.accessToken)
+        }
+    }
+
+    /**
+     * Joins a group hosted on another server (ADR 0011): the first time with a new group guest account there, then
+     * with that account. The display name is this ledger's owner name, so the group shows the same person.
+     */
+    suspend fun joinGroupOnServer(serverUrl: String, code: String, username: String, password: String): Result<Unit> = mutex.withLock {
+        runCatching {
+            val url = normalizeServerUrl(serverUrl)
+            require(url.startsWith("https://") || url.startsWith("http://")) { "The invitation has no valid server address" }
+            val api = SyncApi(url)
+            val existing = groupServers.find(url)
+            val server = if (existing != null) {
+                withGroupServer(existing) { a, token -> a.acceptGroupInvite(token, code.trim()) }
+                groupServers.find(url) ?: existing
+            } else {
+                val response = api.registerGuest(code.trim(), username.trim(), repository.state.value.ownerName.trim().ifBlank { username.trim() }, password)
+                GroupServer(url, StoredSession(response.accessToken, response.refreshToken, response.user)).also(groupServers::upsert)
+            }
+            syncGroupServer(server.copy(cursor = 0))
+            _uiState.value = _uiState.value.copy(message = "Shared group joined")
+        }
+    }
+
+    /** Leaves a group server: signs out there and removes its groups from this phone. */
+    suspend fun leaveGroupServer(serverUrl: String): Result<Unit> = mutex.withLock {
+        runCatching {
+            val server = groupServers.find(serverUrl) ?: return@runCatching
+            runCatching { SyncApi(server.serverUrl).logout(server.session.accessToken) }
+            groupServers.remove(server.serverUrl)
+            repository.forgetGroups(server.groupIds)
         }
     }
 
@@ -161,7 +266,7 @@ class SyncManager private constructor(context: Context) {
 
     private suspend fun syncGroup(groupId: String) {
         sessions.load() ?: error("Sign in first")
-        pushPending(pendingForGroup(repository.syncState.value.pending, groupId)) { pending -> pendingForGroup(pending, groupId) }
+        pushPending(pendingForGroup(repository.syncState.value.pending, groupId), select = { pending -> pendingForGroup(pending, groupId) })
         repository.syncState.value.held.firstOrNull { it.operation.scopeId == groupId }?.let { error(it.errorCode) }
     }
 
@@ -171,7 +276,8 @@ class SyncManager private constructor(context: Context) {
      */
     private suspend fun pushPending(
         initial: List<PendingOperation>,
-        select: (List<PendingOperation>) -> List<PendingOperation> = { it }
+        select: (List<PendingOperation>) -> List<PendingOperation> = { it },
+        send: suspend (List<SyncOperation>) -> SyncPushResponse = { request -> withAccess { api, token -> api.push(token, request) } }
     ) {
         var candidates = initial
         repeat(MAX_PUSH_ROUNDS) {
@@ -185,7 +291,7 @@ class SyncManager private constructor(context: Context) {
                     payload = pending.payloadJson?.let(json::parseToJsonElement)
                 )
             }
-            val response = withAccess { api, token -> api.push(token, request) }
+            val response = send(request)
             val outcome = repository.completePush(response.results)
             if (!outcome.progressed && outcome.newlyHeld.isEmpty()) return
             candidates = select(outcome.sync.pending)
@@ -193,7 +299,7 @@ class SyncManager private constructor(context: Context) {
     }
 
     fun schedule() {
-        if (sessions.load() == null || sessions.serverUrl.isBlank()) return
+        if (!hasConnection()) return
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

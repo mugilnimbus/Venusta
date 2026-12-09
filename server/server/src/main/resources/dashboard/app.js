@@ -77,6 +77,30 @@ function renderOwner(unlocked) {
   byId("ownerBadge").classList.toggle("neutral", !unlocked);
 }
 
+const JOURNEY_NAMES = { sign_in: "Sign-in", sync_push: "Sync upload", sync_pull: "Sync download", ai_relay: "Server AI" };
+
+async function loadHealth() {
+  try {
+    const health = await request("/v1/dashboard/admin/health");
+    const backup = byId("backupState");
+    backup.textContent = health.backup.message;
+    backup.classList.toggle("error", !health.backup.ok);
+    const rows = byId("healthRows");
+    rows.replaceChildren(...health.journeys.map((m) => {
+      const row = document.createElement("tr");
+      [JOURNEY_NAMES[m.journey] || m.journey, m.requests, m.errors, `${m.p50Millis} ms`, `${m.p95Millis} ms`].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.append(cell);
+      });
+      return row;
+    }));
+  } catch (error) {
+    byId("backupState").textContent = `Health could not be read: ${error.message}`;
+    byId("backupState").classList.add("error");
+  }
+}
+
 async function loadOwnerSummary() {
   try {
     const summary = await request("/v1/dashboard/admin/summary");
@@ -88,6 +112,7 @@ async function loadOwnerSummary() {
     byId("statInvites").textContent = summary.availableInvites;
     state.accounts = summary.accounts;
     renderAccounts();
+    await loadHealth();
     await loadInferenceState();
   } catch (error) {
     renderOwner(false);

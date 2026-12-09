@@ -23,7 +23,8 @@ dependencyResolutionManagement {
             url = uri(
                 providers.gradleProperty("nimbusContractRepository").orNull
                     ?: System.getenv("NIMBUS_CONTRACT_REPOSITORY")
-                    ?: file("../../.packages").absolutePath
+                    // The copy in this repository (third_party/README.md); override it to test a newer Runtime build.
+                    ?: file("third_party/maven").absolutePath
             )
             require(url.scheme == "file") { "NimbusContract must be a local folder; no registry credentials are needed." }
         }

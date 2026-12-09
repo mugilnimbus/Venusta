@@ -44,6 +44,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | US-018 | As a server owner, I want to restore the live database from a backup with one command, so that I can recover after a failure | — | Must | Unreleased |
 | US-019 | As a phone user, I want to use a model on my own server, so that a small phone can use a larger model | R-04 | Could | 1.0.0 |
 | US-020 | As a user, I want to delete my account, with 90 days in Trash first, so that I can change my mind | R-61, S-10 | Must | 1.0.0 |
+| US-021 | As a friend with my own server or no server, I want to join a group on another person's server, so that we share expenses while my own records stay with me | R-104, R-07, ADR 0011 | Must | Unreleased |
 
 ## Acceptance criteria
 
@@ -94,6 +95,9 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AC-018.2 | US-018 | The owner does not type RESTORE | The command runs | Nothing changes (checked by a real run on a test stack; no automated test) |
 | AC-019.1 | US-019 | The server model is not loaded | The phone asks | It gets 503 INFERENCE_UNAVAILABLE and the model starts loading (`InferenceRoutes.kt`; no test) |
 | AC-019.2 | US-019 | Two users | Each opens a session | Each sees only their own session (`server:InferenceRoutesTest.kt`: retainedSessionIsOwnerIsolatedAndSingleGeneration) |
+| AC-021.1 | US-021 | A group invitation from another server | The friend scans it | A group guest account is made there and joined to that group in one step; a wrong code leaves no account (`guest_scenario` real run; no automated test) |
+| AC-021.2 | US-021 | A group guest | It pushes a personal record, creates a group, invites a user, or opens server AI | Each is refused with GROUP_GUEST (`Application.kt`, `InferenceRoutes.kt`; real run) |
+| AC-021.3 | US-021 | A phone with its own server and a group server | It syncs | Personal records and own groups go only to its own server; the other group goes only to the group server (`sync/GroupServerRoutingTest.kt`) |
 | AC-020.1 | US-020 | A user deletes their account to Trash | 90 days pass | The account is purged (`server:ProtocolTest.kt`: trashMigrationAddsRetentionColumnsAndHistoricalSetNullReferences; purge timing has no test) |
 
 ## Non-functional requirements
@@ -114,16 +118,16 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
-| BASE-01 | Clear error messages with an error code, error ID in logs | Partly: every API error has a code; no error ID | `Protocol.kt` ApiError |
+| BASE-01 | Clear error messages with an error code, error ID in logs | Met: every API error has a code; every response has an `X-Request-ID` that the logs carry, and the phone shows it for server errors | `Protocol.kt` ApiError, `server:ObservabilityTest.kt` |
 | BASE-02 | Configuration validated at startup | Met | `server:ServerConfigTest.kt` |
 | BASE-03 | Timeout on every external call | Met | `SyncApi.kt:68`, `RemoteResponsesAi.kt:280`, `InferenceRoutes.kt:53` |
 | BASE-04 | Version and dependency status on `/health` | Met | `GET /health/ready` reports version, revision, schema and the database |
-| BASE-05 | Structured logs with a correlation ID | Not met | Plain logback logs; [Issue #17](https://github.com/mugilnimbus/Venusta/issues/17) |
+| BASE-05 | Structured logs with a correlation ID | Met | `key=value` logs with `request_id`; `server:ObservabilityTest.kt` |
 | BASE-06 | Size and rate limits on inputs | Met | NFR-003 |
 | BASE-07 | No secrets in code or logs | Partly met: config errors hide values; no secret scan yet | `server:ServerConfigTest.kt`: invalidNumbersFailWithoutPrintingTheirValues |
 | BASE-08 | Dependabot alerts enabled | Met | `.github/dependabot.yml` |
 | BASE-09 | Troubleshooting table and runbook | Met | README and [SELF_HOSTING.md](SELF_HOSTING.md#troubleshooting) |
-| BASE-10 | Metrics, traces and alerts for key journeys | Not met | llama.cpp exposes metrics; the API has none; [Issue #18](https://github.com/mugilnimbus/Venusta/issues/18) |
+| BASE-10 | Metrics, traces and alerts for key journeys | Met | `/metrics` for sign-in, sync push, sync pull and AI relay; dashboard health panel; missed-backup alert in the dashboard and on the owner's phone; `server:ObservabilityTest.kt` |
 | BASE-11 | Retries with backoff, idempotency | Met | WorkManager retry; operation IDs make pushes idempotent |
 
 ## AI baseline
@@ -286,6 +290,8 @@ The rules below are the full as-built behaviour that the stories above group. Ea
 - **R-101** Keep assistant conversations encrypted and local-only by default, separate from financial truth and independently clearable. Never persist hidden model reasoning, and send only the minimum structured financial result needed to phrase an answer.
 - **R-102** When the local model/runtime is unavailable, show that the assistant is unavailable and hand off to the relevant normal app screen. Manual Finance workflows and deterministic calculations continue offline, but the assistant must not pretend to understand the request through fallback intent matching.
 - **R-103** Keep Nimbus AI reusable outside Finance through one application-neutral protocol: explicit caller-owned sessions, ordered streaming events, retained native conversation across user/tool turns, per-caller isolation, and explicit close. Do not add Finance task enums or application tool execution to Nimbus AI.
+
+- **R-104** Let a user share a group that lives on another person's Venusta server without moving their own records there. The phone keeps a group-only account on that server, sends only that group's changes to it, and can leave it at any time (ADR 0011).
 
 ### Release boundary
 

@@ -10,6 +10,11 @@ The Finance API is the only server part that phones and browsers reach. It liste
 | Signed-in user | `Authorization: Bearer <access token>` | `POST /v1/auth/login` or `/v1/auth/register`. Access tokens last 15 minutes; `POST /v1/auth/refresh` gives a new pair |
 | Server owner, from the computer | `X-Admin-Key` header with `server/.secrets/finance_admin_key` | `venusta.py dashboard` sends it; never give it to a phone |
 | Server owner, in the dashboard | Owner session cookie | `POST /v1/dashboard/admin/redeem` with a one-use launch token, or `/v1/dashboard/admin/login` |
+| Group guest | `Authorization: Bearer <access token>` | `POST /v1/auth/register-guest` with a group invitation (ADR 0011). Group sync only; other routes answer `403 GROUP_GUEST` or refuse the change with `GROUP_GUEST` |
+
+Through Tailscale, the dashboard, its owner routes and `/metrics` answer only the Tailscale login in `OWNER_TAILSCALE_LOGIN`; every other caller gets `404`. Rate limits count each Tailscale login, or each Tailscale address, on its own.
+
+Every response has an `X-Request-ID` header. A caller can send its own (8 to 64 letters, digits or `-`); otherwise the server makes one. The server logs carry the same value as `request_id`.
 
 ## Health
 
@@ -24,13 +29,15 @@ The Finance API is the only server part that phones and browsers reach. It liste
 |---|---|---|
 | `GET /v1/auth/username-availability` | Anyone | Checks a username before sign-up |
 | `POST /v1/auth/register` | Anyone with a one-use invitation code | Creates an account and signs this phone in |
+| `POST /v1/auth/register-guest` | Anyone with a group invitation code | Creates a group guest account, joins it to that group, and signs this phone in |
 | `POST /v1/auth/login` | Anyone | Signs a phone in with username and password |
 | `POST /v1/auth/refresh` | Holder of a refresh token | Rotates the token pair |
 | `POST /v1/auth/logout` | Signed-in user | Ends this phone's session |
-| `GET /v1/me` | Signed-in user | The account's ID, username and name |
+| `GET /v1/me` | Signed-in user | The account's ID, username, name, and `groupGuest` |
 | `POST /v1/me/profile` | Signed-in user | Changes the display name |
 | `DELETE /v1/me/account` | Signed-in user, with password and username | Moves the account to Trash for 90 days, or deletes it now |
-| `POST /v1/registration-invites` | Signed-in user | Creates a one-use invitation for a new user |
+| `POST /v1/registration-invites` | Signed-in user, not a group guest | Creates a one-use invitation for a new user |
+| `GET /v1/server/alerts` | Signed-in user | Server alerts; only the server owner's account gets the missed-backup alert |
 
 ## Sync and groups
 
@@ -66,6 +73,8 @@ Assistant turns pass through the API to the inference engine. They are not store
 | `POST /v1/dashboard/admin/login` | Owner key | Starts an owner session |
 | `POST /v1/dashboard/admin/logout` | Owner session | Ends the owner session |
 | `GET /v1/dashboard/admin/summary` | Owner session | Users, invitations, sessions |
+| `GET /v1/dashboard/admin/health` | Owner session | Requests, errors and p95 time for each key journey, and the backup state |
+| `GET /metrics` | The server computer, or the owner's Tailscale login | The same numbers in Prometheus text format |
 | `POST /v1/dashboard/admin/registration-invites` | Owner session | Creates an enrollment invitation and QR for a private HTTPS address |
 | `POST /v1/dashboard/admin/users/{username}/status` | Owner session | Disables or enables an account; disabling revokes its sessions |
 | `DELETE /v1/dashboard/admin/users/{username}` | Owner session, with the username typed again | Deletes an account permanently |

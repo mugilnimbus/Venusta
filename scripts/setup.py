@@ -21,7 +21,7 @@ WINDOWS = os.name == "nt"
 PROJECT = "Venusta"
 RUNTIME_REPO = "https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime.git"
 RUNTIME = ROOT.parent / "Nimbus_Mobile_AI_Runtime"
-CONTRACT = Path(os.environ.get("NIMBUS_CONTRACT_REPOSITORY") or ROOT.parent / ".packages") / "com" / "nimbus" / "mobile" / "nimbus-ai-contract"
+CONTRACT = Path(os.environ.get("NIMBUS_CONTRACT_REPOSITORY") or ROOT / "android" / "third_party" / "maven") / "com" / "nimbus" / "mobile" / "nimbus-ai-contract"
 
 # The tools a new developer must have: (command, minimum version or None, where to get it).
 REQUIREMENTS = [
@@ -89,9 +89,9 @@ def check_android_sdk() -> None:
 
 
 def ensure_contract(ask: bool) -> None:
-    say("\n3. Publishing the Nimbus AI contract the Android build needs")
+    say("\n3. Checking the Nimbus AI contract the Android build needs")
     if CONTRACT.is_dir():
-        say(f"   ok  already published in {CONTRACT.parent.parent.parent.parent}")
+        say(f"   ok  found in {CONTRACT.parent.parent.parent.parent}")
         return
     if not RUNTIME.is_dir():
         say(f"   The contract comes from {RUNTIME_REPO}, which is cloned next to this repository.")

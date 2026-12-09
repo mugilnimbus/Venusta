@@ -1,7 +1,8 @@
 <configuration>
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%date{ISO8601} %-5level %logger{30} - %msg%n</pattern>
+            <!-- key=value lines (Issue #17); request_id joins the lines of one request. -->
+            <pattern>time=%date{ISO8601} level=%level logger=%logger{30} request_id=%X{requestId:-none} %msg%n</pattern>
         </encoder>
     </appender>
     <logger name="com.zaxxer.hikari" level="INFO" />

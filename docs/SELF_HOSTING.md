@@ -114,7 +114,7 @@ Keep `.env`, `.secrets/`, `data/` and `models/` private. They are not included i
 4. Turn the connection on and confirm that your server appears in the device list.
 5. Keep Tailscale connected whenever using server sync or AI. No exit node is needed.
 
-For someone else's phone/account, invite them using Tailscale's access controls and grant access to this server. Do not share your account password. A separate Venusta invitation is needed next.
+A friend's phone uses the friend's own Tailscale account. [Share your server](https://tailscale.com/kb/1084/sharing) with that account in the Tailscale admin console: **Machines → your server → Share**. The friend accepts the share in their Tailscale app. Never share your own Tailscale password or auth key. A Venusta invitation is needed next ([step 6a](#6a-invite-friends-and-share-groups)).
 
 **Checkpoint:** open your actual server address followed by `/health/ready` in the phone browser. It should respond without a connection or certificate error. Never bypass a certificate warning. [Android instructions](https://tailscale.com/docs/install/android)
 
@@ -132,15 +132,33 @@ Use a separate one-use registration invitation for each new user. A Venusta regi
 
 **Checkpoint:** **Settings → Sync & backup** shows your name and **Up to date**.
 
-## 6a. Share expenses in a group
+## 6a. Invite friends and share groups
 
-Both people need their own Venusta account on the same server.
+First, share your server with the friend's Tailscale account ([step 5](#5-connect-tailscale-on-the-phone)). Then choose the case that fits the friend:
+
+| Friend | What they get on your server | Invitation to make |
+|---|---|---|
+| Wants only to share groups with you | A group account: only the groups they join | A group invitation |
+| Wants their whole ledger synced and backed up on your server | A full account: sync, backups, server AI | A user invitation, then group invitations |
+| Runs their own Venusta server | A group account on your server; their own records stay on their server | A group invitation |
+
+A group lives on the server of the person who created it. Members on other servers reach it through their group account. [ADR 0011](adr/0011-sign-up-and-groups-across-servers.md) has the design.
+
+**Share a group.**
 
 1. Open **Groups → Create group**, enter a name and tap **Create**.
 2. Open the group and tap **Invite**. It shows a one-use QR and **Copy code**.
-3. On the friend's phone, open **Groups → Scan invite** and scan the QR. Alternatively, open **Settings → Sync & backup → Join group** and enter the code.
+3. On the friend's phone, open **Groups → Scan invite** and scan the QR.
+   - Friend signed in to your server: the group joins at once.
+   - Friend with no server, or signed in to another server: the phone shows **Join a group on another server**. The friend chooses a username and a password of 12 or more characters, then taps **Join**. This makes a group account on your server.
 4. Either person taps **Add entry** in the group. **Paid by** starts as the person who adds it.
 5. **Who owes whom** shows each balance. Tap **Settle** to record a repayment.
+
+**Give a friend a full account.** Open **Settings → Sync & backup → Invite a new user**. The friend scans the QR with **Scan Venusta QR** and creates an account, as in [step 6](#6-install-finance-and-create-an-account).
+
+**Leave a group server.** **Settings → Sync & backup → Group servers → Leave** signs out of that server and removes its groups from the phone. The groups stay on that server.
+
+A group account cannot sync personal records, create groups, invite users or use server AI. It is never the server owner. The dashboard user list shows each account.
 
 **Checkpoint:** both phones show the same entries and balances within a minute.
 
@@ -223,7 +241,8 @@ Never use `docker compose down -v` or volume pruning for routine cleanup: these 
 
 - Public source does not make your running server public. Access still requires your Tailscale network and Venusta authentication.
 - Tailscale protects transport. Sync is not end-to-end encrypted against the server owner, who can access server-side records.
-- Keep the dashboard owner-only. Database and model-engine ports are internal; do not enable router forwarding or Tailscale Funnel.
+- The dashboard and `/metrics` answer only your own Tailscale login (`OWNER_TAILSCALE_LOGIN`, set by `setup --tailscale`). Friends you share the server with get `404`. Database and model-engine ports are internal; do not enable router forwarding or Tailscale Funnel.
+- A friend with a group account sees only the groups they joined. Sharing the server in Tailscale lets the friend's device reach the server address, nothing more.
 - Protect the computer's storage, user account and backups. Docker/root administrators can access mounted secrets.
 - The assistant reads records and prepares changes. A new, edited or deleted record waits on a card until you tap it; basic display settings change at once. Every assistant change has Undo in the chat until the chat is cleared. Sign-in, server, sync, backup, app-lock and erase settings stay with you. Verify important answers against app reports.
 - Never commit credentials, database/model files, phone/server backups, personal documents or local working notes.

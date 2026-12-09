@@ -1049,6 +1049,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     /** Runs in the view model's scope, so leaving the screen never cuts a sync short. */
     fun refreshFromServer() { viewModelScope.launch { syncManager.refreshIfIdle() } }
     fun joinGroup(code: String, done: (Result<String>) -> Unit) { viewModelScope.launch { done(syncManager.joinGroup(code)) } }
+    fun groupServers() = syncManager.groupServers()
+    fun joinGroupOnServer(serverUrl: String, code: String, username: String, password: String, done: (Result<Unit>) -> Unit) {
+        viewModelScope.launch { done(syncManager.joinGroupOnServer(serverUrl, code, username, password)) }
+    }
+    fun leaveGroupServer(serverUrl: String, done: (Result<Unit>) -> Unit) { viewModelScope.launch { done(syncManager.leaveGroupServer(serverUrl)) } }
     fun createGroupInvite(groupId: String, done: (Result<String>) -> Unit) { viewModelScope.launch { done(syncManager.createGroupInvite(groupId)) } }
     fun createAccountInvite(done: (Result<InviteResponse>) -> Unit) { viewModelScope.launch { done(syncManager.createAccountInvite()) } }
     fun deleteCloudAccount(username: String, password: String, permanent: Boolean, done: (Result<AccountDeletionResponse>) -> Unit) {

@@ -223,6 +223,8 @@ fun SettingsScreen(
     var authDialog by remember { mutableStateOf(false) }
     var registerMode by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
+    // ADR 0011: a group invitation from a server that is not this phone's own server.
+    var remoteGroupInvite by remember { mutableStateOf<GroupInviteLink?>(null) }
     var enrollmentServer by remember { mutableStateOf("") }
     var enrollmentInvite by remember { mutableStateOf("") }
     var pendingGroupInvite by remember { mutableStateOf("") }
@@ -260,15 +262,11 @@ fun SettingsScreen(
                     }
                 }
                 is GroupInviteLink -> {
-                    pendingGroupInvite = link.inviteCode
-                    if (sync.phase == SyncPhase.SIGNED_OUT) {
-                        enrollmentServer = link.serverUrl
-                        registerMode = false
-                        authDialog = true
-                    } else if (viewModel.serverUrl().trimEnd('/') == link.serverUrl.trimEnd('/')) {
+                    if (sync.phase != SyncPhase.SIGNED_OUT && viewModel.serverUrl().trimEnd('/') == link.serverUrl.trimEnd('/')) {
+                        pendingGroupInvite = link.inviteCode
                         joinDialog = true
                     } else {
-                        message = "This group belongs to another server. Sign out before joining it."
+                        remoteGroupInvite = link
                     }
                 }
             }
@@ -640,6 +638,7 @@ fun SettingsScreen(
                 }
             }
         }
+        item { GroupServersCard(viewModel) { message = it } }
         if (sync.phase != SyncPhase.SIGNED_OUT) {
             item { SectionTitle("Account and data", icon = Icons.Default.ManageAccounts, description = "Cloud-account lifecycle and retention") }
             item {
@@ -808,6 +807,43 @@ fun SettingsScreen(
             dismissButton = { TextButton(enabled = !busy, onClick = {
                 authDialog = false; enrollmentServer = ""; enrollmentInvite = ""; pendingGroupInvite = ""
             }) { Text("Cancel") } }
+        )
+    }
+
+    remoteGroupInvite?.let { link ->
+        val known = remember(link) { viewModel.groupServers().any { it.serverUrl == link.serverUrl.trimEnd('/') } }
+        var username by remember(link) { mutableStateOf("") }
+        var password by remember(link) { mutableStateOf("") }
+        var busy by remember(link) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) remoteGroupInvite = null },
+            title = { Text("Join a group on another server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(link.serverUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (known) "You already have a group account on this server. The group joins it."
+                        else "This server hosts the group. Create a group account there: it shares only this group. Your own records stay on this phone and on your own server.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (!known) {
+                        OutlinedTextField(username, { username = it }, label = { Text("Username on that server") }, singleLine = true)
+                        OutlinedTextField(password, { password = it }, label = { Text("New password (12+ characters)") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && (known || (username.isNotBlank() && password.length >= 12)), onClick = {
+                    busy = true
+                    viewModel.joinGroupOnServer(link.serverUrl, link.inviteCode, username, password) { result ->
+                        busy = false
+                        result.onSuccess { remoteGroupInvite = null; message = "Shared group joined" }
+                            .onFailure { message = it.message ?: "Could not join group" }
+                    }
+                }) { Text(if (busy) "Joining…" else "Join") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { remoteGroupInvite = null }) { Text("Cancel") } }
         )
     }
 
@@ -1098,4 +1134,33 @@ private fun BackupPasswordDialog(
         confirmButton = { TextButton(enabled = valid, onClick = { onConfirm(password) }) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/** The other people's servers that host groups this phone shares (ADR 0011). Hidden when there are none. */
+@Composable
+private fun GroupServersCard(viewModel: FinanceViewModel, onMessage: (String) -> Unit) {
+    var servers by remember { mutableStateOf(viewModel.groupServers()) }
+    var leaving by remember { mutableStateOf<String?>(null) }
+    if (servers.isEmpty()) return
+    AppCard(Modifier.fillMaxWidth()) {
+        Text("Group servers", fontWeight = FontWeight.Bold)
+        Text("Groups hosted on other people's servers. Only these groups go there.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        servers.forEach { server ->
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(server.serverUrl.removePrefix("https://").removePrefix("http://"), fontWeight = FontWeight.SemiBold)
+                    Text("@${server.session.user.username} · ${server.groupIds.size} group(s)", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(enabled = leaving == null, onClick = {
+                    leaving = server.serverUrl
+                    viewModel.leaveGroupServer(server.serverUrl) { result ->
+                        leaving = null
+                        servers = viewModel.groupServers()
+                        onMessage(result.fold({ "Left the groups on that server" }, { it.message ?: "Could not leave" }))
+                    }
+                }) { Text(if (leaving == server.serverUrl) "Leaving…" else "Leave") }
+            }
+        }
+    }
 }

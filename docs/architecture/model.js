@@ -21,6 +21,8 @@ window.ARCH_MODEL = {
     { id: 'balance_check', name: 'Balance check', fields: { account_id: 'uuid', date: 'date', amount_minor: 'integer' } },
     { id: 'check_result', name: 'Check result', fields: { check: 'balance_check', calculated_minor: 'integer', difference_minor: 'integer' } },
     { id: 'month_lock', name: 'Month lock', fields: { month: 'date', locked: 'boolean' } },
+    { id: 'health_report', name: 'Health report', fields: { journey: 'string', requests: 'integer', errors: 'integer', p95_ms: 'integer', backup_age_seconds: 'integer' } },
+    { id: 'server_alert', name: 'Server alert', fields: { kind: 'string', message: 'string' } },
     { id: 'summary', name: 'Summary', fields: { overall_minor: 'integer', personal_minor: 'integer', spent_minor: 'integer', owed_minor: 'integer', due_payments: 'json' } },
     { id: 'reminder', name: 'Reminder', fields: { schedule_id: 'uuid', due_date: 'date', amount_minor: 'integer' } },
     { id: 'sync_change', name: 'Queued change', fields: { operation_id: 'uuid', entity_type: 'enum', entity_id: 'uuid', action: 'enum', scope_type: 'enum', scope_id: 'string', base_version: 'integer', payload: 'json' } },
@@ -98,7 +100,8 @@ window.ARCH_MODEL = {
         { id: 'get_model', kind: 'event', name: 'Download model', trigger: 'The owner downloads a model from the library' },
         { id: 'page', kind: 'step', name: 'Dashboard page', in: 'owner_session', out: 'none', does: 'Shows users, invitations, sessions and server AI.' },
         { id: 'qr', kind: 'step', name: 'Invitation QR', in: 'invite', out: 'none', does: 'Shows the one-use code and its QR code for a phone to scan.' },
-        { id: 'notice', kind: 'step', name: 'Message', in: 'api_error', out: 'none', does: 'Says why an action did not go through.' }
+        { id: 'notice', kind: 'step', name: 'Message', in: 'api_error', out: 'none', does: 'Says why an action did not go through.' },
+        { id: 'health', kind: 'step', name: 'Server health', in: 'health_report', out: 'none', does: 'Shows requests, errors and p95 time for each key journey, and the backup state.' }
       ] },
 
     { id: 'phone', kind: 'group', name: 'Venusta app', headline: 'Android, offline first', layer: 'core',
@@ -264,7 +267,8 @@ window.ARCH_MODEL = {
               branches: { free: 'phone.sync.up.batch', otherwise: 'app.settings.status (ui)' } },
             { id: 'batch', kind: 'step', name: 'Send a batch', in: 'sync_change', out: 'push_request',
               does: 'Sends queued changes in order, parents before children.',
-              rules: ['At most 100 changes and 22,000,000 characters per batch', 'At most 20 rounds per sync', 'Connect timeout 8 s, read timeout 15 s'],
+              rules: ['At most 100 changes and 22,000,000 characters per batch', 'At most 20 rounds per sync', 'Connect timeout 8 s, read timeout 15 s',
+                'Each change goes only to the server that hosts it: personal records and own groups to the own server, a group on a group server to that server (ADR 0011)'],
               failure: 'No network: changes stay queued and the status says Offline. Background work retries.' },
             { id: 'resolve', kind: 'decision', name: 'Server answer', test: 'every change was accepted',
               code: 'android/app/src/main/java/com/venusta/app/data/SyncResolution.kt',
@@ -278,6 +282,10 @@ window.ARCH_MODEL = {
               children: [
             { id: 'pull', kind: 'step', name: 'Pull changes', in: 'pull_request', out: 'change_page',
               does: 'Asks for every change after the cursor, page by page.' },
+            { id: 'notify', kind: 'step', name: 'Show server alert', in: 'server_alert', out: 'none',
+              code: 'android/app/src/main/java/com/venusta/app/sync/ServerAlertNotifier.kt',
+              does: 'Shows each new alert once as a phone notification, and clears it when the server has none.',
+              stops: 'The owner sees the notification.' },
             { id: 'merge', kind: 'decision', name: 'Queued here?', test: 'the record has no change still queued on this phone',
               does: 'A change still queued here wins until it is pushed.',
               branches: { 'not queued': 'phone.sync.down.apply', otherwise: 'phone.ledger.write.save' } },
@@ -293,7 +301,18 @@ window.ARCH_MODEL = {
               does: 'Sends the username and password to the server address.', rules: ['HTTPS only; plain HTTP only to this computer in debug builds'] },
             { id: 'save', kind: 'step', name: 'Keep session', in: 'session_tokens', out: 'session_tokens',
               does: 'Encrypts the tokens and replaces the phone ledger with the account\'s records.' },
+            { id: 'home', kind: 'decision', name: 'Group on own server?', test: 'the group invitation names the server this phone is signed in to',
+              code: 'android/app/src/main/java/com/venusta/app/ui/SettingsScreen.kt',
+              branches: { 'own server': 'phone.account.join', otherwise: 'phone.account.guest' } },
             { id: 'join', kind: 'step', name: 'Send group code', in: 'invite', out: 'invite', does: 'Sends a group invitation code to join that group only.' },
+            { id: 'guest', kind: 'step', name: 'Make group account', in: 'invite', out: 'credentials',
+              code: 'android/app/src/main/java/com/venusta/app/sync/SyncManager.kt',
+              does: 'Creates a group account on the server that hosts the group, with a new username and password. The phone stays signed in to its own server.',
+              choice: 'A group-only account on the group\'s home server (ADR 0011)', why: 'Personal records stay on the user\'s own server; no protocol between servers.',
+              rejected: ['Server-to-server sync: needs trust and conflict rules between two change logs', 'Sign out and sign in there: stops the user\'s own sync'] },
+            { id: 'servers', kind: 'store', name: 'Group servers', keeps: 'session_tokens',
+              code: 'android/app/src/main/java/com/venusta/app/sync/GroupServers.kt',
+              does: 'Keeps an encrypted session, a pull cursor and the hosted group IDs for each group server.' },
             { id: 'error', kind: 'step', name: 'Show sign-in error', in: 'api_error', out: 'api_error', does: 'Turns the server refusal into a message.' },
             { id: 'session', kind: 'store', name: 'Session', keeps: 'session_tokens', does: 'Keeps the encrypted tokens in private app storage.' }
           ] },
@@ -348,13 +367,18 @@ window.ARCH_MODEL = {
                 { id: 'limit', kind: 'decision', name: 'Under rate limit?', test: 'the address and the username are under their limits',
                   code: 'server/server/src/main/kotlin/com/venusta/server/AbuseLimiter.kt',
                   rules: ['20 tries per 60 s per address', '8 tries per 300 s per username'],
-                  branches: { 'sign-in under limit': 'server.api.auth.verify', 'sign-up under limit': 'server.api.auth.invite', otherwise: 'server.api.auth.refuse' } },
+                  branches: { 'sign-in under limit': 'server.api.auth.verify', 'sign-up under limit': 'server.api.auth.invite', 'group sign-up under limit': 'server.api.auth.guest_code', otherwise: 'server.api.auth.refuse' } },
                 { id: 'verify', kind: 'decision', name: 'Password right?', test: 'the Argon2id hash matches and the account is active',
                   does: 'An unknown username is checked against a dummy hash, so timing does not reveal it.',
                   choice: 'Argon2id, 3 iterations, 64 MiB', why: 'Slow to guess offline.',
                   branches: { right: 'server.api.auth.issue', otherwise: 'server.api.auth.refuse' } },
                 { id: 'invite', kind: 'decision', name: 'Invitation valid?', test: 'the code is unused, not expired and the username is free',
                   branches: { valid: 'server.api.auth.create', otherwise: 'server.api.auth.refuse' } },
+                { id: 'guest_code', kind: 'decision', name: 'Group code valid?', test: 'the group code is unused, not expired, its group exists, and the username is free',
+                  branches: { valid: 'server.api.auth.guest', otherwise: 'server.api.auth.refuse' } },
+                { id: 'guest', kind: 'step', name: 'Create group guest', in: 'credentials', out: 'user_account',
+                  does: 'Creates a GROUP_GUEST account, its session, and its group membership in one transaction.',
+                  rules: ['A guest syncs only groups this server hosts', 'A guest cannot invite users or use server AI, and is never the owner'] },
                 { id: 'create', kind: 'step', name: 'Create account', in: 'credentials', out: 'user_account',
                   does: 'Creates the account and uses up the invitation.', rules: ['Password of 12 to 128 characters'] },
                 { id: 'issue', kind: 'step', name: 'Issue tokens', in: 'user_account', out: 'session_tokens',
@@ -368,6 +392,9 @@ window.ARCH_MODEL = {
                 { id: 'receive', kind: 'step', name: 'Read batch', in: 'push_request', out: 'sync_change',
                   does: 'Checks the session, then takes the change-log lock for one transaction.',
                   rules: ['At most 100 changes per push', 'A change with a known operation ID answers DUPLICATE'] },
+                { id: 'kind', kind: 'decision', name: 'Guest allowed?', test: 'the account is a full account, or the change is to a group this server already hosts',
+                  does: 'A group guest keeps its personal records on its own server.',
+                  branches: { allowed: 'server.api.sync.scope', otherwise: 'server.api.sync.outcome' } },
                 { id: 'scope', kind: 'decision', name: 'Allowed scope?', test: 'the change is the user\'s own, or the user is an active member of its group',
                   branches: { allowed: 'server.api.sync.version', otherwise: 'server.api.sync.outcome' } },
                 { id: 'version', kind: 'decision', name: 'Base version current?', test: 'the change was made on the latest stored version',
@@ -401,6 +428,17 @@ window.ARCH_MODEL = {
                 { id: 'stream', kind: 'step', name: 'Stream answer', in: 'model_reply', out: 'model_reply',
                   does: 'Streams the answer back to the phone.', rules: ['A stream that stalls for 2 minutes ends with an error'] },
                 { id: 'unavailable', kind: 'step', name: 'Say unavailable', in: 'model_request', out: 'api_error', does: 'Answers 503 INFERENCE_UNAVAILABLE.' }
+              ] },
+            { id: 'watch', kind: 'group', name: 'Health', does: 'Counts key journeys and checks the backup age.',
+              code: 'server/server/src/main/kotlin/com/venusta/server/Observability.kt',
+              rules: ['Every response has an X-Request-ID; the logs carry it as request_id', '/metrics answers only the server computer or the owner\'s Tailscale login'],
+              children: [
+                { id: 'count', kind: 'event', name: 'Request ends', trigger: 'A sign-in, sync push, sync pull or AI relay request ends',
+                  does: 'Adds the request, its error state and its time to the journey totals.' },
+                { id: 'age', kind: 'decision', name: 'Backup recent?', test: 'the last verified backup is newer than twice the backup interval plus one hour',
+                  branches: { recent: 'dash.health (ui)', otherwise: 'server.api.watch.alert' } },
+                { id: 'alert', kind: 'step', name: 'Raise backup alert', in: 'health_report', out: 'server_alert',
+                  does: 'Shows the alert in the dashboard and sends it only to the server owner\'s account.' }
               ] },
             { id: 'owner', kind: 'group', name: 'Dashboard API', does: 'Owner sign-in and invitations.',
               code: 'server/server/src/main/kotlin/com/venusta/server/Dashboard.kt',
@@ -506,7 +544,7 @@ window.ARCH_MODEL = {
     { from: 'phone.sync.up.batch', to: 'server.edge.tls', label: 'push_request', contract: { mode: 'HTTPS POST /v1/sync/push with a bearer token', timeout: 'connect 8 s, read 15 s', retry: 'background work retries; a 401 renews the token once' } },
     'server.edge.tls -> server.edge.proxy : request',
     'server.edge.proxy -> server.api.sync.receive : push_request',
-    'server.api.sync.receive -> server.api.sync.scope : sync_change',
+    'server.api.sync.receive -> server.api.sync.kind : sync_change',
     'server.api.sync.write -> server.db : change_row (store)',
     'server.api.sync.write -> server.api.sync.outcome : change_row',
     { from: 'server.api.sync.commit', to: 'phone.sync.up.resolve', label: 'push_result', kind: 'result', contract: { mode: 'HTTPS response, JSON', timeout: 'read 15 s', retry: 'a lost response is safe: the resend answers DUPLICATE' } },
@@ -578,6 +616,10 @@ window.ARCH_MODEL = {
 
     // Server backups and restore
     'server.backup.timer -> server.backup.dump : make a backup (control)',
+    'server.backups -> server.api.watch.age : last success time (store)',
+    'server.api.watch.count -> server.api.watch.age : health_report',
+    'server.api.watch.alert -> dash.health : server_alert (ui)',
+    { from: 'server.api.watch.alert', to: 'phone.sync.down.notify', label: 'server_alert', kind: 'result', contract: { mode: 'HTTPS GET /v1/server/alerts after each pull', timeout: 'read 15 s', retry: 'the next sync asks again; a failure never fails the sync' } },
     'server.db -> server.backup.dump : change_row (store)',
     'server.backup.dump -> server.backup.verify : db_dump',
     'server.backup.publish -> server.backups : server_backup (store)',
@@ -601,7 +643,12 @@ window.ARCH_MODEL = {
     { from: 'dash.get_model', to: 'server.api.owner.download', label: 'model name', contract: { mode: 'HTTPS POST with the owner cookie', timeout: 'browser default', retry: 'the owner starts it again' } },
     { from: 'server.api.owner.download', to: 'hosts', label: 'model_file', contract: { mode: 'HTTPS download through the engine', timeout: 'none; progress shows in the dashboard', retry: 'the owner starts it again' } },
     { from: 'hosts', to: 'server.inference.models', label: 'model_file', kind: 'result', contract: { mode: 'HTTPS download', timeout: 'none', retry: 'none' } },
-    { from: 'app.settings.join', to: 'phone.account.join', label: 'invite', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
+    { from: 'app.settings.join', to: 'phone.account.home', label: 'invite', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
+    { from: 'phone.account.guest', to: 'server.edge.tls', label: 'credentials', contract: { mode: 'HTTPS POST /v1/auth/register-guest to the group\'s server', timeout: 'connect 8 s, read 15 s', retry: 'none; the user tries again' } },
+    'server.api.auth.guest -> server.db : user_account (store)',
+    'server.api.auth.guest -> server.api.auth.issue : user_account',
+    { from: 'server.api.auth.issue', to: 'phone.account.servers', label: 'session_tokens', kind: 'result', contract: { mode: 'HTTPS response, JSON', timeout: 'read 15 s', retry: 'none' } },
+    'phone.account.servers -> phone.sync.up.tick : sync the new group (control)',
     { from: 'phone.account.join', to: 'server.edge.tls', label: 'group code', contract: { mode: 'HTTPS POST /v1/group-invites/accept', timeout: 'connect 8 s, read 15 s', retry: 'none; the user tries again' } },
     'server.edge.proxy -> server.api.groups.accept : invite',
     'server.api.groups.add -> server.db : membership (store)',
@@ -637,18 +684,18 @@ window.ARCH_MODEL = {
     ] },
 
     { id: 'sync_accepted', name: 'Changes go up and come down', type: 'timer', critical: true, requirements: ['US-015', 'NFR-005'], paths: [
-      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.write -> server.api.sync.outcome -> server.api.sync.commit -> phone.sync.up.resolve -> phone.sync.down.pull -> server.edge.tls -> server.edge.proxy -> server.api.sync.read -> phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.save -> phone.db',
+      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.write -> server.api.sync.outcome -> server.api.sync.commit -> phone.sync.up.resolve -> phone.sync.down.pull -> server.edge.tls -> server.edge.proxy -> server.api.sync.read -> phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.save -> phone.db',
       'phone.db -> phone.sync.up.batch',
       'server.api.sync.write -> server.db',
       'server.db -> server.api.sync.read'
     ], notes: { 'phone.sync.down.merge': 'A record still queued on this phone keeps the local copy until it is pushed.' } },
 
     { id: 'sync_conflict', name: 'Another phone changed the record first', type: 'timer', critical: true, requirements: ['US-015'], paths: [
-      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.outcome -> server.api.sync.rollback -> phone.sync.up.resolve -> phone.sync.up.rebase -> phone.sync.up.batch'
+      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.outcome -> server.api.sync.rollback -> phone.sync.up.resolve -> phone.sync.up.rebase -> phone.sync.up.batch'
     ], notes: { 'phone.sync.up.rebase': 'Last writer wins: the change is set on the newer version and sent again.' } },
 
     { id: 'sync_refused', name: 'The server refuses a change', type: 'timer', critical: true, requirements: ['US-015', 'US-008'], paths: [
-      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.scope -> server.api.sync.outcome -> server.api.sync.rollback -> phone.sync.up.resolve -> phone.sync.up.hold -> phone.db',
+      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.scope -> server.api.sync.outcome -> server.api.sync.rollback -> phone.sync.up.resolve -> phone.sync.up.hold -> phone.db',
       'phone.sync.up.hold -> app.settings.status',
       'phone.sync.up.hold -> phone.sync.down.pull -> server.edge.tls'
     ], notes: { 'server.api.sync.scope': 'For example, the user left the group.' } },
@@ -764,10 +811,23 @@ window.ARCH_MODEL = {
     ] },
 
     { id: 'join_group', name: 'A user joins a group with a code', type: 'user', critical: true, requirements: ['US-008'], paths: [
-      'app.settings.join -> phone.account.join -> server.edge.tls -> server.edge.proxy -> server.api.groups.accept -> server.api.groups.add -> phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls',
+      'app.settings.join -> phone.account.home -> phone.account.join -> server.edge.tls -> server.edge.proxy -> server.api.groups.accept -> server.api.groups.add -> phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls',
       'server.api.groups.add -> server.db',
       'server.api.groups.accept -> server.api.groups.refuse -> phone.account.error -> app.main.notice'
     ], notes: { 'server.api.groups.add': 'Joining one group never shares another group.' } },
+    { id: 'join_group_other_server', name: 'A user joins a group hosted on another server', type: 'user', critical: true, requirements: ['US-021'], paths: [
+      'app.settings.join -> phone.account.home -> phone.account.guest -> server.edge.tls -> server.edge.proxy -> server.api.auth.limit -> server.api.auth.guest_code -> server.api.auth.guest -> server.api.auth.issue -> phone.account.servers -> phone.sync.up.tick',
+      'server.api.auth.guest -> server.db',
+      'server.api.auth.guest_code -> server.api.auth.refuse -> phone.account.error -> app.main.notice'
+    ], notes: { 'phone.account.guest': 'The phone stays signed in to its own server.', 'server.api.auth.guest': 'A wrong code leaves no account behind.' } },
+    { id: 'guest_change_refused', name: 'A group guest sends a personal record', type: 'call', requirements: ['US-021'], paths: [
+      'phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.outcome -> server.api.sync.rollback -> phone.sync.up.resolve -> phone.sync.up.hold -> phone.db'
+    ], notes: { 'server.api.sync.kind': 'The phone never sends one; the server refuses it with GROUP_GUEST in case it does.' } },
+    { id: 'backup_alert', name: 'The owner hears about a missed backup', type: 'signal', requirements: ['BASE-10'], paths: [
+      'server.api.watch.count -> server.api.watch.age -> dash.health',
+      'server.backups -> server.api.watch.age -> server.api.watch.alert -> phone.sync.down.notify',
+      'server.api.watch.alert -> dash.health'
+    ], notes: { 'server.api.watch.alert': 'Only the server owner\'s account gets it; friends and group guests do not.' } },
     { id: 'balance_check', name: 'The user checks an account against a statement', type: 'user', paths: [
       'app.main.check -> phone.ledger.read.check -> app.main.home',
       'phone.db -> phone.ledger.read.balances -> phone.ledger.read.check'

@@ -12,7 +12,9 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class ApiException(val statusCode: Int, message: String) : Exception(message)
+/** A refused or failed request. [requestId] is the server's ID for it (Issue #17), shown so a user can report it. */
+class ApiException(val statusCode: Int, message: String, val requestId: String? = null) :
+    Exception(if (statusCode >= 500 && requestId != null) "$message (reference $requestId)" else message)
 
 class SyncApi(serverUrl: String) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -20,6 +22,10 @@ class SyncApi(serverUrl: String) {
 
     suspend fun register(invite: String, username: String, displayName: String, password: String): TokenResponse =
         decode(post("/v1/auth/register", json.encodeToString(RegisterBody(invite, username, displayName, password))))
+
+    /** A group guest account on this server, joined to the group of [groupInviteCode] (ADR 0011). */
+    suspend fun registerGuest(groupInviteCode: String, username: String, displayName: String, password: String): TokenResponse =
+        decode(post("/v1/auth/register-guest", json.encodeToString(GuestBody(groupInviteCode, username, displayName, password))))
 
     suspend fun login(username: String, password: String): TokenResponse =
         decode(post("/v1/auth/login", json.encodeToString(LoginBody(username, password))))
@@ -50,6 +56,9 @@ class SyncApi(serverUrl: String) {
     suspend fun bootstrap(accessToken: String, after: Long = 0): SyncBootstrapResponse =
         decode(get("/v1/sync/bootstrap?after=$after&limit=200", accessToken))
 
+    /** Server alerts for the server owner's account; empty for everyone else (Issue #18). */
+    suspend fun serverAlerts(accessToken: String): ServerAlertsResponse = decode(get("/v1/server/alerts", accessToken))
+
     suspend fun acceptGroupInvite(accessToken: String, code: String): AcceptInviteResponse =
         decode(post("/v1/group-invites/accept", json.encodeToString(AcceptInviteBody(code)), accessToken))
 
@@ -62,12 +71,15 @@ class SyncApi(serverUrl: String) {
 
     private suspend fun request(method: String, path: String, body: String?, token: String?): String = withContext(Dispatchers.IO) {
         val bodyBytes = body?.encodeToByteArray()
+        // Issue #17: one ID for this request, in the server's log lines and in any error shown here.
+        val requestId = "phone-" + java.util.UUID.randomUUID().toString()
         require(bodyBytes == null || bodyBytes.size <= MAX_REQUEST_BYTES) { "This sync batch is larger than 24 MB" }
         val connection = (URL(serverUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 8_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Request-ID", requestId)
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
             if (bodyBytes != null) {
                 doOutput = true
@@ -78,10 +90,11 @@ class SyncApi(serverUrl: String) {
         }
         val status = connection.responseCode
         val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val answeredId = connection.getHeaderField("X-Request-ID")
         connection.disconnect()
         if (status !in 200..299) {
             val message = runCatching { json.decodeFromString<ApiError>(raw).message }.getOrDefault("Server returned $status")
-            throw ApiException(status, message)
+            throw ApiException(status, message, answeredId ?: requestId)
         }
         raw
     }
@@ -90,6 +103,9 @@ class SyncApi(serverUrl: String) {
 
     @kotlinx.serialization.Serializable private data class RegisterBody(
         val inviteCode: String, val username: String, val displayName: String, val password: String, val deviceName: String = "Android phone"
+    )
+    @kotlinx.serialization.Serializable private data class GuestBody(
+        val groupInviteCode: String, val username: String, val displayName: String, val password: String, val deviceName: String = "Android phone"
     )
     @kotlinx.serialization.Serializable private data class LoginBody(val username: String, val password: String, val deviceName: String = "Android phone")
     @kotlinx.serialization.Serializable private data class RefreshBody(val refreshToken: String)
@@ -114,3 +130,6 @@ internal fun normalizeServerBaseUrl(raw: String, allowLocalDebugHttp: Boolean): 
     }
     return URI(uri.scheme.lowercase(), null, uri.host.lowercase(), uri.port, null, null, null).toString().trimEnd('/')
 }
+
+@kotlinx.serialization.Serializable data class ServerAlert(val kind: String, val message: String)
+@kotlinx.serialization.Serializable data class ServerAlertsResponse(val alerts: List<ServerAlert> = emptyList())

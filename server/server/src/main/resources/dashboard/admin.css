@@ -53,3 +53,9 @@
   .control-grid { grid-template-columns: 1fr; }
   .button-row { display: grid; }
 }
+
+.health { margin-top: 18px; }
+.health-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.health-table th, .health-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.health-table th { color: var(--muted); font-weight: 650; }
+@media (max-width: 520px) { .health-table th:nth-child(5), .health-table td:nth-child(5) { display: none; } }

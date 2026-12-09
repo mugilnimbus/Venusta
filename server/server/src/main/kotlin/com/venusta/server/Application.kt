@@ -39,6 +39,7 @@ fun main() {
 
 fun Application.module(config: ServerConfig) {
     val database = Database(config)
+    trustedProxy = TrustedProxy(config.trustedProxyHost, config.ownerTailscaleLogin)
     val dashboardAccess = DashboardAccess(config.adminKey)
     val abuseLimiter = AbuseLimiter()
     val inferenceSessions = InferenceSessionRegistry(
@@ -67,18 +68,51 @@ fun Application.module(config: ServerConfig) {
     }
 
     install(ContentNegotiation) { json(apiJson) }
-    install(CallLogging) { level = Level.INFO }
+    val metrics = Metrics()
+    // Issue #17: one request ID per call, in every log line and in the answer, so a user can report it.
+    intercept(ApplicationCallPipeline.Setup) {
+        val id = requestIdFor(call.request.headers[REQUEST_ID_HEADER])
+        call.attributes.put(RequestIdKey, id)
+        call.response.headers.append(REQUEST_ID_HEADER, id)
+        call.attributes.put(StartedAtKey, System.nanoTime())
+    }
+    install(CallLogging) {
+        level = Level.INFO
+        mdc("requestId") { it.requestId }
+        // key=value, the path without its query, and no headers or bodies: no secrets or ledger values.
+        format { call ->
+            val path = call.request.local.uri.substringBefore('?')
+            val millis = call.attributes.getOrNull(StartedAtKey)?.let { (System.nanoTime() - it) / 1_000_000 } ?: -1
+            "event=request method=${call.request.local.method.value} path=${logValue(path)} status=${call.response.status()?.value ?: 0} duration_ms=$millis"
+        }
+    }
+    // Issue #18: count every watched journey once its answer is sent.
+    sendPipeline.intercept(io.ktor.server.response.ApplicationSendPipeline.After) {
+        val journey = journeyOf(call.request.local.method.value, call.request.local.uri.substringBefore('?')) ?: return@intercept
+        if (call.attributes.contains(RecordedKey)) return@intercept
+        call.attributes.put(RecordedKey, true)
+        val millis = call.attributes.getOrNull(StartedAtKey)?.let { (System.nanoTime() - it) / 1_000_000 } ?: 0
+        metrics.record(journey, call.response.status()?.value ?: 200, millis)
+    }
     install(StatusPages) {
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ApiError("INVALID_REQUEST", cause.message ?: "Invalid request"))
         }
         exception<Throwable> { call, cause ->
-            this@module.environment.log.error("Unhandled request failure", cause)
+            this@module.environment.log.error("event=unhandled_failure request_id=${call.requestId} type=${cause.javaClass.simpleName}", cause)
             call.respond(HttpStatusCode.InternalServerError, ApiError("INTERNAL_ERROR", "The server could not complete the request"))
         }
     }
 
     intercept(ApplicationCallPipeline.Plugins) {
+        // Issue #5: through Tailscale, the owner dashboard exists only for the owner's own login.
+        if (isDashboardPath(call.request.local.uri.substringBefore('?')) &&
+            !trustedProxy.dashboardAllowed(call.request.local.remoteAddress) { call.request.headers[it] }
+        ) {
+            call.respond(HttpStatusCode.NotFound, ApiError("NOT_FOUND", "Not found"))
+            finish()
+            return@intercept
+        }
         val limit = requestBodyLimit(call.request.local.uri)
         val declared = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
         // A chunked body has no declared size, so it could be any length; clients send Content-Length.
@@ -94,6 +128,16 @@ fun Application.module(config: ServerConfig) {
         inferenceAdminRoutes(dashboardAccess, abuseLimiter, inferenceAdmin)
         inferenceRoutes(config, database, abuseLimiter, inferenceSessions, inferenceUpstream, inferenceAdmin)
         get("/health/live") { call.respond(config.health("live")) }
+        // On the server computer only: through Tailscale this answers 404 like any unknown path.
+        get("/metrics") {
+            if (trustedProxy.isProxied(call.request.local.remoteAddress)) return@get call.respond(HttpStatusCode.NotFound, ApiError("NOT_FOUND", "Not found"))
+            call.respondText(metrics.prometheus(backupStatus(Path.of(config.backupDirectory), config.backupIntervalSeconds)), io.ktor.http.ContentType.Text.Plain)
+        }
+        get("/v1/dashboard/admin/health") {
+            if (!dashboardAccess.isAuthenticated(call.request.cookies["venusta_dashboard_admin"])) return@get call.respond(HttpStatusCode.Unauthorized, ApiError("ADMIN_REQUIRED", "Sign in to the owner dashboard"))
+            call.noStoreHeader()
+            call.respond(ServerHealth(metrics.snapshot(), backupStatus(Path.of(config.backupDirectory), config.backupIntervalSeconds)))
+        }
         get("/health/ready") {
             if (database.ready()) call.respond(config.health("ready"))
             else call.respond(HttpStatusCode.ServiceUnavailable, ApiError("DATABASE_UNAVAILABLE", "Database is not ready"))
@@ -116,6 +160,14 @@ fun Application.module(config: ServerConfig) {
             validateCredentials(request.username, request.password, request.displayName)
             val result = database.register(request)
             call.respond(HttpStatusCode.Created, result)
+        }
+
+        // ADR 0011: someone with an account on another server joins one group hosted here.
+        post("/v1/auth/register-guest") {
+            val request = call.receive<GuestRegisterRequest>()
+            if (!call.enforceAuthLimits(abuseLimiter, "register", request.username)) return@post
+            validateCredentials(request.username, request.password, request.displayName)
+            call.respond(HttpStatusCode.Created, database.registerGuest(request))
         }
 
         get("/v1/auth/username-availability") {
@@ -158,9 +210,18 @@ fun Application.module(config: ServerConfig) {
             call.respond(HttpStatusCode.NoContent)
         }
 
+        // Issue #18: the server owner's phone shows server alerts after sync. The owner is the first account created.
+        get("/v1/server/alerts") {
+            val auth = call.authenticate(database) ?: return@get
+            val backup = backupStatus(Path.of(config.backupDirectory), config.backupIntervalSeconds)
+            val alerts = if (database.ownerAccountId() == auth.userId && !backup.ok) listOf(ServerAlert("BACKUP", backup.message)) else emptyList()
+            call.noStoreHeader()
+            call.respond(ServerAlertsResponse(alerts))
+        }
+
         get("/v1/me") {
             val auth = call.authenticate(database) ?: return@get
-            call.respond(UserResponse(auth.userId.toString(), auth.username, auth.displayName))
+            call.respond(UserResponse(auth.userId.toString(), auth.username, auth.displayName, groupGuest = auth.guest))
         }
 
         post("/v1/me/profile") {
@@ -190,6 +251,7 @@ fun Application.module(config: ServerConfig) {
 
         post("/v1/registration-invites") {
             val auth = call.authenticate(database) ?: return@post
+            if (auth.guest) return@post call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "A group guest cannot invite new users to this server"))
             val request = runCatching { call.receive<UserInviteRequest>() }.getOrDefault(UserInviteRequest())
             val hours = request.expiresInHours.coerceIn(1, 72)
             val code = randomCode(20)
@@ -258,7 +320,20 @@ private fun ServerConfig.health(status: String) = HealthResponse(
     schemaVersion = schemaVersion
 )
 
-internal fun ApplicationCall.clientAddress(): String = request.local.remoteAddress.ifBlank { "unknown" }
+/** The rate-limit key of the client: its own identity behind the Tailscale proxy (Issue #4), else its address. */
+internal fun ApplicationCall.clientAddress(): String = clientKey()
+
+private val StartedAtKey = io.ktor.util.AttributeKey<Long>("startedAt")
+private val RecordedKey = io.ktor.util.AttributeKey<Boolean>("metricsRecorded")
+
+@kotlinx.serialization.Serializable
+data class ServerAlert(val kind: String, val message: String)
+
+@kotlinx.serialization.Serializable
+data class ServerAlertsResponse(val alerts: List<ServerAlert>)
+
+@kotlinx.serialization.Serializable
+data class ServerHealth(val journeys: List<JourneyMetrics>, val backup: BackupStatus)
 
 internal suspend fun ApplicationCall.enforceRateLimit(
     limiter: AbuseLimiter,
@@ -284,6 +359,9 @@ internal suspend fun ApplicationCall.authenticate(database: Database): AuthUser?
     return auth
 }
 
+private fun Connection.groupExists(groupId: UUID): Boolean =
+    prepareStatement("SELECT 1 FROM finance_groups WHERE id=?").use { it.setObject(1, groupId); it.executeQuery().use { rs -> rs.next() } }
+
 private class BatchRejected(val results: List<SyncOperationResult>) : RuntimeException("Sync batch was rolled back")
 
 class Database(config: ServerConfig) : AutoCloseable {
@@ -299,6 +377,13 @@ class Database(config: ServerConfig) : AutoCloseable {
     init { migrate(); purgeExpiredTrash() }
 
     fun ready(): Boolean = runCatching { dataSource.connection.use { it.isValid(2) } }.getOrDefault(false)
+    /** The server owner's account: the first active account created on this server. */
+    fun ownerAccountId(): UUID? = query { connection ->
+        connection.prepareStatement("SELECT id FROM users WHERE status = 'ACTIVE' AND deleted_at IS NULL AND kind = 'FULL' ORDER BY created_at, id LIMIT 1").use { statement ->
+            statement.executeQuery().use { if (it.next()) it.getObject(1, UUID::class.java) else null }
+        }
+    }
+
     fun dashboardSummary(): DashboardSummary = query { connection ->
         val counts = connection.createStatement().use { statement ->
             statement.executeQuery("""
@@ -431,7 +516,7 @@ class Database(config: ServerConfig) : AutoCloseable {
             connection.createStatement().use { statement ->
                 statement.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
             }
-            listOf(1 to "001_initial_schema.sql", 2 to "002_account_trash_and_deletion.sql").forEach { (version, file) ->
+            listOf(1 to "001_initial_schema.sql", 2 to "002_account_trash_and_deletion.sql", 3 to "003_group_guests.sql").forEach { (version, file) ->
                 val resource = requireNotNull(javaClass.classLoader.getResourceAsStream("db/migration/$file")) { "Database migration resource is missing: $file" }
                 val sql = resource.bufferedReader().use { it.readText() }
                 val checksum = sha256(sql)
@@ -497,9 +582,9 @@ class Database(config: ServerConfig) : AutoCloseable {
     }
 
     fun login(request: LoginRequest): TokenResponse? = tx { connection ->
-        val user = connection.prepareStatement("SELECT id, username, display_name, password_hash FROM users WHERE username=? AND status='ACTIVE'").use {
+        val user = connection.prepareStatement("SELECT id, username, display_name, password_hash, kind FROM users WHERE username=? AND status='ACTIVE'").use {
             it.setString(1, request.username.trim()); it.executeQuery().use { rs ->
-                if (rs.next()) UserPassword(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getString(4)) else null
+                if (rs.next()) UserPassword(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5) == "GROUP_GUEST") else null
             }
         }
         val passwordMatches = Passwords.verify(user?.passwordHash ?: TIMING_DUMMY_HASH, request.password) && user != null
@@ -508,29 +593,29 @@ class Database(config: ServerConfig) : AutoCloseable {
             null
         } else {
             connection.audit(user.id, "LOGIN", "SUCCESS")
-            createSession(connection, user.id, user.username, user.displayName, request.deviceName.trim().ifBlank { "Android phone" })
+            createSession(connection, user.id, user.username, user.displayName, request.deviceName.trim().ifBlank { "Android phone" }, groupGuest = user.guest)
         }
     }
 
     fun authenticate(accessToken: String): AuthUser? = query { connection ->
         connection.prepareStatement("""
-            SELECT u.id, u.username, u.display_name, s.id
+            SELECT u.id, u.username, u.display_name, s.id, u.kind
             FROM device_sessions s JOIN users u ON u.id=s.user_id
             WHERE s.access_token_hash=? AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='ACTIVE'
         """.trimIndent()).use {
             it.setString(1, sha256(accessToken)); it.executeQuery().use { rs ->
-                if (rs.next()) AuthUser(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getObject(4, UUID::class.java)) else null
+                if (rs.next()) AuthUser(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getObject(4, UUID::class.java), rs.getString(5) == "GROUP_GUEST") else null
             }
         }
     }
 
     fun refresh(refreshToken: String): TokenResponse? = tx { connection ->
         val session = connection.prepareStatement("""
-            SELECT s.id, u.id, u.username, u.display_name FROM device_sessions s JOIN users u ON u.id=s.user_id
+            SELECT s.id, u.id, u.username, u.display_name, u.kind FROM device_sessions s JOIN users u ON u.id=s.user_id
             WHERE s.refresh_token_hash=? AND s.revoked_at IS NULL AND s.refresh_expires_at>now() AND u.status='ACTIVE' FOR UPDATE
         """.trimIndent()).use {
             it.setString(1, sha256(refreshToken)); it.executeQuery().use { rs ->
-                if (rs.next()) AuthUser(rs.getObject(2, UUID::class.java), rs.getString(3), rs.getString(4), rs.getObject(1, UUID::class.java)) else null
+                if (rs.next()) AuthUser(rs.getObject(2, UUID::class.java), rs.getString(3), rs.getString(4), rs.getObject(1, UUID::class.java), rs.getString(5) == "GROUP_GUEST") else null
             }
         } ?: return@tx null
         val access = randomToken()
@@ -541,7 +626,7 @@ class Database(config: ServerConfig) : AutoCloseable {
         """.trimIndent()).use {
             it.setString(1, sha256(access)); it.setString(2, sha256(refresh)); it.setObject(3, session.sessionId); it.executeUpdate()
         }
-        TokenResponse(access, refresh, 900, UserResponse(session.userId.toString(), session.username, session.displayName))
+        TokenResponse(access, refresh, 900, UserResponse(session.userId.toString(), session.username, session.displayName, session.guest))
     }
 
     fun revokeSession(sessionId: UUID) = tx { connection ->
@@ -563,7 +648,32 @@ class Database(config: ServerConfig) : AutoCloseable {
         }
     }
 
-    fun acceptGroupInvite(auth: AuthUser, code: String): UUID? = tx { connection ->
+    /** Creates a group guest and joins it to the invitation's group in one transaction. */
+    fun registerGuest(request: GuestRegisterRequest): TokenResponse = try { tx { connection ->
+        val userId = UUID.randomUUID()
+        try {
+            connection.prepareStatement("INSERT INTO users(id, username, display_name, password_hash, kind) VALUES (?, ?, ?, ?, 'GROUP_GUEST')").use {
+                it.setObject(1, userId); it.setString(2, request.username.trim()); it.setString(3, request.displayName.trim())
+                it.setString(4, Passwords.hash(request.password)); it.executeUpdate()
+            }
+        } catch (error: SQLException) {
+            if (error.sqlState == "23505") throw IllegalArgumentException("Username is already taken")
+            throw error
+        }
+        // The join is written as a change by this new session, so the session comes first.
+        val auth = AuthUser(userId, request.username.trim(), request.displayName.trim(), UUID.randomUUID(), guest = true)
+        val tokens = createSession(connection, userId, auth.username, auth.displayName, request.deviceName.trim().ifBlank { "Android phone" }, auth.sessionId, groupGuest = true)
+        joinGroup(connection, auth, request.groupInviteCode) ?: throw IllegalArgumentException("Invitation is invalid or expired")
+        connection.audit(userId, "REGISTER_GUEST", "SUCCESS")
+        tokens
+    } } catch (error: SQLException) {
+        if (error.sqlState == "23505") throw IllegalArgumentException("Username is already taken")
+        throw error
+    }
+
+    fun acceptGroupInvite(auth: AuthUser, code: String): UUID? = tx { connection -> joinGroup(connection, auth, code) }
+
+    private fun joinGroup(connection: Connection, auth: AuthUser, code: String): UUID? {
         val invite = connection.prepareStatement("""
             SELECT gi.id, gi.group_id, gi.max_uses, gi.use_count FROM group_invites gi
             JOIN finance_groups g ON g.id=gi.group_id
@@ -572,8 +682,8 @@ class Database(config: ServerConfig) : AutoCloseable {
             it.setString(1, sha256(code)); it.executeQuery().use { rs ->
                 if (rs.next()) GroupInviteRow(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getInt(3), rs.getInt(4)) else null
             }
-        } ?: return@tx null
-        if (invite.useCount >= invite.maxUses) return@tx null
+        } ?: return null
+        if (invite.useCount >= invite.maxUses) return null
         connection.prepareStatement("""
             INSERT INTO group_members(group_id,user_id,role) VALUES (?,?,'MEMBER')
             ON CONFLICT(group_id,user_id) DO UPDATE SET left_at=NULL, joined_at=now()
@@ -586,7 +696,7 @@ class Database(config: ServerConfig) : AutoCloseable {
         connection.prepareStatement("UPDATE group_members SET server_seq=? WHERE group_id=? AND user_id=?").use {
             it.setLong(1, seq); it.setObject(2, invite.groupId); it.setObject(3, auth.userId); it.executeUpdate()
         }
-        invite.groupId
+        return invite.groupId
     }
 
     /** A client batch is one transaction so cascades cannot be only half applied. */
@@ -626,6 +736,8 @@ class Database(config: ServerConfig) : AutoCloseable {
         connection.findPriorResult(operationId, auth.userId)?.let { return it.copy(status = "DUPLICATE") }
 
         val scopeType = operation.scopeType.uppercase()
+        // ADR 0011: a group guest keeps its personal records on its own server.
+        if (auth.guest && scopeType != "GROUP") return SyncOperationResult(operation.operationId, "REJECTED", errorCode = "GROUP_GUEST")
         require(
             (scopeType == "PERSONAL" && entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE", "BALANCE_CHECK", "MONTH_LOCK")) ||
                 (scopeType == "GROUP" && entityType in setOf("GROUP", "GROUP_EXPENSE", "SETTLEMENT"))
@@ -644,6 +756,8 @@ class Database(config: ServerConfig) : AutoCloseable {
 
         var createdGroup = false
         if (scopeType == "GROUP" && entityType == "GROUP" && action == "UPSERT") {
+            // ADR 0011: a group guest only joins groups this server already hosts.
+            if (auth.guest && !connection.groupExists(scopeId)) return SyncOperationResult(operation.operationId, "REJECTED", errorCode = "GROUP_GUEST")
             createdGroup = connection.prepareStatement("INSERT INTO finance_groups(id,created_by_user_id) VALUES (?,?) ON CONFLICT(id) DO NOTHING").use {
                 it.setObject(1, scopeId); it.setObject(2, auth.userId); it.executeUpdate() == 1
             }
@@ -743,15 +857,18 @@ class Database(config: ServerConfig) : AutoCloseable {
         SyncBootstrapResponse(page, cursor, hasMore)
     }
 
-    private fun createSession(connection: Connection, userId: UUID, username: String, displayName: String, deviceName: String): TokenResponse {
-        val access = randomToken(); val refresh = randomToken(); val sessionId = UUID.randomUUID()
+    private fun createSession(
+        connection: Connection, userId: UUID, username: String, displayName: String, deviceName: String,
+        sessionId: UUID = UUID.randomUUID(), groupGuest: Boolean = false
+    ): TokenResponse {
+        val access = randomToken(); val refresh = randomToken()
         connection.prepareStatement("""
             INSERT INTO device_sessions(id,user_id,device_name,access_token_hash,access_expires_at,refresh_token_hash,refresh_expires_at)
             VALUES (?,?,?,?,now()+interval '15 minutes',?,now()+interval '30 days')
         """.trimIndent()).use {
             it.setObject(1, sessionId); it.setObject(2, userId); it.setString(3, deviceName); it.setString(4, sha256(access)); it.setString(5, sha256(refresh)); it.executeUpdate()
         }
-        return TokenResponse(access, refresh, 900, UserResponse(userId.toString(), username, displayName))
+        return TokenResponse(access, refresh, 900, UserResponse(userId.toString(), username, displayName, groupGuest))
     }
 
     private fun <T> query(block: (Connection) -> T): T = dataSource.connection.use(block)
@@ -1155,7 +1272,7 @@ internal fun withinPageBytes(records: List<SyncChange>, maxChars: Long = MAX_PAG
 private const val MAX_ATTACHMENT_BYTES = 5L * 1024L * 1024L
 private const val MAX_ATTACHMENT_BASE64_CHARS = 7_000_000
 
-private data class UserPassword(val id: UUID, val username: String, val displayName: String, val passwordHash: String)
+private data class UserPassword(val id: UUID, val username: String, val displayName: String, val passwordHash: String, val guest: Boolean = false)
 private data class EntityRow(val version: Long, val serverSeq: Long, val payload: JsonElement?)
 private data class GroupPayloadRow(val entityType: String, val entityId: UUID, val version: Long, val payload: JsonElement)
 private data class ChangePayloadRow(val serverSeq: Long, val entityType: String, val payload: JsonElement)

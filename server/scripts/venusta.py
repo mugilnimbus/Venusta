@@ -306,6 +306,19 @@ def build_server(skip_tests: bool) -> None:
          "sh", "./gradlew", *tasks, "--dependency-verification=strict", "--no-daemon"])
 
 
+def tailscale_owner_login() -> str:
+    """The login of the person who owns the server's Tailscale node, or "" (tagged node, or not ready)."""
+    socket = ["tailscale", "--socket=/tmp/tailscaled.sock"]
+    raw = compose("exec", "-T", "tailscale", *socket, "status", "--json", profiles=["tailscale"], check=False, capture=True).stdout.strip()
+    try:
+        status = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return ""
+    user = (status.get("User") or {}).get(str((status.get("Self") or {}).get("UserID", "")), {})
+    login = str(user.get("LoginName", "")).strip()
+    return "" if not login or login == "tagged-devices" else login
+
+
 def server_address() -> str:
     """The phone address from the Tailscale sidecar; raises SetupError with the reason when not ready."""
     running = compose("ps", "--status", "running", "-q", "tailscale", profiles=["tailscale"], check=False, capture=True).stdout.strip()
@@ -365,7 +378,16 @@ def cmd_setup(args: argparse.Namespace) -> None:
                 time.sleep(2)
         if not address:
             raise SetupError(f"The server runs on this computer, but phone HTTPS is not ready. {reason}")
-        if set_env_value("PUBLIC_SERVER_URL", address):
+        changed = set_env_value("PUBLIC_SERVER_URL", address)
+        # Only this login reaches the owner dashboard through Tailscale (Issue #5).
+        owner = read_env().get("OWNER_TAILSCALE_LOGIN", "") or tailscale_owner_login()
+        if owner:
+            changed = set_env_value("OWNER_TAILSCALE_LOGIN", owner) or changed
+            say(f"Owner dashboard through Tailscale: only {owner}")
+        else:
+            say("The Tailscale node has no personal owner, so the dashboard is closed through Tailscale. "
+                "Set OWNER_TAILSCALE_LOGIN in server/.env to your Tailscale login to open it for you.")
+        if changed:
             compose("up", "-d", "--force-recreate", "finance-api", profiles=profiles)
             if not wait_for_api():
                 raise SetupError("The server address was found, but the API did not come back after the restart.")
@@ -409,6 +431,19 @@ def cmd_status(_: argparse.Namespace) -> None:
     last_error = BACKUPS / ".last-error"
     if last_error.exists():
         say(f"Backup alert: the last automatic backup failed at {last_error.read_text().strip()}")
+    # Issue #18: the same journey metrics the owner dashboard shows.
+    try:
+        with urllib.request.urlopen(api_url("/metrics"), timeout=5) as response:
+            lines = response.read().decode("utf-8").splitlines()
+        values = {line.rsplit(" ", 1)[0]: line.rsplit(" ", 1)[1] for line in lines if " " in line}
+        say("Requests since the API started (requests / server errors / slowest 5%):")
+        for journey, label in (("sign_in", "Sign-in"), ("sync_push", "Sync upload"), ("sync_pull", "Sync download"), ("ai_relay", "Server AI")):
+            key = f'{{journey="{journey}"}}'
+            say(f"  {label}: {values.get('venusta_requests_total' + key, '0')} / {values.get('venusta_errors_total' + key, '0')} / {values.get('venusta_latency_p95_ms' + key, '0')} ms")
+        if values.get("venusta_backup_ok") == "0":
+            say("Backup alert: no recent verified backup. The owner's phone shows this after sync.")
+    except (urllib.error.URLError, OSError, ValueError, IndexError):
+        say("Request metrics: unavailable")
 
 
 def cmd_address(_: argparse.Namespace) -> None:

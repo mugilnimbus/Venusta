@@ -43,6 +43,8 @@ captures/
 *.apks
 *.jar
 !**/gradle/wrapper/gradle-wrapper.jar
+# The Nimbus AI contract, copied in so this repository builds on its own (Issue #10).
+!android/third_party/maven/**
 *.litertlm
 *.task
 *.gguf

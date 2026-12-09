@@ -61,6 +61,10 @@ services:
       INFERENCE_MAX_SESSIONS_PER_USER: ${INFERENCE_MAX_SESSIONS_PER_USER:-3}
       INFERENCE_CONFIG_DIRECTORY: /inference-config
       INFERENCE_MODELS_DIRECTORY: /models
+      # Issues #4 and #5: identity headers are trusted only from the Tailscale container.
+      TRUSTED_PROXY_HOST: tailscale
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      OWNER_TAILSCALE_LOGIN: ${OWNER_TAILSCALE_LOGIN:-}
     secrets:
       - postgres_password
       - finance_admin_key
@@ -69,6 +73,8 @@ services:
     volumes:
       - ./models:/models:ro
       - ./data/inference:/inference-config
+      # Read only: the API reports the age of the last verified backup (Issue #18).
+      - ./data/backups:/backups:ro
     networks:
       - finance-internal
       - finance-edge

@@ -18,7 +18,14 @@ data class ServerConfig(
     val inferenceMaxSessionsPerUser: Int = 3,
     val buildRevision: String = "unknown",
     val buildTime: String = "unknown",
-    val schemaVersion: Int = 3
+    val schemaVersion: Int = 3,
+    /** The Tailscale proxy container; requests from it carry trusted client identity headers. Blank trusts none. */
+    val trustedProxyHost: String = "",
+    /** The owner's Tailscale login; only it reaches the dashboard through Tailscale. Blank closes it there. */
+    val ownerTailscaleLogin: String = "",
+    /** Where the backup container writes its verified backups; read for the backup alert. */
+    val backupDirectory: String = "/backups",
+    val backupIntervalSeconds: Long = 86_400
 ) {
     companion object {
         fun fromEnvironment(read: (String) -> String? = System::getenv): ServerConfig {
@@ -53,7 +60,11 @@ data class ServerConfig(
                 inferenceMaxSessionsPerUser = number("INFERENCE_MAX_SESSIONS_PER_USER", 3, 1..8),
                 buildRevision = env("BUILD_REVISION", "unknown"),
                 buildTime = env("BUILD_TIME", "unknown"),
-                schemaVersion = number("SERVER_SCHEMA_VERSION", 3, 1..Int.MAX_VALUE)
+                schemaVersion = number("SERVER_SCHEMA_VERSION", 3, 1..Int.MAX_VALUE),
+                trustedProxyHost = env("TRUSTED_PROXY_HOST", ""),
+                ownerTailscaleLogin = env("OWNER_TAILSCALE_LOGIN", ""),
+                backupDirectory = env("BACKUP_DIRECTORY", "/backups"),
+                backupIntervalSeconds = number("BACKUP_INTERVAL_SECONDS", 86_400, 3_600..604_800).toLong()
             )
         }
     }

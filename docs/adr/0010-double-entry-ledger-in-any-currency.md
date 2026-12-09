@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted. Not built yet |
-| Version | Planned |
+| Status | Accepted |
+| Version | Unreleased |
 | Requirements | R-95, NFR-001, NFR-006, Issue #34, Issue #35, Issue #36 |
 | Changes | ADR 0001: the ledger is no longer saved as one encrypted block |
 | Design | [Money model](../MONEY_MODEL.md) and the `phone.ledger` part of the [architecture model](../architecture/index.html#in:phone.ledger) |

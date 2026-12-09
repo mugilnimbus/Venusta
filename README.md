@@ -52,38 +52,30 @@ The Venusta app owns the phone ledger and calculates every financial answer. Nim
 
 ## Install the app
 
-No GitHub Release is published yet, so build the APK from source. The build needs the Nimbus AI contract package, so clone both repositories into the same folder.
+No GitHub Release is published yet, so build the APK from source. The Nimbus AI contract package the app builds against is included in `android/third_party/`.
 
 Requirements: Git, JDK 17 or newer, and the Android SDK Platform 36 (from [Android Studio](https://developer.android.com/studio) or its command-line tools). Set `ANDROID_HOME` to the SDK folder. The phone needs Android 8.0 or later.
 
-1. Clone both repositories side by side:
+1. Clone the repository:
 
    ```bash
    git clone https://github.com/mugilnimbus/Venusta.git
-   git clone https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime.git
    ```
 
-2. Publish the Nimbus AI contract into the `.packages` folder beside both repositories:
+2. Build the Venusta APK:
 
    ```bash
-   cd Nimbus_Mobile_AI_Runtime
-   ./gradlew :ai-contract:publishReleasePublicationToNimbusContractRepository
-   ```
-
-3. Build the Venusta APK:
-
-   ```bash
-   cd ../Venusta/android
+   cd Venusta/android
    ./gradlew :app:assembleDebug
    ```
 
-4. Turn on **USB debugging** on the phone, connect it, and install the APK:
+3. Turn on **USB debugging** on the phone, connect it, and install the APK:
 
    ```bash
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 
-5. Open Venusta. In **Settings → Profile & accounts**, set your name, currency and accounts. In **Settings → Cycle & reminders**, set the day your month starts.
+4. Open Venusta. In **Settings → Profile & accounts**, set your name, currency and accounts. In **Settings → Cycle & reminders**, set the day your month starts.
 
 On Windows, use `gradlew.bat` in place of `./gradlew`, or run `android\scripts\build-apk.ps1 -NoVersionBump`. It writes the APK and its checksum to `var\dist\`.
 
@@ -117,6 +109,15 @@ uv run scripts/venusta.py dashboard
 
 Then create an invitation in the dashboard, and choose **Settings → Sync & backup → Scan Venusta QR** on the phone. The [self-hosting guide](docs/SELF_HOSTING.md) has every step, the prerequisites, server AI, backups and troubleshooting.
 
+| Who | How they join |
+|---|---|
+| You, on all your phones | The dashboard invitation QR, then **Sign in** on each other phone |
+| A friend who only shares groups with you | Share your server in Tailscale, then show a group invitation QR. The friend gets a group account |
+| A friend who wants a full account on your server | Share your server in Tailscale, then **Settings → Sync & backup → Invite a new user** |
+| A friend with their own Venusta server | Share your server in Tailscale, then show a group invitation QR. Their phone stays on their own server and adds a group account on yours |
+
+[Invite friends and share groups](docs/SELF_HOSTING.md#6a-invite-friends-and-share-groups) has the steps.
+
 ## Need to know
 
 - The phone is the source of truth. Venusta works offline; sync sends queued changes when the server is reachable again.
@@ -148,11 +149,11 @@ Report a vulnerability as described in [SECURITY.md](docs/SECURITY.md).
 | `.github/` | Manual-start CI (Linux and Windows) and Dependabot updates |
 | `docs/` | Requirements, architecture, API, decisions, security, guides |
 
-Requirements: JDK 17, Android SDK Platform 36 and the Nimbus AI contract ([Install the app](#install-the-app), steps 1 and 2) for `android/`; Docker and [uv](https://docs.astral.sh/uv/) for `server/`. The server checks use a JDK 17 container when the computer has no JDK 17.
+Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv](https://docs.astral.sh/uv/) for `server/`. The server checks use a JDK 17 container when the computer has no JDK 17.
 
 | Task | Command |
 |---|---|
-| Prepare a new computer (tools, Android SDK, Nimbus AI contract) | `uv run scripts/setup.py` |
+| Prepare a new computer (tools, Android SDK) | `uv run scripts/setup.py` |
 | Run every check | `uv run scripts/check.py` |
 | Android unit tests, lint and debug APK | `uv run scripts/check.py --android` |
 | Server tests and jar | `uv run scripts/check.py --server` |
@@ -176,7 +177,7 @@ Requirements: JDK 17, Android SDK Platform 36 and the Nimbus AI contract ([Insta
 
 | Problem | What to check |
 |---|---|
-| Gradle cannot find `com.nimbus.mobile:nimbus-ai-contract` | Publish the contract ([Install the app](#install-the-app), step 2). Both repositories must be in the same folder |
+| Gradle cannot find `com.nimbus.mobile:nimbus-ai-contract` | Check that `android/third_party/maven/` is complete (`git status`); [third_party/README.md](android/third_party/README.md) explains how to update it |
 | `SDK location not found` | Set `ANDROID_HOME` to the Android SDK folder |
 | `INSTALL_FAILED_USER_RESTRICTED` | Allow installs over USB on the phone, then tap **Install** on its prompt |
 | The assistant says Nimbus AI is not installed or not authorized | Build both apps on the same computer, so they share a signing key |

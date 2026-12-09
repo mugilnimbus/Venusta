@@ -107,6 +107,14 @@
           <div><strong id="statSessions">0</strong><span>Active sessions</span></div>
           <div><strong id="statInvites">0</strong><span>Unused invites</span></div>
         </div>
+        <div class="health">
+          <div class="accounts-heading"><div><h3>Server health</h3><p class="muted">Since the API last started. An error is a failed answer from the server, not a refused request.</p></div></div>
+          <p id="backupState" class="notice">Checking the last backup…</p>
+          <table class="health-table">
+            <thead><tr><th>Journey</th><th>Requests</th><th>Errors</th><th>Typical</th><th>Slowest 5%</th></tr></thead>
+            <tbody id="healthRows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
         <div class="owner-grid">
           <form id="createInvite" class="invite-form">
             <h3>Create an enrollment QR</h3>

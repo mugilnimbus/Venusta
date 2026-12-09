@@ -338,9 +338,11 @@ internal class OpenAiResponsesUpstream(
         request("DELETE", "/models?model=${URLEncoder.encode(model, StandardCharsets.UTF_8)}")
     }
 
-    fun open(body: String): UpstreamStream {
+    fun open(body: String, requestId: String = "none"): UpstreamStream {
         val request = HttpRequest.newBuilder(URI.create("$baseUrl/v1/responses"))
             .timeout(Duration.ofMinutes(3))
+            // Issue #17: the inference log can be matched to the API request.
+            .header(REQUEST_ID_HEADER, requestId)
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
             .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -388,7 +390,9 @@ internal fun Route.inferenceRoutes(
 ) {
     get("/v1/inference/status") {
         val auth = call.authenticate(database) ?: return@get
-        call.noStoreHeader()
+        // ADR 0011: server AI is for this server's own users.
+        if (auth.guest) return@get call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+call.noStoreHeader()
         if (!call.enforceRateLimit(limiter, "inference-status", auth.sessionId.toString(), INFERENCE_POLICY)) return@get
         val runtime = admin.settings()
         val ready = withContext(Dispatchers.IO) { admin.activeModelReady() }
@@ -400,7 +404,9 @@ internal fun Route.inferenceRoutes(
 
     post("/v1/inference/sessions") {
         val auth = call.authenticate(database) ?: return@post
-        call.noStoreHeader()
+        // ADR 0011: server AI is for this server's own users.
+        if (auth.guest) return@post call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+call.noStoreHeader()
         if (!call.enforceRateLimit(limiter, "inference-open", auth.sessionId.toString(), INFERENCE_POLICY)) return@post
         if (!withContext(Dispatchers.IO) { admin.activeModelReady() }) {
             withContext(Dispatchers.IO) { runCatching { admin.requestActiveModelLoad() } }
@@ -413,7 +419,9 @@ internal fun Route.inferenceRoutes(
 
     post("/v1/inference/sessions/{sessionId}/cancel") {
         val auth = call.authenticate(database) ?: return@post
-        call.noStoreHeader()
+        // ADR 0011: server AI is for this server's own users.
+        if (auth.guest) return@post call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+call.noStoreHeader()
         val sessionId = call.parameters["sessionId"].orEmpty()
         sessions.cancel(auth.userId, sessionId)
         call.respond(HttpStatusCode.Accepted, buildJsonObject { put("status", "cancelled") })
@@ -421,7 +429,9 @@ internal fun Route.inferenceRoutes(
 
     delete("/v1/inference/sessions/{sessionId}") {
         val auth = call.authenticate(database) ?: return@delete
-        call.noStoreHeader()
+        // ADR 0011: server AI is for this server's own users.
+        if (auth.guest) return@delete call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+call.noStoreHeader()
         val sessionId = call.parameters["sessionId"].orEmpty()
         sessions.close(auth.userId, sessionId)
         call.respond(HttpStatusCode.NoContent)
@@ -429,7 +439,9 @@ internal fun Route.inferenceRoutes(
 
     post("/v1/responses") {
         val auth = call.authenticate(database) ?: return@post
-        call.noStoreHeader()
+        // ADR 0011: server AI is for this server's own users.
+        if (auth.guest) return@post call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+call.noStoreHeader()
         if (!call.enforceRateLimit(limiter, "inference-response", auth.sessionId.toString(), INFERENCE_POLICY)) return@post
         val raw = call.receiveText()
         if (raw.encodeToByteArray().size > MAX_INFERENCE_REQUEST_BYTES) {
@@ -449,7 +461,7 @@ internal fun Route.inferenceRoutes(
         val (session, combinedHistory) = sessions.begin(auth.userId, sessionId, inputItem)
         val upstreamBody = buildUpstreamResponsesRequest(session, combinedHistory).toString()
         val stream = try {
-            withContext(Dispatchers.IO) { upstream.open(upstreamBody) }
+            withContext(Dispatchers.IO) { upstream.open(upstreamBody, call.requestId) }
         } catch (failure: CancellationException) {
             sessions.fail(session)
             throw failure

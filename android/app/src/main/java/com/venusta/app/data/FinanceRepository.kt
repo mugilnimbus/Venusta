@@ -267,8 +267,27 @@ class FinanceRepository private constructor(context: Context) {
         return outcome
     }
 
+    /** Sets the main server's pull cursor, for a push to a group server that must not move it. */
     @Synchronized
-    fun applyRemote(changes: List<SyncChange>, cursor: Long) {
+    fun restoreCursor(cursor: Long) {
+        ensureWritable()
+        saveSync(_syncState.value.copy(cursor = cursor))
+    }
+
+    /** Removes groups from this phone when the user leaves their group server. Not an edit, so no lock applies. */
+    @Synchronized
+    fun forgetGroups(groupIds: Set<String>) {
+        ensureWritable()
+        val next = _state.value.copy(groups = _state.value.groups.filterNot { it.id in groupIds })
+        val nextSync = _syncState.value.copy(pending = _syncState.value.pending.filterNot { it.scopeType == "GROUP" && it.scopeId in groupIds })
+        persist(next, nextSync)
+        _state.value = next
+        _syncState.value = nextSync
+    }
+
+    /** [advanceCursor] is false for changes from a group server, which keeps its own cursor (ADR 0011). */
+    @Synchronized
+    fun applyRemote(changes: List<SyncChange>, cursor: Long, advanceCursor: Boolean = true) {
         ensureWritable()
         var nextState = _state.value
         // A change still queued on this device wins until it is pushed; the push then rebases it on the server version.
@@ -277,7 +296,8 @@ class FinanceRepository private constructor(context: Context) {
         nextState = normalizeFinanceState(nextState)
         val versions = _syncState.value.entityVersions.toMutableMap()
         changes.forEach { versions[it.entityKey()] = it.serverVersion }
-        val nextSync = _syncState.value.copy(cursor = maxOf(_syncState.value.cursor, cursor), entityVersions = versions)
+        val nextCursor = if (advanceCursor) maxOf(_syncState.value.cursor, cursor) else _syncState.value.cursor
+        val nextSync = _syncState.value.copy(cursor = nextCursor, entityVersions = versions)
         persist(nextState, nextSync)
         _state.value = nextState
         _syncState.value = nextSync

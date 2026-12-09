@@ -4,7 +4,7 @@ import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
-data class AuthUser(val userId: UUID, val username: String, val displayName: String, val sessionId: UUID)
+data class AuthUser(val userId: UUID, val username: String, val displayName: String, val sessionId: UUID, val guest: Boolean = false)
 
 @Serializable data class ApiError(val code: String, val message: String)
 @Serializable data class HealthResponse(
@@ -21,7 +21,9 @@ data class AuthUser(val userId: UUID, val username: String, val displayName: Str
 @Serializable data class RegisterRequest(val inviteCode: String, val username: String, val displayName: String, val password: String, val deviceName: String = "Android phone")
 @Serializable data class LoginRequest(val username: String, val password: String, val deviceName: String = "Android phone")
 @Serializable data class RefreshRequest(val refreshToken: String)
-@Serializable data class UserResponse(val id: String, val username: String, val displayName: String)
+@Serializable data class UserResponse(val id: String, val username: String, val displayName: String, val groupGuest: Boolean = false)
+/** Creates a group guest account with a group invitation from this server (cross-server groups, ADR 0011). */
+@Serializable data class GuestRegisterRequest(val groupInviteCode: String, val username: String, val displayName: String, val password: String, val deviceName: String = "Android phone")
 @Serializable data class TokenResponse(val accessToken: String, val refreshToken: String, val expiresInSeconds: Int, val user: UserResponse)
 @Serializable data class UsernameAvailabilityResponse(val username: String, val available: Boolean, val valid: Boolean, val message: String)
 @Serializable data class UpdateProfileRequest(val displayName: String)
