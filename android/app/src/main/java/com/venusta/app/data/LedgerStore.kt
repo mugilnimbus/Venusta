@@ -184,7 +184,8 @@ internal class LedgerStore(
             investments = ledger.read(Kinds.INVESTMENT),
             investmentAccounts = ledger.read(Kinds.INVESTMENT_ACCOUNT),
             investmentEntries = ledger.read(Kinds.INVESTMENT_ENTRY),
-            investmentValuations = ledger.read(Kinds.INVESTMENT_VALUATION)
+            investmentValuations = ledger.read(Kinds.INVESTMENT_VALUATION),
+            exchangeRates = ledger.read(Kinds.EXCHANGE_RATE)
         )
         ledger.requireAllRead()
 
@@ -408,6 +409,7 @@ internal class LedgerStore(
             add(RecordList(Kinds.INVESTMENT_ACCOUNT.name, Kinds.INVESTMENT_ACCOUNT, finance.investmentAccounts))
             add(RecordList(Kinds.INVESTMENT_ENTRY.name, Kinds.INVESTMENT_ENTRY, finance.investmentEntries))
             add(RecordList(Kinds.INVESTMENT_VALUATION.name, Kinds.INVESTMENT_VALUATION, finance.investmentValuations))
+            add(RecordList(Kinds.EXCHANGE_RATE.name, Kinds.EXCHANGE_RATE, finance.exchangeRates))
         }
     }
 
@@ -423,7 +425,8 @@ internal class LedgerStore(
             financialAccounts = emptyList(), transactions = emptyList(), categories = emptyList(), budgets = emptyList(),
             groups = emptyList(), expenseSets = emptyList(), transfers = emptyList(), loans = emptyList(),
             loanPayments = emptyList(), scheduledPayments = emptyList(), investments = emptyList(),
-            investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList()
+            investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList(),
+            exchangeRates = emptyList()
         )
     )
 
@@ -555,6 +558,7 @@ internal class LedgerStore(
         val INVESTMENT_ACCOUNT = Kind("investment_account", InvestmentAccount.serializer(), { it.id })
         val INVESTMENT_ENTRY = Kind("investment_entry", InvestmentEntry.serializer(), { it.id }, { it.attachments }, { item, list -> item.copy(attachments = list) })
         val INVESTMENT_VALUATION = Kind("investment_valuation", InvestmentValuation.serializer(), { it.id })
+        val EXCHANGE_RATE = Kind("exchange_rate", ExchangeRate.serializer(), { it.id })
         val PENDING = Kind("pending", PendingOperation.serializer(), { it.operationId })
         val HELD = Kind("held", HeldOperation.serializer(), { it.operation.operationId })
         val VERSION = Kind("entity_version", VersionEntry.serializer(), { it.key })

@@ -49,7 +49,7 @@ data class AuthUser(val userId: UUID, val username: String, val displayName: Str
 @Serializable internal data class FinancialAccountPayload(
     val id: String, val name: String, val type: String, val active: Boolean = true,
     val openingBalanceMinor: Long = 0, val openingEpochDay: Long? = null,
-    val nature: String = "ASSET", val liquidity: String = "LIQUID"
+    val nature: String = "ASSET", val liquidity: String = "LIQUID", val currencyCode: String? = null
 )
 @Serializable internal data class CategoryPayload(val id: String, val name: String, val type: String, val active: Boolean = true)
 @Serializable internal data class TransactionPayload(
@@ -62,7 +62,13 @@ data class AuthUser(val userId: UUID, val username: String, val displayName: Str
 @Serializable internal data class TransactionLineItemPayload(val id: String, val description: String, val amountMinor: Long, val category: String)
 @Serializable internal data class BudgetPayload(val category: String, val monthlyLimitMinor: Long)
 @Serializable internal data class ExpenseSetPayload(val id: String, val name: String, val description: String = "")
-@Serializable internal data class TransferPayload(val id: String, val amountMinor: Long, val fromAccount: String, val toAccount: String, val epochDay: Long, val note: String = "")
+@Serializable internal data class TransferPayload(
+    val id: String, val amountMinor: Long, val fromAccount: String, val toAccount: String, val epochDay: Long, val note: String = "",
+    val receivedMinor: Long? = null
+)
+@Serializable internal data class ExchangeRatePayload(
+    val id: String, val epochDay: Long, val base: String, val quote: String, val rate: String, val note: String = ""
+)
 @Serializable internal data class LoanPayload(
     val id: String, val counterparty: String, val direction: String, val principalMinor: Long, val account: String,
     val startEpochDay: Long, val planType: String = "ONE_TIME", val annualInterestBps: Int = 0,

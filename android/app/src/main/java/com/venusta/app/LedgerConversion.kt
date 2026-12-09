@@ -269,6 +269,7 @@ private fun lines(block: LinesBuilder.() -> Unit): List<Line> = LinesBuilder().a
 private fun key(vararg parts: String): String = parts.joinToString("|") { "${it.length}:$it" }
 
 private const val DUPLICATE = "duplicate record ID"
+private const val OTHER_CURRENCY_PLANNED = "an account in a currency other than the home currency here is not supported yet"
 
 private const val NS_BOOK = "ledger-book"
 private const val NS_SCOPE = "ledger-scope"
@@ -458,7 +459,7 @@ private class ConversionBuilder(
                     JournalPostingDraft(
                         id = canonicalId(NS_POSTING, key(id.value, line.accountId.value)),
                         accountId = line.accountId,
-                        amount = Money(line.minor, currency)
+                        amount = Money(line.minor, accounts.getValue(line.accountId).currency)
                     )
                 }
             )
@@ -488,27 +489,39 @@ private class ConversionBuilder(
 
     private fun transactionLines(item: Transaction): List<Line> {
         val amount = item.amountMinor
+        // The category posts in the account's currency (MONEY_MODEL section 4); totals convert it (M-12).
+        val code = currencyOf(item.account)
         return if (item.type == TransactionType.INCOME) lines {
             post(amount) { accountFor(item.account) }
-            post(Math.negateExact(amount)) { category(TransactionType.INCOME, item.category) }
+            post(Math.negateExact(amount)) { category(TransactionType.INCOME, item.category, code) }
         } else lines {
             post(Math.negateExact(amount)) { accountFor(item.account) }
             val itemsTotal = item.lineItems.fold(0L) { total, line -> Math.addExact(total, line.amountMinor) }
             if (item.lineItems.isNotEmpty() && itemsTotal == amount) {
                 item.lineItems.groupBy { it.category }.toSortedMap().forEach { (name, items) ->
                     post(items.fold(0L) { total, line -> Math.addExact(total, line.amountMinor) }) {
-                        category(TransactionType.EXPENSE, name)
+                        category(TransactionType.EXPENSE, name, code)
                     }
                 }
             } else {
-                post(amount) { category(TransactionType.EXPENSE, item.category) }
+                post(amount) { category(TransactionType.EXPENSE, item.category, code) }
             }
         }
     }
 
-    private fun transferLines(transfer: AccountTransfer): List<Line> = lines {
-        post(Math.negateExact(transfer.amountMinor)) { accountFor(transfer.fromAccount) }
-        post(transfer.amountMinor) { accountFor(transfer.toAccount) }
+    /** Between currencies, each currency balances through its currency exchange account (M-03, MONEY_MODEL section 7). */
+    private fun transferLines(transfer: AccountTransfer): List<Line> {
+        val sent = currencyOf(transfer.fromAccount)
+        val arrived = currencyOf(transfer.toAccount)
+        val received = transferReceivedMinor(state, transfer) ?: skip("a transfer between currencies needs the amount received")
+        return lines {
+            post(Math.negateExact(transfer.amountMinor)) { accountFor(transfer.fromAccount) }
+            if (sent != arrived) {
+                post(transfer.amountMinor) { exchange(sent) }
+                post(Math.negateExact(received)) { exchange(arrived) }
+            }
+            post(received) { accountFor(transfer.toAccount) }
+        }
     }
 
     private fun groupEntryLines(group: FriendGroup, entry: SharedExpense): List<Line> {
@@ -516,6 +529,7 @@ private class ConversionBuilder(
         val direction = if (entry.type == TransactionType.EXPENSE) 1L else -1L
         val amount = entry.amountMinor
         val ownerPaid = entry.paidByUserId?.let { it == ownerUserId(group) } ?: (entry.paidBy == owner)
+        if (ownerPaid && currencyOf(entry.account) != currency.code) skip(OTHER_CURRENCY_PLANNED)
         if (entry.participants.isEmpty()) {
             if (!ownerPaid) skip("the owner neither paid nor shares this entry")
             return lines {
@@ -559,6 +573,7 @@ private class ConversionBuilder(
         val from = group.currentName(settlement.from, settlement.fromUserId)
         val to = group.currentName(settlement.to, settlement.toUserId)
         val amount = settlement.amountMinor
+        if (currencyOf(settlementAccountId(state, settlement)) != currency.code) skip(OTHER_CURRENCY_PLANNED)
         val settlementAccount = { accountFor(settlementAccountId(state, settlement)) }
         val mismatch = "settlement parties do not match the owner by user ID and by name"
         return when {
@@ -587,10 +602,11 @@ private class ConversionBuilder(
         val cashChange = loan.initialAccountChangeMinor
         val remainder = Math.negateExact(Math.addExact(loanChange, cashChange))
         val financed = borrowed && loan.purpose != LoanPurpose.CASH && loan.cashTreatment == LoanCashTreatment.FULL_HISTORY
+        val code = currencyOf(loan.account)
         return lines {
             post(loanChange) { accountIdForLoan.getValue(loan.id) }
             post(cashChange) { accountFor(loan.account) }
-            post(remainder) { if (financed) financedPurchase(loan.purpose) else openingBalances() }
+            post(remainder) { if (financed) financedPurchase(loan.purpose, code) else openingBalances(code) }
         }
     }
 
@@ -598,12 +614,14 @@ private class ConversionBuilder(
         val loan = loansById[payment.loanId] ?: skip("loan ${payment.loanId} does not exist")
         val sign = if (loan.direction == LoanDirection.BORROWED) 1L else -1L
         val interest = Math.subtractExact(payment.amountMinor, payment.principalMinor)
-        val cash = { if (payment.affectsCashBalance) accountFor(payment.account) else openingBalances() }
+        val code = currencyOf(loan.account)
+        if (payment.affectsCashBalance && currencyOf(payment.account) != code) skip(OTHER_CURRENCY_PLANNED)
+        val cash = { if (payment.affectsCashBalance) accountFor(payment.account) else openingBalances(code) }
         return lines {
             post(Math.multiplyExact(sign, payment.principalMinor)) { accountIdForLoan.getValue(loan.id) }
             post(Math.multiplyExact(sign, interest)) {
-                if (sign > 0) fixed("interest-paid", "Interest paid", LedgerAccountClass.EXPENSE, LedgerAccountSubtype.CATEGORY_EXPENSE)
-                else fixed("interest-received", "Interest received", LedgerAccountClass.INCOME, LedgerAccountSubtype.CATEGORY_INCOME)
+                if (sign > 0) fixed("interest-paid", "Interest paid", LedgerAccountClass.EXPENSE, LedgerAccountSubtype.CATEGORY_EXPENSE, code)
+                else fixed("interest-received", "Interest received", LedgerAccountClass.INCOME, LedgerAccountSubtype.CATEGORY_INCOME, code)
             }
             post(Math.multiplyExact(-sign, payment.amountMinor), cash)
         }
@@ -624,7 +642,7 @@ private class ConversionBuilder(
         val change = Math.subtractExact(target, before)
         return lines {
             post(change) { loanAccount }
-            post(Math.negateExact(change)) { openingBalances() }
+            post(Math.negateExact(change)) { openingBalances(currencyOf(loan.account)) }
         }
     }
 
@@ -645,6 +663,7 @@ private class ConversionBuilder(
         val other: (() -> CanonicalId) -> () -> CanonicalId =
             { account -> if (investment == null) ::openingBalances else account }
         val cost = other { accountIdForInvestment.getValue(entry.investmentId) }
+        if (entry.personalAccountId?.let(::currencyOf)?.let { it != currency.code } == true) skip(OTHER_CURRENCY_PLANNED)
         val personal = { entry.personalAccountId?.let(::accountFor) ?: openingBalances() }
         val amount = entry.amountMinor
         val result = when (entry.type) {
@@ -691,7 +710,7 @@ private class ConversionBuilder(
         val amount = Math.subtractExact(opening, earlier)
         return lines {
             post(amount) { id }
-            post(Math.negateExact(amount)) { openingBalances() }
+            post(Math.negateExact(amount)) { openingBalances(accountCurrency(state, account)) }
         }
     }
 
@@ -708,7 +727,8 @@ private class ConversionBuilder(
         name: String,
         accountClass: LedgerAccountClass,
         subtype: LedgerAccountSubtype,
-        fallbackName: String = "Account"
+        fallbackName: String = "Account",
+        currencyCode: String = currency.code
     ): CanonicalId {
         val owner = accountPurpose[preferredId]
         val id = if (owner == null || owner == purpose) preferredId else canonicalId(NS_COLLISION, purpose)
@@ -722,7 +742,7 @@ private class ConversionBuilder(
                 name = name.trim().ifBlank { fallbackName }.take(120),
                 accountClass = accountClass,
                 subtype = subtype,
-                currency = currency
+                currency = unit(currencyCode)
             )
         }.id
     }
@@ -739,7 +759,8 @@ private class ConversionBuilder(
         val accountClass = if (account.nature == AccountNature.LIABILITY) LedgerAccountClass.LIABILITY else LedgerAccountClass.ASSET
         // canonicalId keeps an ID that is already a UUID, so the ledger account shares the account's ID.
         accountIdForAccount[account.id] = register(
-            canonicalId(NS_ACCOUNT, account.id), key("financial", account.id), account.name, accountClass, subtype
+            canonicalId(NS_ACCOUNT, account.id), key("financial", account.id), account.name, accountClass, subtype,
+            currencyCode = accountCurrency(state, account)
         )
     }
 
@@ -748,7 +769,8 @@ private class ConversionBuilder(
         accountIdForLoan[loan.id] = register(
             canonicalId(NS_LOAN, key(loan.id)), key("loan", loan.id), loanName(loan),
             if (borrowed) LedgerAccountClass.LIABILITY else LedgerAccountClass.ASSET,
-            if (borrowed) LedgerAccountSubtype.LOAN_PAYABLE else LedgerAccountSubtype.LOAN_RECEIVABLE
+            if (borrowed) LedgerAccountSubtype.LOAN_PAYABLE else LedgerAccountSubtype.LOAN_RECEIVABLE,
+            currencyCode = currencyOf(loan.account)
         )
     }
 
@@ -773,28 +795,53 @@ private class ConversionBuilder(
             ?: register(unknownAccountId(reference), key("unknown", reference), reference, LedgerAccountClass.ASSET, LedgerAccountSubtype.OTHER)
 
     /** Uses the LedgerCategory's ID when one of the same type has this name, so a renamed category keeps its account. */
-    private fun category(type: TransactionType, name: String): CanonicalId {
+    /**
+     * One account per category and currency. The home-currency account keeps the LedgerCategory's ID when one of the
+     * same type has this name, so a renamed category keeps its account; another currency gets "Name (CODE)".
+     */
+    private fun category(type: TransactionType, name: String, currencyCode: String = currency.code): CanonicalId {
         val known = state.categories.firstOrNull { it.type == type && it.name == name }
         val income = type == TransactionType.INCOME
         val namespace = if (income) NS_INCOME else NS_EXPENSE
+        val homeId = known?.let { canonicalId(namespace, it.id) } ?: canonicalId(namespace, key(name))
+        val home = currencyCode == currency.code
         return register(
-            known?.let { canonicalId(namespace, it.id) } ?: canonicalId(namespace, key(name)),
-            key(namespace, name),
-            name,
+            if (home) homeId else canonicalId(namespace, key(homeId.value, currencyCode)),
+            if (home) key(namespace, name) else key(namespace, name, currencyCode),
+            if (home) name else "${name.trim().ifBlank { "Other" }} ($currencyCode)",
             if (income) LedgerAccountClass.INCOME else LedgerAccountClass.EXPENSE,
             if (income) LedgerAccountSubtype.CATEGORY_INCOME else LedgerAccountSubtype.CATEGORY_EXPENSE,
-            fallbackName = "Other"
+            fallbackName = "Other",
+            currencyCode = currencyCode
         )
     }
 
-    private fun fixed(code: String, name: String, accountClass: LedgerAccountClass, subtype: LedgerAccountSubtype): CanonicalId =
-        register(canonicalId(NS_FIXED, key(code)), key("fixed", code), name, accountClass, subtype)
+    /** One fixed account per currency; the home-currency one keeps its earlier ID. */
+    private fun fixed(
+        code: String, name: String, accountClass: LedgerAccountClass, subtype: LedgerAccountSubtype, currencyCode: String = currency.code
+    ): CanonicalId =
+        if (currencyCode == currency.code) register(canonicalId(NS_FIXED, key(code)), key("fixed", code), name, accountClass, subtype)
+        else register(
+            canonicalId(NS_FIXED, key(code, currencyCode)), key("fixed", code, currencyCode), "$name ($currencyCode)",
+            accountClass, subtype, currencyCode = currencyCode
+        )
 
-    private fun openingBalances(): CanonicalId =
-        fixed("opening-balances", "Opening balances", LedgerAccountClass.EQUITY, LedgerAccountSubtype.OPENING_EQUITY)
+    private fun openingBalances(currencyCode: String = currency.code): CanonicalId =
+        fixed("opening-balances", "Opening balances", LedgerAccountClass.EQUITY, LedgerAccountSubtype.OPENING_EQUITY, currencyCode)
 
-    private fun financedPurchase(purpose: LoanPurpose): CanonicalId =
-        fixed("financed-purchase-${purpose.name}", "Financed purchase: ${purpose.label}", LedgerAccountClass.EXPENSE, LedgerAccountSubtype.CATEGORY_EXPENSE)
+    private fun exchange(currencyCode: String): CanonicalId =
+        fixed("currency-exchange", "Currency exchange", LedgerAccountClass.EQUITY, LedgerAccountSubtype.FX_CLEARING, currencyCode)
+
+    private fun financedPurchase(purpose: LoanPurpose, currencyCode: String = currency.code): CanonicalId =
+        fixed("financed-purchase-${purpose.name}", "Financed purchase: ${purpose.label}", LedgerAccountClass.EXPENSE, LedgerAccountSubtype.CATEGORY_EXPENSE, currencyCode)
+
+    /** The currency of the account a record refers to; unknown references hold the home currency. */
+    private fun currencyOf(reference: String): String =
+        resolveFinancialAccount(state, reference)?.let { accountCurrency(state, it) } ?: currency.code
+
+    private val units = hashMapOf<String, CurrencyUnit>()
+
+    private fun unit(code: String): CurrencyUnit = units.getOrPut(code) { CurrencyUnit.ledger(code) }
 
     /**
      * The owner's position with one member. Keyed on the member's user ID when known, so a rename keeps

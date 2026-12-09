@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted by the owner (ADR 0010). Planned: not built |
+| Status | Accepted by the owner (ADR 0010). Built: postings (`LedgerConversion.kt`), one row per record, monthly totals (`LedgerTotals.kt`), accounts in any currency (`Currencies.kt`). Planned: tracking start and balance checks, month lock and edit history, the move of the stored ledger to postings, and the screens |
 | Basis | Double-entry bookkeeping, as used worldwide and in IFRS. Foreign currency follows the principles of IAS 21. Simplified for one person's own finances |
 | Replaces | The separate balance rules for accounts, loans, groups and investments in `FinanceSummary.kt` |
 | Requirements | R-95 (double-entry journal), Issue #34 (monthly statement), Issue #35 (storage size) |

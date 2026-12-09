@@ -66,6 +66,18 @@ internal class LedgerTotals private constructor(
         return Math.addExact(recorded, other)
     }
 
+    /** The account's posted amount on each day of [fromEpochDay]..[toEpochDay] that has one, openings and reconciliations included. */
+    fun dailyAmounts(accountId: CanonicalId, fromEpochDay: Long, toEpochDay: Long): Map<Long, Long> {
+        val out = java.util.TreeMap<Long, Long>()
+        if (fromEpochDay > toEpochDay) return out
+        months[accountId.value]?.subMap(monthOf(fromEpochDay), true, monthOf(toEpochDay), true)?.values?.forEach { month ->
+            month.days.forEach { (day, minor) -> if (day in fromEpochDay..toEpochDay) out[day] = Math.addExact(out[day] ?: 0L, minor) }
+        }
+        derived[accountId.value]?.forEach { (day, minor) -> if (day in fromEpochDay..toEpochDay) out[day] = Math.addExact(out[day] ?: 0L, minor) }
+        out.values.removeAll { it == 0L }
+        return out
+    }
+
     /** Every saved month row, in a stable order. */
     fun months(): List<MonthTotals> = months.keys.sorted().flatMap { months.getValue(it).values }
 
@@ -113,12 +125,13 @@ internal class LedgerTotals private constructor(
             if (newMonth == null) {
                 accountMonths.remove(key.month)
                 deleted += key
-                if (accountMonths.isEmpty()) next.remove(key.accountId)
             } else {
                 accountMonths[key.month] = newMonth
                 written += newMonth
             }
         }
+        // Only after every delta: one change can empty an account's last month and fill another month of it.
+        copied.forEach { account -> if (next[account]?.isEmpty() == true) next.remove(account) }
         return TotalsUpdate(withDerived(after, next, zoneId), TotalsChange(written, deleted, rebuilt = false))
     }
 

@@ -82,7 +82,8 @@ class LedgerStoreTest {
                 financialAccounts = emptyList(), transactions = emptyList(), categories = emptyList(), budgets = emptyList(),
                 groups = emptyList(), expenseSets = emptyList(), transfers = emptyList(), loans = emptyList(),
                 loanPayments = emptyList(), scheduledPayments = emptyList(), investments = emptyList(),
-                investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList()
+                investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList(),
+                exchangeRates = emptyList()
             ),
             before.sync.copy(pending = emptyList(), held = emptyList(), entityVersions = emptyMap())
         )
@@ -982,6 +983,10 @@ class LedgerStoreTest {
                 investmentValuations = listOf(
                     InvestmentValuation("iv-2", "inv-1", 130_000, DAY),
                     InvestmentValuation("iv-1", "inv-2", 90_000, DAY - 30, "Estimate")
+                ),
+                exchangeRates = listOf(
+                    ExchangeRate("xr-2", DAY, "EUR", "INR", "92.1", "Card statement"),
+                    ExchangeRate("xr-1", DAY - 40, "EUR", "INR", "90.25")
                 )
             )
             val sync = LocalSyncState(

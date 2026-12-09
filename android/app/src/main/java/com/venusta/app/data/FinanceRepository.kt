@@ -272,6 +272,7 @@ class FinanceRepository private constructor(context: Context) {
         state.loanPayments.forEach { add(upsert("LOAN_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.investmentEntries.forEach { add(upsert("INVESTMENT_ENTRY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.investmentValuations.forEach { add(upsert("INVESTMENT_VALUATION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+        state.exchangeRates.forEach { add(upsert("EXCHANGE_RATE", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
         state.budgets.forEach { add(upsert("BUDGET", stableId("budget:${it.category}"), "PERSONAL", "SELF", json.encodeToString(it))) }
         state.groups.forEach { group ->
             add(upsert("GROUP", group.id, "GROUP", group.id, json.encodeToString(group.copy(expenses = emptyList(), settlements = emptyList()))))
@@ -304,6 +305,7 @@ class FinanceRepository private constructor(context: Context) {
                 "INVESTMENT_ACCOUNT" -> state.copy(investmentAccounts = mergeItem(state.investmentAccounts, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentAccount.serializer(), it) })
                 "INVESTMENT_ENTRY" -> state.copy(investmentEntries = mergeItem(state.investmentEntries, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentEntry.serializer(), it) })
                 "INVESTMENT_VALUATION" -> state.copy(investmentValuations = mergeItem(state.investmentValuations, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentValuation.serializer(), it) })
+                "EXCHANGE_RATE" -> state.copy(exchangeRates = mergeItem(state.exchangeRates, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ExchangeRate.serializer(), it) })
                 "BUDGET" -> {
                     val incoming = if (delete) null else json.decodeFromJsonElement(Budget.serializer(), change.payload!!)
                     state.copy(budgets = state.budgets.filterNot { stableId("budget:${it.category}") == change.entityId } + listOfNotNull(incoming))

@@ -99,6 +99,18 @@ class LedgerTotalsTest {
     }
 
     @Test
+    fun movingAnAccountsOnlyEntryToAnotherMonthEmptiesOneMonthAndFillsTheOther() {
+        val before = FinanceState(transactions = listOf(Transaction("t-only", 500, TransactionType.EXPENSE, "Food", "Bank", fixtureDay(3, 3))))
+        val after = before.copy(transactions = listOf(before.transactions.single().copy(epochDay = fixtureDay(7, 7))))
+        val update = LedgerTotals.rebuild(before).update(before, after)
+        assertFalse(update.change.rebuilt)
+        assertEquals(2, update.change.deleted.size)
+        assertEquals(2, update.change.written.size)
+        assertTrue(update.totals.sameTotals(LedgerTotals.rebuild(after)))
+        assertParity(after, update.totals)
+    }
+
+    @Test
     fun aStateChangeThatTouchesNoRecordWritesNothing() {
         val before = mixedLedgerState()
         val after = before.copy(monthStartDay = 15)

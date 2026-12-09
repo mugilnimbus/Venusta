@@ -619,7 +619,7 @@ class Database(config: ServerConfig) : AutoCloseable {
         val operationId = operation.operationId.asUuid("operationId")
         val entityId = operation.entityId.asUuid("entityId")
         val entityType = operation.entityType.uppercase()
-        require(entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "GROUP", "GROUP_EXPENSE", "SETTLEMENT")) { "Unsupported entity type" }
+        require(entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE", "GROUP", "GROUP_EXPENSE", "SETTLEMENT")) { "Unsupported entity type" }
         val action = operation.action.uppercase()
         require(action in setOf("UPSERT", "DELETE")) { "Unsupported action" }
 
@@ -627,7 +627,7 @@ class Database(config: ServerConfig) : AutoCloseable {
 
         val scopeType = operation.scopeType.uppercase()
         require(
-            (scopeType == "PERSONAL" && entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION")) ||
+            (scopeType == "PERSONAL" && entityType in setOf("PROFILE", "FINANCIAL_ACCOUNT", "CATEGORY", "TRANSACTION", "BUDGET", "EXPENSE_SET", "TRANSFER", "LOAN", "LOAN_PAYMENT", "SCHEDULED_PAYMENT", "INVESTMENT", "INVESTMENT_ACCOUNT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION", "EXCHANGE_RATE")) ||
                 (scopeType == "GROUP" && entityType in setOf("GROUP", "GROUP_EXPENSE", "SETTLEMENT"))
         ) { "Entity type is not valid for this scope" }
         val scopeId = when (scopeType) {
@@ -780,7 +780,7 @@ internal fun orderedSyncOperations(operations: List<SyncOperation>): List<SyncOp
 
 private fun syncEntityDependencyRank(entityType: String): Int = when (entityType.uppercase()) {
     "PROFILE", "GROUP" -> 0
-    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT" -> 10
+    "FINANCIAL_ACCOUNT", "CATEGORY", "INVESTMENT", "EXCHANGE_RATE" -> 10
     "EXPENSE_SET", "SCHEDULED_PAYMENT", "LOAN", "BUDGET" -> 20
     "TRANSFER", "INVESTMENT_ACCOUNT", "GROUP_EXPENSE", "SETTLEMENT" -> 30
     "TRANSACTION", "LOAN_PAYMENT", "INVESTMENT_ENTRY", "INVESTMENT_VALUATION" -> 40
@@ -990,7 +990,7 @@ internal fun ApplicationCall.noStoreHeader() {
     response.headers.append(HttpHeaders.CacheControl, "no-store")
 }
 
-private fun validatePayload(entityType: String, entityId: UUID, payload: JsonElement) {
+internal fun validatePayload(entityType: String, entityId: UUID, payload: JsonElement) {
     when (entityType) {
         "PROFILE" -> apiJson.decodeFromJsonElement<ProfilePayload>(payload).also {
             require(it.ownerName.trim().length in 1..80) { "Profile name must be 1-80 characters" }
@@ -1005,6 +1005,7 @@ private fun validatePayload(entityType: String, entityId: UUID, payload: JsonEle
             require(it.nature in setOf("ASSET", "LIABILITY")) { "Financial account nature is invalid" }
             require(it.liquidity in setOf("LIQUID", "NON_LIQUID")) { "Financial account liquidity is invalid" }
             require(it.nature != "LIABILITY" || it.liquidity == "NON_LIQUID") { "Liability accounts cannot be available cash" }
+            require(it.currencyCode == null || it.currencyCode.matches(CURRENCY_CODE)) { "Financial account currency must be a three-letter uppercase code" }
         }
         "CATEGORY" -> apiJson.decodeFromJsonElement<CategoryPayload>(payload).also {
             require(it.id == entityId.toString()) { "Category payload ID must match entity ID" }
@@ -1031,6 +1032,13 @@ private fun validatePayload(entityType: String, entityId: UUID, payload: JsonEle
         "TRANSFER" -> apiJson.decodeFromJsonElement<TransferPayload>(payload).also {
             require(it.id == entityId.toString() && it.amountMinor in 1..MAX_AMOUNT_MINOR) { "Transfer is invalid" }
             require(it.fromAccount.trim().length in 1..80 && it.toAccount.trim().length in 1..80 && it.fromAccount != it.toAccount && it.note.length <= 2_000) { "Transfer text is invalid" }
+            require(it.receivedMinor == null || it.receivedMinor in 1..MAX_AMOUNT_MINOR) { "Transfer received amount is outside the supported range" }
+        }
+        "EXCHANGE_RATE" -> apiJson.decodeFromJsonElement<ExchangeRatePayload>(payload).also {
+            require(it.id == entityId.toString()) { "Exchange rate payload ID must match entity ID" }
+            require(it.base.matches(CURRENCY_CODE) && it.quote.matches(CURRENCY_CODE) && it.base != it.quote) { "Exchange rate currencies are invalid" }
+            require(it.rate.matches(Regex("""\d{1,12}(\.\d{1,12})?""")) && it.rate.toBigDecimal().signum() > 0) { "Exchange rate must be a positive decimal" }
+            require(it.epochDay in -100_000L..200_000L && it.note.length <= 500) { "Exchange rate date or note is invalid" }
         }
         "LOAN" -> apiJson.decodeFromJsonElement<LoanPayload>(payload).also {
             require(it.id == entityId.toString() && it.counterparty.trim().length in 1..120 && it.principalMinor in 1..MAX_AMOUNT_MINOR) { "Loan is invalid" }
@@ -1113,6 +1121,7 @@ private fun validateAttachments(attachments: List<AttachmentPayload>) {
 }
 
 private const val MAX_AMOUNT_MINOR = 100_000_000_000_000L
+private val CURRENCY_CODE = Regex("[A-Z]{3}")
 internal const val MAX_SYNC_REQUEST_BYTES = 24L * 1024L * 1024L
 private const val MAX_SMALL_REQUEST_BYTES = 64L * 1024L
 internal const val MAX_PAGE_PAYLOAD_CHARS = 32L * 1024L * 1024L

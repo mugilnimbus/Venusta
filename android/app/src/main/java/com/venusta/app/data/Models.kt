@@ -76,7 +76,9 @@ data class FinancialAccount(
     val openingBalanceMinor: Long = 0,
     val openingEpochDay: Long? = null,
     val nature: AccountNature = if (type == FinancialAccountType.CREDIT_CARD) AccountNature.LIABILITY else AccountNature.ASSET,
-    val liquidity: AccountLiquidity = if (type == FinancialAccountType.CREDIT_CARD) AccountLiquidity.NON_LIQUID else AccountLiquidity.LIQUID
+    val liquidity: AccountLiquidity = if (type == FinancialAccountType.CREDIT_CARD) AccountLiquidity.NON_LIQUID else AccountLiquidity.LIQUID,
+    /** ISO 4217 code of the money this account holds; null means the profile currency. Amounts stay in hundredths. */
+    val currencyCode: String? = null
 )
 
 @Serializable
@@ -136,6 +138,22 @@ data class AccountTransfer(
     val fromAccount: String,
     val toAccount: String,
     val epochDay: Long,
+    val note: String = "",
+    /**
+     * Amount that arrived, in the destination account's currency. Required when the two accounts hold different
+     * currencies (the rate used is receivedMinor / amountMinor); ignored when they hold the same currency.
+     */
+    val receivedMinor: Long? = null
+)
+
+/** A rate the user entered: on [epochDay], 1 [base] = [rate] [quote]. [rate] is a positive decimal written with a dot. */
+@Serializable
+data class ExchangeRate(
+    val id: String,
+    val epochDay: Long,
+    val base: String,
+    val quote: String,
+    val rate: String,
     val note: String = ""
 )
 
@@ -428,7 +446,8 @@ data class FinanceState(
     val investments: List<Investment> = emptyList(),
     val investmentAccounts: List<InvestmentAccount> = emptyList(),
     val investmentEntries: List<InvestmentEntry> = emptyList(),
-    val investmentValuations: List<InvestmentValuation> = emptyList()
+    val investmentValuations: List<InvestmentValuation> = emptyList(),
+    val exchangeRates: List<ExchangeRate> = emptyList()
 ) {
     companion object {
         val defaultFinancialAccounts = listOf(

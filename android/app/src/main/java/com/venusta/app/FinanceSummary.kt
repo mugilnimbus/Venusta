@@ -192,8 +192,10 @@ fun accountBalances(state: FinanceState, asOf: LocalDate = LocalDate.now()): Map
     state.transactions.filter { applies(it.account, it.epochDay) }.forEach { item -> val id = canonical(item.account); balances[id] = balances.getOrDefault(id, 0L) + transactionChange(id, item.type == TransactionType.INCOME, item.amountMinor) }
     state.transfers.forEach { transfer ->
         val from = canonical(transfer.fromAccount); val to = canonical(transfer.toAccount)
-        if (applies(from, transfer.epochDay)) balances[from] = balances.getOrDefault(from, 0L) + if (nature(from) == AccountNature.ASSET) -transfer.amountMinor else transfer.amountMinor
-        if (applies(to, transfer.epochDay)) balances[to] = balances.getOrDefault(to, 0L) + if (nature(to) == AccountNature.ASSET) transfer.amountMinor else -transfer.amountMinor
+        // Between currencies the destination receives its own amount; without one, the transfer moves nothing yet.
+        val received = transferReceivedMinor(state, transfer)
+        if (received != null && applies(from, transfer.epochDay)) balances[from] = balances.getOrDefault(from, 0L) + if (nature(from) == AccountNature.ASSET) -transfer.amountMinor else transfer.amountMinor
+        if (received != null && applies(to, transfer.epochDay)) balances[to] = balances.getOrDefault(to, 0L) + if (nature(to) == AccountNature.ASSET) received else -received
     }
     state.groups.forEach { group ->
         val ownerUserId = group.memberAccounts.firstOrNull { it.displayName == state.ownerName }?.userId
