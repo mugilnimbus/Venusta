@@ -1092,7 +1092,7 @@ class FinanceAssistantTools(
             val active = state.financialAccounts.filter { it.active }
             val available = state.financialAccounts.filter { it.nature.name == "ASSET" && it.liquidity.name == "LIQUID" }.sumOf { balances[it.id] ?: 0L }
             val cardDebt = active.filter { it.type == FinancialAccountType.CREDIT_CARD }.sumOf { (balances[it.id] ?: 0L).coerceAtLeast(0L) }
-            val accounts = active.take(30).joinToString("; ") { account ->
+            val accounts = active.listed(30, "accounts") { account ->
                 val balance = balances[account.id] ?: 0L
                 if (account.type == FinancialAccountType.CREDIT_CARD) "${account.name} (credit card) owes ${money(balance.coerceAtLeast(0L))}"
                 else "${account.name} (${account.type.label.lowercase()}) ${money(balance)}"
@@ -1104,11 +1104,11 @@ class FinanceAssistantTools(
                     append(money(outstanding))
                     nextLoanDue(loan, state)?.let { append(", due ").append(it) }
                 }
-            }.take(20).joinToString("; ")
-            val investments = investmentSummaries(state, today).filterNot { it.investment.archived }.take(20)
-                .joinToString("; ") { "${it.investment.name} ${money(it.currentValueMinor)}" }
+            }.listed(20, "loans") { it }
+            val investments = investmentSummaries(state, today).filterNot { it.investment.archived }
+                .listed(20, "investments") { "${it.investment.name} ${money(it.currentValueMinor)}" }
             val income = (incomeCategories + state.categories.filter { it.active && it.type == TransactionType.INCOME }.map { it.name })
-                .distinctBy { it.lowercase() }.take(20)
+                .distinctBy { it.lowercase() }
             return listOf(
                 "As of $today. Amounts are final.",
                 "Totals: available ${money(available)}; net worth ${money(personalNetWorth(state, today))}; owed to you ${money(amountOwedToUser(state, today))}; " +
@@ -1116,10 +1116,19 @@ class FinanceAssistantTools(
                 "Accounts: ${accounts.ifBlank { "none" }}",
                 "Loans: ${loans.ifBlank { "none" }}",
                 "Investments: ${investments.ifBlank { "none" }}",
-                "Groups: ${state.groups.take(20).joinToString { it.name }.ifBlank { "none" }}",
-                "Expense categories: ${state.availableExpenseCategories().take(40).joinToString()}",
-                "Income categories: ${income.joinToString()}"
+                "Groups: ${state.groups.listed(20, "groups") { it.name }.ifBlank { "none" }}",
+                "Expense categories: ${state.availableExpenseCategories().listed(40, "categories") { it }}",
+                "Income categories: ${income.listed(20, "categories") { it }}"
             ).joinToString("\n")
+        }
+
+        /**
+         * Joins at most [limit] items. When some are left out, it says how many, so the model does not
+         * take a shortened list as the whole ledger and reads the rest with get_details.
+         */
+        internal fun <T> List<T>.listed(limit: Int, what: String, show: (T) -> String): String {
+            val shown = take(limit).joinToString("; ", transform = show)
+            return if (size <= limit) shown else "$shown; and ${size - limit} more $what (not listed; use get_details)"
         }
 
         fun contextJson(state: FinanceState, screen: String, today: LocalDate, pendingSyncCount: Int): String = JSONObject()

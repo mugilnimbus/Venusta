@@ -115,7 +115,10 @@ internal data class InferenceSession(
     val responseFormat: Boolean,
     val createdAtMillis: Long,
     var lastAccessMillis: Long,
-    val history: MutableList<JsonElement> = mutableListOf(),
+    /** One entry per exchange: the input item, then every output item of that reply. Trimmed whole. */
+    val history: MutableList<List<JsonElement>> = mutableListOf(),
+    /** Exchanges removed to fit the context since the session opened; the model is told about them. */
+    var droppedExchanges: Int = 0,
     val generating: AtomicBoolean = AtomicBoolean(false),
     var activeStream: Closeable? = null
 )
@@ -176,7 +179,7 @@ internal class InferenceSessionRegistry(
         require(input.toString().length <= availableHistoryCharacters(session)) { "Input is too large for the remaining session context" }
         require(session.generating.compareAndSet(false, true)) { "Only one response may run in a session at a time" }
         session.lastAccessMillis = nowMillis()
-        return session to synchronized(session) { session.history.toList() + input }
+        return session to synchronized(session) { contextHistory(session, input) }
     }
 
     fun attachStream(session: InferenceSession, stream: Closeable) {
@@ -185,8 +188,7 @@ internal class InferenceSessionRegistry(
 
     fun complete(session: InferenceSession, input: JsonElement, output: List<JsonElement>, usage: InferenceUsage) {
         synchronized(session) {
-            session.history += input
-            session.history += output
+            session.history += listOf(input) + output
             trimHistory(session)
             session.activeStream = null
             session.lastAccessMillis = nowMillis()
@@ -217,7 +219,7 @@ internal class InferenceSessionRegistry(
         val session = sessions[sessionId] ?: return false
         require(session.ownerUserId == ownerUserId) { "Inference session belongs to another user" }
         sessions.remove(sessionId, session)
-        synchronized(session) { session.activeStream?.close(); session.activeStream = null; session.history.clear() }
+        synchronized(session) { session.activeStream?.close(); session.activeStream = null; session.history.clear(); session.droppedExchanges = 0 }
         session.generating.set(false)
         return true
     }
@@ -229,6 +231,7 @@ internal class InferenceSessionRegistry(
                 session.activeStream?.close()
                 session.activeStream = null
                 session.history.clear()
+                session.droppedExchanges = 0
             }
             session.generating.set(false)
         }
@@ -244,7 +247,7 @@ internal class InferenceSessionRegistry(
             outputTokens = counters.output.get(),
             totalTokens = counters.input.get() + counters.output.get(),
             contextTokens = ownerSessions.maxOfOrNull { session ->
-                synchronized(session) { (session.systemPrompt.length + session.history.sumOf { it.toString().length }) / 4 }
+                synchronized(session) { (session.systemPrompt.length + historyCharacters(session)) / 4 }
             } ?: 0,
             contextLimit = contextLimit
         )
@@ -253,20 +256,40 @@ internal class InferenceSessionRegistry(
     private fun cleanupExpired() {
         val cutoff = nowMillis() - idleTtlMillis
         sessions.values.filter { it.lastAccessMillis < cutoff && !it.generating.get() }.forEach { session ->
-            if (sessions.remove(session.id, session)) synchronized(session) { session.history.clear() }
+            if (sessions.remove(session.id, session)) synchronized(session) { session.history.clear(); session.droppedExchanges = 0 }
         }
     }
 
+    /**
+     * Drops the oldest whole exchanges until the history fits the context, and keeps at most
+     * [MAX_HISTORY_EXCHANGES]. An exchange is never split, so a reply never loses its request.
+     */
     private fun trimHistory(session: InferenceSession) {
-        val maximumCharacters = availableHistoryCharacters(session)
-        while (session.history.size > 2 && session.history.sumOf { it.toString().length } > maximumCharacters) {
+        val maximumCharacters = availableHistoryCharacters(session) - CONTEXT_NOTE_RESERVE_CHARS
+        while (session.history.size > 1 && historyCharacters(session) > maximumCharacters) {
             session.history.removeAt(0)
-            if (session.history.isNotEmpty()) session.history.removeAt(0)
+            session.droppedExchanges++
         }
-        while (session.history.size > 64) session.history.removeAt(0)
+        while (session.history.size > MAX_HISTORY_EXCHANGES) {
+            session.history.removeAt(0)
+            session.droppedExchanges++
+        }
     }
 
-    private fun availableHistoryCharacters(session: InferenceSession): Int =
+    private fun historyCharacters(session: InferenceSession): Int = session.history.sumOf { exchange -> exchange.sumOf { it.toString().length } }
+
+    /**
+     * The history to send with [input]. When older exchanges were dropped, the first kept request
+     * carries a note that says so, so the model does not treat the shortened chat as complete.
+     * The note joins an existing user message: some chat templates refuse two user turns in a row.
+     */
+    private fun contextHistory(session: InferenceSession, input: JsonElement): List<JsonElement> {
+        val items = session.history.flatten() + input
+        if (session.droppedExchanges == 0) return items
+        return listOf(withContextNote(items.first(), contextNote(session.droppedExchanges))) + items.drop(1)
+    }
+
+    internal fun availableHistoryCharacters(session: InferenceSession): Int =
         ((session.contextTokens - session.maxOutputTokens) * 4 - session.systemPrompt.length).coerceAtLeast(1_024)
 }
 
@@ -553,6 +576,21 @@ call.noStoreHeader()
             stream.close()
         }
     }
+}
+
+internal const val MAX_HISTORY_EXCHANGES = 32
+internal const val CONTEXT_NOTE_RESERVE_CHARS = 400
+
+internal fun contextNote(dropped: Int): String =
+    "Context note: the $dropped oldest exchange(s) of this chat were removed to fit the model context. " +
+        "Facts from them may be missing. Read the ledger with the tools, or ask the user, before you rely on them."
+
+/** Puts [note] in front of a user message's content; any other item is returned unchanged. */
+internal fun withContextNote(item: JsonElement, note: String): JsonElement {
+    val message = item as? JsonObject ?: return item
+    val content = message["content"] as? JsonArray ?: return item
+    val part = buildJsonObject { put("type", "input_text"); put("text", note) }
+    return JsonObject(message + ("content" to JsonArray(listOf(part) + content)))
 }
 
 private val SERVER_DETAIL_FIELDS = setOf("model", "system_fingerprint", "timings", "backend", "engine")

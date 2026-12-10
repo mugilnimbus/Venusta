@@ -139,7 +139,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AI-03 | Each run traced | Met | One encrypted trace per turn on the phone: tools with arguments and result size, tokens, time, outcome, cards, saves, undos and corrections. The last 100 turns are kept; clearing the chat deletes them (`AssistantTracesTest.kt`) |
 | AI-04 | Structured output validated against a schema | Met | `FinanceAssistantTest.kt`: parser rejects multiple directives in one model turn |
 | AI-05 | Timeouts and a fallback path | Met | 180 s read; manual screens work without the model (R-102) |
-| AI-06 | Token budget per request | Met | `AssistantToolsTest.kt`: defaultResultsFitTheDefaultOnDeviceContext |
+| AI-06 | Token budget per request | Met | `AssistantToolsTest.kt`: defaultResultsFitTheDefaultOnDeviceContext. See [Assistant context](#assistant-context) |
 | AI-07 | Untrusted input treated as data | Met | Tool results are data; invoice text is bounded context (R-81) |
 | AI-08 | No stored change without validation and approval | Met | US-011 |
 | AI-09 | Sensitive data redacted from traces | Met | Traces stay on the phone, encrypted, and hold no password, token or server address |
@@ -158,6 +158,22 @@ A full run of the assistant eval fails when the model misses a threshold, so tha
 | Any other model | 90% | 0.25 | 12,000 |
 
 On the phone, a correction rate (undone or corrected saves, divided by saves) over 20% is a reason to check the prompt with the eval.
+
+### Assistant context
+
+What the model receives, and what is cut when the context is full (R-99).
+
+| Part | What goes in | Limit | When it is cut |
+|---|---|---|---|
+| System prompt | Tool rules, response style, ledger overview | 32,000 characters; the server refuses a prompt that does not fit the context | The overview lists at most 30 accounts, 20 loans, 20 investments, 20 groups and 40 categories, and says how many more there are |
+| Each turn | Date, time zone, currency, screen, sync count, ledger changes since the last turn, the user's words | 4,000 characters of user text | Not cut |
+| Tool results | Only the facts the tool returns; lists give `count` and `returnedCount` | (context − output) × 4 − prompt, halved, from 2,000 to 20,000 characters | A larger result is replaced by `RESULT_TOO_LARGE`, which tells the model to ask for less |
+| Chat history (server AI) | Earlier exchanges of this chat | What is left of the context after the prompt and the reply; at most 32 exchanges | Oldest whole exchanges first. The first kept message then says how many were removed |
+| Chat history (on-device AI) | Earlier exchanges of this chat | Managed by the Nimbus AI runtime | Not checked in this project |
+
+Each turn trace keeps the fullest context of the turn; **Settings → Advanced → Venusta assistant** shows the fullest context of the kept turns. Eval cases `long-chat-*`, `trimmed-chat` and `large-ledger-*` test long chats, a trimmed history and an overview that cannot list every account.
+
+Gap: R-99 asks for a summary of the earlier chat. Dropped exchanges are not summarised; the model is told that they were removed and reads the ledger with the tools.
 
 ## Rules that protect data
 

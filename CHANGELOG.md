@@ -73,6 +73,9 @@ Each version lists what was added, changed, fixed and removed.
 - A fresh clone builds: the Nimbus AI contract is in `android/third_party/` (Issue #10).
 - The dashboard and owner routes answer only the server owner's Tailscale login. Friends who share the server get 404 (Issue #5).
 - Rate limits count each Tailscale user or address, not the Tailscale proxy as one caller (Issue #4).
+- The private server trims assistant chat history by whole exchanges. Before, it removed two items at a time, so a reply with more or fewer than one output item could be separated from its request. The model is now told how many earlier exchanges were removed.
+- The assistant eval turns model thinking off in LM Studio too (`reasoning_effort: none`). Before, Gemma 4 E2B thought anyway, its reasoning used the whole output limit, and its empty replies counted as JSON repairs.
+- The ledger overview that the assistant receives says how many accounts, loans, investments, groups or categories it left out, so the model does not take a short list as the whole ledger.
 - The assistant reads a tool call that the model wraps in an extra `tool_call` object, instead of asking the model to repeat it. On Gemma 4 E4B this cut repair turns from 24 to 4 in the eval.
 - Device tests skip, with the reason, when Nimbus AI, a model, a server account or restored data is missing (Issue #11). `check.py` now builds them, so a change cannot break them unseen.
 

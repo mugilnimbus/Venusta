@@ -498,7 +498,9 @@ class FinanceAssistantController(
                 currentTurn = currentTurn?.let {
                     it.copy(
                         modelId = usage.modelId.ifBlank { it.modelId }, backend = usage.backend.ifBlank { it.backend },
-                        inputTokens = it.inputTokens + usage.promptTokens, outputTokens = it.outputTokens + usage.outputTokens
+                        inputTokens = it.inputTokens + usage.promptTokens, outputTokens = it.outputTokens + usage.outputTokens,
+                        peakContextTokens = maxOf(it.peakContextTokens, usage.estimatedContextTokens),
+                        contextLimit = usage.contextLimit.takeIf { limit -> limit > 0 } ?: it.contextLimit
                     )
                 }
                 recordUsage(usage)

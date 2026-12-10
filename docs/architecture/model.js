@@ -199,7 +199,9 @@ window.ARCH_MODEL = {
               children: [
                 { id: 'context', kind: 'step', name: 'Build model request', in: ['chat_turn', 'tool_result'], out: 'model_request', public: true,
                   does: 'Adds the system prompt, recent messages, tool list and the last tool result.',
-                  rules: ['1 to 10 tool calls per turn (setting)', 'Only the facts a tool returns go to the model, never the whole ledger'] },
+                  rules: ['1 to 10 tool calls per turn (setting)', 'Only the facts a tool returns go to the model, never the whole ledger',
+                    'The overview lists at most 30 accounts and says how many more there are',
+                    'The turn trace keeps the fullest context of the turn'] },
                 { id: 'route', kind: 'decision', name: 'Where to run?', test: 'the selected mode is On device',
                   choice: 'On device, Server or Automatic', why: 'Inference stays on devices the user trusts.',
                   branches: { 'on device': 'phone.assistant.turn.local', otherwise: 'phone.assistant.turn.remote' } },
@@ -445,13 +447,15 @@ window.ARCH_MODEL = {
                 { id: 'add', kind: 'step', name: 'Add member', in: 'invite', out: 'user_account', does: 'Adds the user to that one group.', rules: ['Group codes last 1 to 168 hours'] },
                 { id: 'refuse', kind: 'step', name: 'Refuse', in: 'invite', out: 'api_error', does: 'Answers why the code does not work.' }
               ] },
-            { id: 'ai', kind: 'group', name: 'AI relay', does: 'Passes assistant turns to the inference engine. Stores none of them.',
+            { id: 'ai', kind: 'group', name: 'AI relay', does: 'Passes assistant turns to the inference engine. Keeps the chat history in memory only, never on disk.',
               code: 'server/server/src/main/kotlin/com/venusta/server/InferenceRoutes.kt',
               children: [
                 { id: 'ready', kind: 'decision', name: 'Model ready?', test: 'the selected model answers',
                   branches: { ready: 'server.api.ai.relay', otherwise: 'server.api.ai.unavailable' } },
                 { id: 'relay', kind: 'step', name: 'Relay turn', in: 'model_request', out: 'model_request',
-                  does: 'Sends the turn to the engine with server-side tools off.', rules: ['Prompt at most 32,000 characters', '1 to 8 sessions per user'] },
+                  does: 'Sends the turn to the engine with server-side tools off.', rules: ['Prompt at most 32,000 characters', '1 to 8 sessions per user',
+                    'History: whole exchanges, at most 32, oldest dropped first to fit the context',
+                    'The first kept message says how many exchanges were dropped'] },
                 { id: 'stream', kind: 'step', name: 'Stream answer', in: 'model_reply', out: 'model_reply',
                   does: 'Streams the answer back to the phone.', rules: ['A stream that stalls for 2 minutes ends with an error'] },
                 { id: 'unavailable', kind: 'step', name: 'Say unavailable', in: 'model_request', out: 'api_error', does: 'Answers 503 INFERENCE_UNAVAILABLE.' }

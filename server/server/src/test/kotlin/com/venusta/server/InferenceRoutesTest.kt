@@ -3,6 +3,10 @@ package com.venusta.server
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -58,6 +62,48 @@ class InferenceRoutesTest {
         assertEquals(16_384, session.contextTokens)
         assertEquals(768, session.maxOutputTokens)
         assertEquals("none", session.reasoningEffort)
+    }
+
+    @Test
+    fun historyTrimsWholeExchangesAndTellsTheModel() {
+        val runtime = InferenceRuntimeSettings(contextTokens = 512, maxOutputTokens = 64, reasoningEffort = "none")
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val session = registry.open(owner, request(), "gemma-4-e2b-it", runtime)
+        fun user(text: String) = buildJsonObject {
+            put("role", "user")
+            put("content", buildJsonArray { add(buildJsonObject { put("type", "input_text"); put("text", text) }) })
+        }
+        // A reply with two output items must stay with its request.
+        repeat(12) { turn ->
+            val input = user("question $turn " + "x".repeat(200))
+            registry.begin(owner, session.id, input)
+            registry.complete(session, input, listOf(JsonPrimitive("answer $turn"), JsonPrimitive("extra $turn")), InferenceUsage(1, 0, 1, 2))
+        }
+        assertTrue(session.droppedExchanges > 0)
+        assertTrue(session.history.all { it.size == 3 })
+        assertTrue(session.history.sumOf { e -> e.sumOf { it.toString().length } } <= registry.availableHistoryCharacters(session) - CONTEXT_NOTE_RESERVE_CHARS)
+
+        val (_, history) = registry.begin(owner, session.id, user("follow-up"))
+        val first = history.first().jsonObject["content"]!!.jsonArray
+        assertEquals(contextNote(session.droppedExchanges), first[0].jsonObject["text"]!!.jsonPrimitive.content)
+        assertTrue(first[1].jsonObject["text"]!!.jsonPrimitive.content.startsWith("question"))
+        assertEquals("follow-up", history.last().jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
+        registry.fail(session)
+    }
+
+    @Test
+    fun historyKeepsAtMostTheExchangeLimit() {
+        val runtime = InferenceRuntimeSettings(contextTokens = 16_384, maxOutputTokens = 768, reasoningEffort = "none")
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val session = registry.open(owner, request(), "gemma-4-e2b-it", runtime)
+        repeat(MAX_HISTORY_EXCHANGES + 5) {
+            val input = JsonPrimitive("q$it")
+            registry.begin(owner, session.id, input)
+            registry.complete(session, input, emptyList(), InferenceUsage(1, 0, 1, 2))
+        }
+        assertEquals(MAX_HISTORY_EXCHANGES, session.history.size)
+        assertEquals(5, session.droppedExchanges)
+        assertEquals(JsonPrimitive("q5"), session.history.first().first())
     }
 
     private fun request() = InferenceSessionOpenRequest(

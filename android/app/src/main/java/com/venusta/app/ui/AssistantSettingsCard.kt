@@ -114,6 +114,7 @@ internal fun AssistantSettingsCard(
         AssistantMetricRow("Output", lifetimeTelemetry.outputTokens.toString())
         if (traceSummary.turns > 0) {
             AssistantMetricRow("Tokens per turn", traceSummary.tokensPerTurn.toString())
+            traceSummary.fullestContext?.let { AssistantMetricRow("Fullest context", "${(it * 100).toInt()}% of the limit") }
             AssistantMetricRow("Saved / undone / corrected", "${traceSummary.saved} / ${traceSummary.undone} / ${traceSummary.corrected}")
             traceSummary.correctionRate?.let { AssistantMetricRow("Correction rate", "${(it * 100).toInt()}% of ${traceSummary.turns} turns") }
         }

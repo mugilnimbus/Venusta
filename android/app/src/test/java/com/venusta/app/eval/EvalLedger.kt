@@ -52,4 +52,14 @@ object EvalLedger {
             ScheduledPayment("sch-netflix", "Netflix", 1_599, "Bills", DEFAULT_BANK_ACCOUNT_ID, day(1, 5), lastCompletedDueEpochDay = day(12, 5))
         )
     )
+
+    /**
+     * The same ledger with 36 more accounts, 40 in all. The overview lists 30, so Wallet 27 to Wallet 36
+     * are only in the tools. Wallet n holds n × 1000 + 7 euros, so each balance is easy to tell apart.
+     */
+    val large = state.copy(
+        financialAccounts = state.financialAccounts + (1..36).map {
+            FinancialAccount("eval-wallet-$it", "Wallet $it", FinancialAccountType.CASH, openingBalanceMinor = (it * 1000L + 7) * 100)
+        }
+    )
 }

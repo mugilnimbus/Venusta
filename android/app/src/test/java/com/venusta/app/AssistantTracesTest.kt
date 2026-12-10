@@ -42,6 +42,14 @@ class AssistantTracesTest {
         assertEquals(1_000, AssistantTraces.summary(listOf(turn)).tokensPerTurn)
     }
 
+    @Test fun `the fullest context survives a round trip and shows as a share of the limit`() {
+        val full = turn.copy(id = "t2", peakContextTokens = 3_000, contextLimit = 4_000)
+        val decoded = AssistantTraces.decode(AssistantTraces.encode(listOf(turn, full)))
+        assertEquals(3_000, decoded.last().peakContextTokens)
+        assertEquals(0.75, AssistantTraces.summary(decoded).fullestContext!!, 0.0)
+        assertNull(AssistantTraces.summary(listOf(turn)).fullestContext)
+    }
+
     @Test fun `only the newest turns are kept`() {
         val many = (1..AssistantTraces.KEPT_TURNS + 5).fold(emptyList<AssistantTurnTrace>()) { list, n ->
             AssistantTraces.upsert(list, turn.copy(id = "t$n", startedAtMillis = n.toLong()))

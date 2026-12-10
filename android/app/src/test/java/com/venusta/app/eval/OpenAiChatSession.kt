@@ -12,17 +12,25 @@ import java.net.URL
 /**
  * A model session over an OpenAI-compatible chat API (LM Studio, llama.cpp), for the desktop eval only.
  * Like the private-server session, a tool result goes back as a user turn:
- * {"tool_call_id":…,"tool_result":…}. The whole history is resent on every call.
+ * {"tool_call_id":…,"tool_result":…}. The history is resent on every call and trimmed like the
+ * server's (InferenceRoutes.kt): whole exchanges, oldest first, at most [MAX_EXCHANGES], and a note
+ * in the first kept request says how many were dropped.
  */
 class OpenAiChatSession(
     private val baseUrl: String,
     private val model: String,
     systemPrompt: String,
     private val maxOutputTokens: Int = 384,
-    private val jsonMode: Boolean = true
+    private val jsonMode: Boolean = true,
+    /** Characters of history that fit the context; null keeps everything. */
+    private val historyCharacters: Int? = null
 ) : AiInferenceSession {
     override val sessionId: String = java.util.UUID.randomUUID().toString()
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
+    private val system = JSONObject().put("role", "system").put("content", systemPrompt)
+    /** One user message and the model's reply per model call. */
+    private val exchanges = mutableListOf<List<JSONObject>>()
+    var droppedExchanges = 0
+        private set
     var calls = 0
         private set
     var promptTokens = 0
@@ -42,19 +50,50 @@ class OpenAiChatSession(
 
     override suspend fun close() {}
 
+    /** Starts counting again, so earlier unscored turns do not count toward the scored one. */
+    fun resetCounters() { calls = 0; promptTokens = 0; outputTokens = 0; milliseconds = 0 }
+
+    private fun messages(user: JSONObject): JSONArray {
+        val items = exchanges.flatten() + user
+        val first = items.first().let { item ->
+            if (droppedExchanges == 0) item
+            else JSONObject(item.toString()).put("content", contextNote(droppedExchanges) + "\n\n" + item.getString("content"))
+        }
+        return JSONArray().put(system).put(first).apply { items.drop(1).forEach { put(it) } }
+    }
+
+    private fun trim() {
+        val budget = historyCharacters ?: return
+        val maximum = budget - NOTE_RESERVE_CHARS
+        while (exchanges.size > 1 && exchanges.sumOf { e -> e.sumOf { it.toString().length } } > maximum) { exchanges.removeAt(0); droppedExchanges++ }
+        while (exchanges.size > MAX_EXCHANGES) { exchanges.removeAt(0); droppedExchanges++ }
+    }
+
+    companion object {
+        // The same values and wording as the server (InferenceRoutes.kt).
+        const val MAX_EXCHANGES = 32
+        const val NOTE_RESERVE_CHARS = 400
+        fun contextNote(dropped: Int) =
+            "Context note: the $dropped oldest exchange(s) of this chat were removed to fit the model context. " +
+                "Facts from them may be missing. Read the ledger with the tools, or ask the user, before you rely on them."
+    }
+
     private fun complete(userText: String): AiInferenceResponse {
-        messages.put(JSONObject().put("role", "user").put("content", userText))
+        val user = JSONObject().put("role", "user").put("content", userText)
         val body = JSONObject()
             .put("model", model)
-            .put("messages", messages)
+            .put("messages", messages(user))
             .put("temperature", 0.0)
             .put("top_k", 1)
             .put("top_p", 1.0)
             .put("seed", 0)
             .put("max_tokens", maxOutputTokens)
             .put("stream", false)
-            // Thinking off, as on the phone and the server (llama.cpp reads this; other servers ignore it).
+            // Thinking off, as on the phone and the server. llama.cpp reads chat_template_kwargs; LM Studio
+            // ignores it and reads only reasoning_effort. With thinking on, the reasoning used the whole
+            // output limit and the reply came back empty, which the eval counted as a JSON repair.
             .put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+            .put("reasoning_effort", "none")
         // Same effect as the app's JSON mode: the reply must be one JSON object. LM Studio accepts only a schema.
         if (jsonMode) body.put("response_format", JSONObject().put("type", "json_schema").put("json_schema",
             JSONObject().put("name", "directive").put("schema", JSONObject().put("type", "object"))))
@@ -78,7 +117,8 @@ class OpenAiChatSession(
         promptTokens += usage?.optInt("prompt_tokens") ?: 0
         outputTokens += usage?.optInt("completion_tokens") ?: 0
         milliseconds += elapsed
-        messages.put(JSONObject().put("role", "assistant").put("content", text))
+        exchanges += listOf(user, JSONObject().put("role", "assistant").put("content", text))
+        trim()
         return AiInferenceResponse(
             text,
             AiInferenceUsage(model, model, "Eval", usage?.optInt("prompt_tokens") ?: 0, usage?.optInt("completion_tokens") ?: 0, 0, 0, elapsed)

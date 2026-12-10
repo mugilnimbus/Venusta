@@ -23,6 +23,9 @@ data class AssistantTurnTrace(
     val maxToolCalls: Int = 0,
     val tools: List<AssistantToolTrace> = emptyList(),
     val inputTokens: Long = 0,
+    /** The largest context the model saw in this turn, and the limit it had (context engineering). */
+    val peakContextTokens: Int = 0,
+    val contextLimit: Int = 0,
     val outputTokens: Long = 0,
     val milliseconds: Long = 0,
     /** answer, clarification, entries or error. */
@@ -38,7 +41,11 @@ data class AssistantTurnTrace(
 )
 
 /** Totals over the kept turns, shown in the assistant settings. */
-data class AssistantTraceSummary(val turns: Int, val saved: Int, val undone: Int, val corrected: Int, val tokensPerTurn: Long) {
+data class AssistantTraceSummary(
+    val turns: Int, val saved: Int, val undone: Int, val corrected: Int, val tokensPerTurn: Long,
+    /** The fullest context of any kept turn, as a share of its limit; null when no turn reported it. */
+    val fullestContext: Double? = null
+) {
     /** Share of saved assistant changes that the user undid or corrected; null before the first save. */
     val correctionRate: Double? get() = if (saved == 0) null else (undone + corrected).toDouble() / saved
 }
@@ -74,7 +81,9 @@ internal object AssistantTraces {
         saved = traces.sumOf { it.saved },
         undone = traces.sumOf { it.undone },
         corrected = traces.sumOf { it.corrected },
-        tokensPerTurn = if (traces.isEmpty()) 0 else traces.sumOf { it.inputTokens + it.outputTokens } / traces.size
+        tokensPerTurn = if (traces.isEmpty()) 0 else traces.sumOf { it.inputTokens + it.outputTokens } / traces.size,
+        fullestContext = traces.filter { it.contextLimit > 0 && it.peakContextTokens > 0 }
+            .maxOfOrNull { it.peakContextTokens.toDouble() / it.contextLimit }
     )
 
     fun encode(traces: List<AssistantTurnTrace>): String = JSONArray().apply {
@@ -86,6 +95,7 @@ internal object AssistantTraces {
                 .put("tools", JSONArray().apply {
                     trace.tools.forEach { put(JSONObject().put("name", it.name).put("arguments", it.arguments).put("resultCharacters", it.resultCharacters).put("status", it.status)) }
                 })
+                .put("peakContextTokens", trace.peakContextTokens).put("contextLimit", trace.contextLimit)
                 .put("inputTokens", trace.inputTokens).put("outputTokens", trace.outputTokens).put("milliseconds", trace.milliseconds)
                 .put("outcome", trace.outcome).put("cards", trace.cards).put("saved", trace.saved).put("undone", trace.undone)
                 .put("corrected", trace.corrected).put("savedRecordIds", JSONArray(trace.savedRecordIds))
@@ -106,6 +116,7 @@ internal object AssistantTraces {
                 tools = (0 until tools.length()).map { tools.getJSONObject(it) }.map {
                     AssistantToolTrace(it.getString("name"), it.optString("arguments"), it.optInt("resultCharacters"), it.optString("status"))
                 },
+                peakContextTokens = value.optInt("peakContextTokens"), contextLimit = value.optInt("contextLimit"),
                 inputTokens = value.optLong("inputTokens"), outputTokens = value.optLong("outputTokens"), milliseconds = value.optLong("milliseconds"),
                 outcome = value.optString("outcome"), cards = value.optInt("cards"), saved = value.optInt("saved"), undone = value.optInt("undone"),
                 corrected = value.optInt("corrected"),
