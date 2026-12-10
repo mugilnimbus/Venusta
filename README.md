@@ -170,13 +170,15 @@ Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv]
 
 ## Assistant results
 
-i7-13700K · 2× RTX 3080 Ti · LM Studio · Venusta 1.0.0 · 32 golden cases · 3 runs (26B: 2 valid runs)
+i7-13700K · 2× RTX 3080 Ti · LM Studio · Venusta 1.0.0 · 37 golden cases · thinking off · 3 runs
 
-| Model | Pass rate | Turn time p50 | p95 | Tokens per case | Thresholds |
-|---|---|---|---|---|---|
-| `gemma-4-e4b-it` | 31 of 32 | 2.6 s | 6.8 s | 3,494 | ✅ met |
-| `google/gemma-4-e2b` | 26 of 32 | 6.1 s | 31.2 s | 5,199 | ❌ missed: 1.00 JSON repairs per case |
-| `gemma-4-26b-a4b-it-qat` | 24 to 25 of 32 | 13.0 s | 38.8 s | 6,910 | ❌ missed: pass rate, 1.91 JSON repairs per case |
+| Model | Pass rate | Turn time p50 | p95 | JSON repairs per case | Tokens per case | Thresholds |
+|---|---|---|---|---|---|---|
+| `gemma-4-e4b-it` | 34 of 37 | 1.7 s | 5.2 s | 0.08 | 4,133 | ✅ met |
+| `gemma-4-26b-a4b-it-qat` | 34 of 37 | 4.0 s | 6.7 s | 0.00 | 3,935 | ❌ missed: pass rate below 93% |
+| `google/gemma-4-e2b` | 17 to 20 of 37 | 1.8 s | 7.1 s | 0.11 | 5,320 | ❌ missed: pass rate |
+
+With thinking on and 1,200 output tokens, one run of `google/gemma-4-e2b` passed 32 of 37 and met its thresholds, at about twice the model time of `gemma-4-e4b-it`.
 
 The full table, method and environment are in [bench/results/1.0.0.md](bench/results/1.0.0.md). [bench/README.md](bench/README.md) has the plan and the command.
 
