@@ -180,6 +180,8 @@ i7-13700K · 2× RTX 3080 Ti · LM Studio · Venusta 1.0.0 · 37 golden cases ·
 
 With thinking on and 1,200 output tokens, one run of `google/gemma-4-e2b` passed 32 of 37 and met its thresholds, at about twice the model time of `gemma-4-e4b-it`.
 
+Gemma 4 E4B is the default server model. On the phone, Nimbus AI supports only Gemma 4 E2B. In Automatic mode, the assistant uses the server when it is available.
+
 The full table, method and environment are in [bench/results/1.0.0.md](bench/results/1.0.0.md). [bench/README.md](bench/README.md) has the plan and the command.
 
 ## Status and limitations

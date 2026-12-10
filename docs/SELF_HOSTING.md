@@ -167,7 +167,7 @@ A group account cannot sync personal records, create groups, invite users or use
 Skip this section if you only need sync. Server AI currently uses the CUDA inference image and requires a compatible NVIDIA GPU, drivers and working Docker GPU support. It is not a CPU-only or AMD/Apple GPU setup. See [NVIDIA container guidance](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
 1. Open the dashboard → **Models and inference → Model library**.
-2. Choose a supported model and select **Download model**, or add a local file with `add-model` (step 3). Wait for the download to complete. Model licenses and provider access requirements apply.
+2. Choose a supported model and select **Download model**, or add a local file with `add-model` (step 3). The suggested model is Gemma 4 E4B (`google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0`), the default for server AI. It has the best measured quality for its speed: see [Assistant results](../README.md#assistant-results). Wait for the download to complete. Model licenses and provider access requirements apply.
 3. From the `server` folder, enable inference:
 
 ```bash

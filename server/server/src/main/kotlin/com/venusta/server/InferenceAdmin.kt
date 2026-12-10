@@ -30,7 +30,8 @@ private val inferenceAdminJson = Json {
 
 @Serializable
 internal data class InferenceRuntimeSettings(
-    val activeModel: String = "gemma-4-e2b-it",
+    /** Gemma 4 E4B: the best measured quality for its speed with thinking off (bench/results/1.0.0.md). */
+    val activeModel: String = "google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0",
     val contextTokens: Int = 16_384,
     val maxOutputTokens: Int = 384,
     val reasoningEffort: String = "none",

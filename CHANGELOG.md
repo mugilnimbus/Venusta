@@ -58,6 +58,7 @@ Each version lists what was added, changed, fixed and removed.
 - Rows show a category icon; spending is shown in plain text and income in green.
 - Finance app, server and docs are one public repository under Apache-2.0. The on-device AI runtime has its own repository.
 - Release APKs are GitHub Release files, not tracked files.
+- The default server model is Gemma 4 E4B (`google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0`), and the dashboard suggests it for download. With thinking off, it passed 34 of 37 eval cases, and Gemma 4 E2B passed 17 to 20. On the phone, Nimbus AI still runs Gemma 4 E2B, because it is the only model that Nimbus AI supports.
 - Every entry editor uses one layout: the amount on top, then rows for category, account, date and the rest. Category and account open a searchable picker with recent choices first. Clear has a five-second Undo instead of a confirmation.
 - The Add sheet has three quick tiles (expense or income, scan a receipt, move money) and grouped rows below.
 - The Home spending donut is replaced by a stacked bar with the top five categories in aligned rows.
