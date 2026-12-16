@@ -468,7 +468,7 @@ class FinanceAssistantController(
         val sendUpdate = overviewSession !== session || overviewSent != overview
         val request = assistantTurnRequest(
             financeState, screen, LocalDate.now(), repository.syncState.value.pending.size,
-            overview.takeIf { sendUpdate }, userText
+            overview.takeIf { sendUpdate }, userText, _state.value.entryDrafts
         )
         if (sendUpdate) {
             overviewSession = session
@@ -624,8 +624,28 @@ class FinanceAssistantController(
 private fun money(minor: Long, currencyCode: String): String = com.venusta.app.ui.money(minor, currencyCode)
 
 /** Turns a scanned invoice into a draft. Only a clean, balanced scan can be saved with one tap. */
+/**
+ * The account a scanned document was paid from, read from its payment line: "CASH" picks the cash
+ * account, "VISA ***** 4821" an account named Visa. With no clear match, the first active account.
+ */
+internal fun photoAccount(paymentMethod: String, accounts: List<com.venusta.app.data.FinancialAccount>): com.venusta.app.data.FinancialAccount? {
+    val active = accounts.filter { it.active }
+    val method = paymentMethod.lowercase()
+    fun named(word: String) = active.firstOrNull { Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(it.name.lowercase()) }
+    val brand = Regex("\\b(visa|mastercard|amex|maestro|rupay|paypal)\\b").find(method)?.value
+    val match = when {
+        Regex("\\b(cash|barzahlung|bar bezahlt)\\b|^bar\\b").containsMatchIn(method) ->
+            active.firstOrNull { it.type == com.venusta.app.data.FinancialAccountType.CASH }
+        brand != null -> named(brand)
+            ?: active.filter { it.type == com.venusta.app.data.FinancialAccountType.CREDIT_CARD }.singleOrNull()?.takeIf { "credit" in method }
+        "credit" in method -> active.filter { it.type == com.venusta.app.data.FinancialAccountType.CREDIT_CARD }.singleOrNull()
+        else -> null
+    }
+    return match ?: active.firstOrNull()
+}
+
 internal fun invoiceDraft(analysis: InvoiceAnalysis, uri: Uri?, state: FinanceState): AssistantEntryDraft {
-    val account = state.financialAccounts.firstOrNull { it.active }
+    val account = photoAccount(analysis.paymentMethod, state.financialAccounts)
     val type = if (analysis.suggestedRecordType == ScannedRecordType.INCOME) TransactionType.INCOME else TransactionType.EXPENSE
     val warnings = buildList {
         addAll(analysis.warnings)

@@ -1,0 +1,198 @@
+# Assistant tools
+
+The Venusta assistant uses 15 tools to read the ledger and prepare changes. Venusta calculates every amount. The model only chooses a tool and its arguments.
+
+| Tool kind | Tools | What happens |
+|---|---|---|
+| Add | `add_expense`, `add_income`, `add_transfer`, `add_loan`, `add_loan_payment`, `add_investment`, `add_shared_expense`, `add_settlement`, `add_schedule`, `set_budget` | Venusta checks the values and shows a card. Nothing is saved until the user taps Save. |
+| Change | `edit_entry`, `delete_entry` | Venusta shows a before → after card. The user confirms it. |
+| Read | `find_activity`, `get_details` | Venusta returns calculated values. The model copies them. |
+| Setting | `change_setting` | Venusta applies a basic setting at once. The chat offers Undo. |
+
+Source: `android/app/src/main/java/com/venusta/app/FinanceAssistantTools.kt` (tools and system prompt) and `AssistantTurnRunner.kt` (turn loop).
+
+## One turn
+
+```text
+user message ─▶ turn request ─▶ model ─┬─ tool_call ─▶ Venusta runs the tool ─▶ result ─▶ model (again)
+                                       ├─ final ────────▶ answer in the chat
+                                       └─ clarification ▶ question in the chat
+```
+
+The model replies with one JSON object in each step:
+
+| Reply | Form | Use |
+|---|---|---|
+| Tool call | `{"type":"tool_call","id":"1","name":"TOOL","arguments":{}}` | Read the ledger or prepare a card |
+| Final | `{"type":"final","message":"TEXT"}` | Answer the user. At most 4,000 characters. |
+| Clarification | `{"type":"clarification","message":"QUESTION"}` | Ask for a missing required detail. At most 1,000 characters. |
+
+Each turn request is one JSON object:
+
+| Field | Sent | Holds |
+|---|---|---|
+| `session_context` | Every turn | Screen, today's date, time zone, currency, pending sync count |
+| `ledger_update` | When the ledger changed since the last turn | A short overview of accounts, loans, investments and categories |
+| `unsaved_cards` | When cards are on screen and not saved | One line for each card, such as `expense 12.00 Food, account Cash, 2026-12-15, note Lunch` |
+| `user_message` | Every turn | The user's text, at most 2,000 characters |
+
+Limits for one turn:
+
+| Limit | Value |
+|---|---|
+| Tool calls | 6 by default. The user can set 1 to 10 in Advanced options. |
+| Size of one tool result | `((context tokens − max output tokens) × 4 − system prompt characters) ÷ 2`, kept between 2,000 and 20,000 characters |
+| Largest amount | 1,000,000,000.00 |
+| Entry date | Today or earlier, and not more than 10 years ago |
+
+## Add tools
+
+Arguments with `?` are optional. If `account` is not sent, Venusta uses the first active account. If `date` is not sent, Venusta uses today.
+
+| Tool | Arguments | Records |
+|---|---|---|
+| `add_expense` | `amount`, `category`, `account?`, `date?`, `note?` | Money spent |
+| `add_income` | `amount`, `category`, `account?`, `date?`, `note?` | Money earned. Never borrowed money. |
+| `add_transfer` | `amount`, `from`, `to`, `date?`, `note?` | Money moved between the user's own accounts |
+| `add_loan` | `direction`, `person`, `amount`, `account?`, `date?`, `months?`, `due?` | A loan. `BORROWED`: the user got money to repay. `LENT`: the user gave money to get back. |
+| `add_loan_payment` | `person`, `amount`, `account?`, `date?` | A payment on an existing loan, in either direction |
+| `add_investment` | `name`, `amount`, `account?`, `date?` | Money put into a new or existing investment |
+| `add_shared_expense` | `group`, `title`, `amount`, `paid_by?`, `split_between?`, `category?`, `date?` | An expense shared in a group. If `split_between` is not sent, all members share it. `"me"` is the user. |
+| `add_settlement` | `group`, `from`, `to`, `amount`, `date?` | One group member paid another back |
+| `add_schedule` | `title`, `amount`, `repeats?`, `first_due?`, `category?`, `account?` | A bill or subscription. `repeats`: `monthly`, `quarterly`, `yearly` or `weekly`. |
+| `set_budget` | `category`, `amount` | A monthly spending limit for one category |
+
+Rules that Venusta checks:
+
+| Tool | Venusta refuses the call when |
+|---|---|
+| `add_expense`, `add_income` | The amount is missing, zero or too large. The category is missing. The date is in the future or more than 10 years ago. There is no active account. |
+| `add_transfer` | `from` or `to` is missing, or both name the same account |
+| `add_loan` | `direction`, `person`, or both `months` and `due` are missing. The due date is not after the loan date. |
+| `add_loan_payment` | The loan is already paid off, or the amount is more than the amount still owed |
+| `add_investment` | The name matches more than one investment |
+| `add_shared_expense` | `group` or `title` is missing |
+| `add_settlement` | `from` and `to` are the same member |
+| `add_schedule` | `title` is missing, or `repeats` is not one of the four values |
+| `set_budget` | The category is missing, or the budget already has that amount |
+
+## Change tools
+
+To change or delete a saved entry, the model first finds it with `find_activity` or `get_details`. Each result gives a `ref`. The model copies that `ref`.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `edit_entry` | `ref`, and only the fields that change: `amount?`, `category?`, `account?`, `date?`, `note?`, `title?`, `from?`, `to?`, `person?`, `paid_by?`, `active?` | A card with each changed field, before and after |
+| `delete_entry` | `ref` | A card that asks the user to confirm. The model does not ask first. |
+
+A `ref` starts with the kind of record:
+
+| Prefix | Record |
+|---|---|
+| `personal:` | Expense or income |
+| `transfer:` | Transfer between accounts |
+| `loan:` | Loan |
+| `loan-payment:` | Payment on a loan |
+| `investment:` | Investment |
+| `group:` | Shared group expense |
+| `settlement:` | Group settlement |
+| `schedule:` | Bill or subscription |
+| `budget:` | Monthly budget |
+
+- An entry split into items keeps the amount of its items. `edit_entry` refuses a new amount for it.
+- A delete card warns when the delete has side effects. Examples: a scheduled payment becomes unpaid again, or a loan's payments are deleted with it.
+- A card on screen that is not saved is not in the ledger. To correct it, the model calls the same add tool again with all values. The new card replaces the old one.
+
+## Read tools
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `find_activity` | `period?`, `start?`, `end?`, `kind?`, `category?`, `account?`, `text?`, `group_by?` | Past entries and totals |
+| `get_details` | `area`, `name?` | Balances, loans, cards, schedules, investments, groups, budgets or settings |
+
+`find_activity` values:
+
+| Argument | Values |
+|---|---|
+| `period` | `THIS_MONTH`, `LAST_MONTH`, `LAST_30_DAYS`, `THIS_YEAR` |
+| `start`, `end` | `YYYY-MM-DD`. If `end` is not sent, it is today. `end` without `start` is refused. |
+| `kind` | `spending`, `income`, `transfer`, `loan`, `investment` |
+| `text` | Words in the note or title, or an exact amount |
+| `group_by` | `category`, `account`, `month`, `day`, `year` |
+
+`get_details` areas:
+
+| `area` | Returns |
+|---|---|
+| `status` | Balances, totals, available money and upcoming payments |
+| `loans` | Each loan, with the amount still owed |
+| `cards` | Credit cards and their balances |
+| `schedules` | Bills and subscriptions, with due dates |
+| `investments` | Investments and their values |
+| `groups` | Groups, members and who owes whom |
+| `budgets` | Budgets and the amount used this month |
+| `settings` | The settings that `change_setting` can change |
+
+## Setting tool
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `change_setting` | `setting`, `value` | Venusta applies the setting at once. The chat shows Undo. |
+
+| `setting` | `value` |
+|---|---|
+| `name`, `currency`, `color`, `mode`, `month_start`, `scan_mode` | The new value |
+| A Home panel: `cash_needed`, `upcoming`, `investments`, `balances`, `credit_cards`, `loans`, `subscriptions`, `budgets`, `spending_chart` | `on` or `off` |
+
+Venusta refuses any setting whose name contains a security word: lock, password, biometric, fingerprint, server, sync, backup, restore, import, erase, wipe, reset, sign, login, logout, account, privacy, security or cloud. Those settings stay with the user.
+
+## Errors
+
+A refused call returns `status: ERROR` with a code, the mistake and the correction. If the error is retryable, the model sends a corrected tool call. If not, it gives a final answer.
+
+| Code | Meaning | Retryable |
+|---|---|---|
+| `MISSING_ARGUMENT` | A required argument is missing | Yes |
+| `INVALID_ARGUMENT` | A value is not allowed, such as a zero amount | Yes |
+| `INVALID_ENUM` | A value is not in the list, such as an unknown `kind` | Yes |
+| `INCOMPLETE_DATE_RANGE` | `end` was sent without `start` | Yes |
+| `FUTURE_DATE` | The date is after today | Yes |
+| `OUT_OF_RANGE` | The amount or date is outside the limits | Yes |
+| `AMBIGUOUS_REFERENCE` | A name matches more than one record | Yes |
+| `UNKNOWN_TOOL` | The tool does not exist | Yes |
+| `NOT_FOUND` | The record or account does not exist | Some cases |
+| `NOT_ALLOWED` | The change is not permitted, such as a security setting | No |
+| `NO_CHANGE` | The value is already set | No |
+| `NOTHING_OWED` | The loan is already paid off | No |
+| `INTERNAL_TOOL_ERROR` | Venusta could not complete the read | No |
+
+## Older tool names
+
+Venusta still accepts these names from an older system prompt:
+
+| Older name | Same as |
+|---|---|
+| `propose_entry` | `add_expense` or `add_income`, with `type` |
+| `propose_loan` | `add_loan` |
+| `query_activity` | `find_activity`, with the full query fields |
+| `current_financial_status` | `get_details` with `area=status` |
+| `query_loans`, `query_credit_cards`, `query_schedules`, `query_investments`, `query_groups` | `get_details` with that area |
+
+## Photos are not a tool
+
+A photo of a receipt or a screenshot does not go to the chat model. Venusta reads it in its own steps:
+
+1. The vision model writes down the text on the image.
+2. Venusta reads the merchant, date, total, items and payment line from that text.
+3. If the phone has text recognition, Venusta compares a second read of the total.
+4. The model chooses a category for each item.
+5. Venusta shows one card. Missing or unclear details show as warnings on the card.
+
+The card's account follows the payment line: Cash for "CASH" or "BAR", and an account named after the card brand for "VISA" or "MASTERCARD". With no match, it uses the first active account.
+
+## What the assistant cannot do
+
+- Save anything without the user's tap on a card
+- Move real money
+- Sign in, change the server, sync, back up, restore, lock the app or erase data
+- Change a security setting

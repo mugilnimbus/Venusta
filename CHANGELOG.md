@@ -45,6 +45,7 @@ Each version lists what was added, changed, fixed and removed.
 - JSON fixtures in `docs/protocol/` that the phone and server tests both read, so the two sides cannot drift apart.
 - The assistant eval scores conversations: corrections, follow-up questions, answers to the assistant's questions, saved entries, topic changes, typos, other languages and refused requests. 71 cases, 92 scored turns.
 - The assistant eval can run through a real Venusta server with the phone's own client (`bench/server_login.py`, `bench/run.py --server-session`).
+- `docs/ASSISTANT_TOOLS.md` lists every assistant tool, its arguments, what Venusta checks and the error codes.
 - An image eval reads 12 made-up receipts and screenshots with the phone's own transcription prompt, parser and category match, and checks the card and its warnings.
 
 ### Changed
@@ -74,6 +75,12 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- Each turn tells the model which cards are on screen and not saved, so a correction such as "no, make it 15" can replace the card. On gemma-4-e4b-it this is not yet a measured gain: 4 of 8 correction turns pass, as before, and the others still search the ledger until the tool limit.
+- A payment or bank screenshot reads the one amount on its own line ("€45.00", "-€18.20"). A masked card number ("Visa ***** 4821") and the year in a date are no longer read as the amount.
+- A screenshot with a "+" amount or "Payment received" is an income card. The model can no longer change it to an expense.
+- The merchant is the payee shown after "to" or "from", not a screen heading such as "Payment successful" or a date line.
+- German receipts: "Summe" is the total, and "Bar" (cash given) and "Rückgeld" (change) are no longer items. A date with dots, such as 11.12.2026, is read day first.
+- A photo card uses the account on the payment line: Cash for "CASH" or "BAR", and an account named Visa for "VISA". Before, it always used the first account.
 - A fresh clone builds: the Nimbus AI contract is in `android/third_party/` (Issue #10).
 - The dashboard and owner routes answer only the server owner's Tailscale login. Friends who share the server get 404 (Issue #5).
 - Rate limits count each Tailscale user or address, not the Tailscale proxy as one caller (Issue #4).

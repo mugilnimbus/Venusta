@@ -48,6 +48,8 @@ data class InvoiceAnalysis(
     val recordTypeReason: String = "A merchant invoice is normally an expense",
     val transactionMinuteOfDay: Int? = null,
     val paymentMethod: String = "",
+    /** The document itself shows money coming in: a "+" amount or "payment received". The model cannot overrule it. */
+    val incomePrinted: Boolean = false,
     /** The vision model and OCR read the photo independently and found the same total. */
     val totalCrossChecked: Boolean = false,
     val dateDetected: Boolean = true
@@ -96,29 +98,44 @@ object InvoiceIntelligence {
         "visa", "mastercard", "vat", "tax", "gst", "tender", "payment", "discount", "saving",
         "eur", "usd", "gbp", "aud", "cad", "inr", "points", "tel", "phone", "vat no", "gst no", "gstin",
         "invoice no", "receipt no", "bill no", "qty", "auth", "ref", "terminal",
-        "tid", "mid", "approval", "a/c", "round off", "rounding", "you saved"
+        "tid", "mid", "approval", "a/c", "round off", "rounding", "you saved",
+        "bar", "rückgeld", "wechselgeld", "gegeben", "mwst", "ust", "datum", "zeit"
     )
+    /** One amount alone on its line with a currency, as payment and bank apps show it: "€45.00", "-€18.20", "+ 750.00 EUR". */
+    private val bareAmountPattern = Regex(
+        "^([-+−])?\\s*(?:[€£$₹¥]|(?i:$codeGroup)\\b)\\s*([-+−])?\\s*((?:\\d{1,3}(?:[,.]\\d{3})+|\\d+)(?:[.,]\\d{1,3})?)$|" +
+            "^([-+−])?\\s*((?:\\d{1,3}(?:[,.]\\d{3})+|\\d+)(?:[.,]\\d{1,3})?)\\s*(?:[€£$₹¥]|(?i:$codeGroup))$"
+    )
+    /** Headings of payment and bank screens. They are not the merchant. */
+    private val screenHeadings = listOf(
+        "payment successful", "payment received", "payment sent", "payment complete", "payment completed",
+        "transaction successful", "transaction details", "card transaction", "bank account", "recent transactions",
+        "receipt", "invoice", "transfer"
+    )
+    /** "to City Parking Garage", "from Studio North": the other side of a payment. */
+    private val counterpartyPattern = Regex("(?i)^(?:paid to|sent to|received from|to|from)\\s+(?!:)(.{2,100})$")
+    private val incomeWords = Regex("(?i)\\b(payment received|money received|received from|you received|incoming payment)\\b")
     /** Strongest label first; a later line wins only within the same label. */
     private val totalLabels = listOf(
-        listOf("grand total", "total amount", "net payable", "amount payable"),
-        listOf("amount due", "balance due", "total due", "to pay"),
-        listOf("total")
+        listOf("grand total", "total amount", "net payable", "amount payable", "gesamtbetrag"),
+        listOf("amount due", "balance due", "total due", "to pay", "zu zahlen"),
+        listOf("total", "summe", "gesamt")
     )
     /** Lines that contain "total" but are not the amount paid. */
     private val notTotalWords = listOf(
         "subtotal", "sub total", "sub-total", "total items", "total qty", "total quantity", "total savings", "total saved",
-        "total discount", "total tax", "total vat", "total gst", "points", "before tax", "excl", "excluding"
+        "total discount", "total tax", "total vat", "total gst", "points", "before tax", "excl", "excluding", "zwischensumme"
     )
     private fun strict(pattern: String) = DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern)
         .toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
     private val yearFirst = strict("uuuu/M/d")
     private val dayFirst = listOf(strict("d/M/uuuu"), strict("d/M/uu"))
     private val monthFirstFormats = listOf(strict("M/d/uuuu"), strict("M/d/uu"))
-    private val namedMonth = listOf(strict("d MMM uuuu"), strict("d MMMM uuuu"))
+    private val namedMonth = listOf(strict("d MMM uuuu"), strict("d MMMM uuuu"), strict("MMM d uuuu"), strict("MMMM d uuuu"))
     /** Countries that write the month first in numeric dates. */
     private val monthFirstCountries = setOf("US", "PH", "FM", "MH", "PW")
     private val dateRegex = Regex(
-        "\\b(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4})\\b",
+        "\\b(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}|[A-Za-z]{3,9}\\s+\\d{1,2},?\\s+\\d{4})\\b",
         RegexOption.IGNORE_CASE
     )
     private val timeRegex = Regex("\\b([01]?\\d|2[0-3]):([0-5]\\d)(?::[0-5]\\d)?\\b")
@@ -145,13 +162,18 @@ object InvoiceIntelligence {
         val allowed = normalizedCategories(categories)
         val cleanLines = rawText.lineSequence().map { it.trim().replace(Regex("\\s+"), " ") }
             .filter { it.isNotBlank() }.toList()
-        val merchant = cleanLines.firstOrNull { line ->
-            line.any(Char::isLetter) && line.length in 2..100 && ignoredItemWords.none { line.equals(it, true) }
-        }?.take(100) ?: "Scanned invoice"
+        val merchant = (cleanLines.firstNotNullOfOrNull { line ->
+            counterpartyPattern.matchEntire(line)?.groupValues?.get(1)?.trim()?.takeIf { parseItemLine(line, fractionDigits) == null }
+        }
+            ?: cleanLines.firstOrNull { line -> looksLikeMerchant(line, fractionDigits) })?.take(100) ?: "Scanned invoice"
         val foundDate = findDate(cleanLines, monthFirst)
         val detectedDate = foundDate?.date?.takeUnless { it.isAfter(today) }
         val invoiceDate = detectedDate ?: today
-        val total = findTotal(cleanLines, fractionDigits)
+        // A payment or bank screen shows one amount alone, with no label; a list of several is left for the user.
+        val bareAmounts = cleanLines.mapNotNull { bareAmount(it, fractionDigits) }
+        val bareTotal = bareAmounts.singleOrNull()
+        val total = findTotal(cleanLines, fractionDigits) ?: bareTotal?.amountMinor
+        val incomePrinted = bareTotal?.sign == '+' || (bareTotal?.sign == null && incomeWords.containsMatchIn(rawText))
         val parsedItems = cleanLines.mapNotNull { parseItemLine(it, fractionDigits) }
         val candidates = parsedItems.map { (description, amount) ->
             categorize(description, merchant, allowed, history).let { suggestion ->
@@ -175,7 +197,10 @@ object InvoiceIntelligence {
                     description = merchant, amountMinor = resolvedTotal, category = suggestion.category,
                     confidence = suggestion.confidence, categoryReason = suggestion.reason, source = suggestion.source
                 )
-                warnings += "Individual line items were not clear enough to separate. Review this single invoice entry."
+                // A payment screen has no items to separate.
+                if (bareTotal == null || total != bareTotal.amountMinor) {
+                    warnings += "Individual line items were not clear enough to separate. Review this single invoice entry."
+                }
             }
             resolvedTotal > parsedSum -> {
                 val difference = resolvedTotal - parsedSum
@@ -202,14 +227,20 @@ object InvoiceIntelligence {
         val paymentMethod = cleanLines.asReversed().firstNotNullOfOrNull { line ->
             when {
                 Regex("(?i)\\b(visa|mastercard|amex|debit|credit)\\b").containsMatchIn(line) -> line.take(80)
-                Regex("(?i)\\b(card|cash|bank transfer|direct debit|paypal|apple pay|google pay)\\b").containsMatchIn(line) -> line.take(80)
+                Regex("(?i)\\b(card|cash|bank transfer|direct debit|paypal|apple pay|google pay|barzahlung|bar bezahlt)\\b").containsMatchIn(line) -> line.take(80)
+                // German receipts print the cash given as "BAR 5,00"; a merchant such as "Sushi Bar" is not payment.
+                Regex("(?i)^bar\\b").containsMatchIn(line) -> line.take(80)
                 else -> null
             }
         }.orEmpty()
         return InvoiceAnalysis(
             merchant, invoiceDate, resolvedTotal, candidates, rawText, warnings,
-            transactionMinuteOfDay = transactionTime, paymentMethod = paymentMethod, dateDetected = detectedDate != null
-        )
+            transactionMinuteOfDay = transactionTime, paymentMethod = paymentMethod, dateDetected = detectedDate != null,
+            incomePrinted = incomePrinted
+        ).let { analysis ->
+            if (!incomePrinted) analysis
+            else analysis.copy(suggestedRecordType = ScannedRecordType.INCOME, recordTypeConfidence = .8f, recordTypeReason = "The document shows money received")
+        }
     }
 
     fun categoryPrompt(
@@ -277,12 +308,16 @@ object InvoiceIntelligence {
             ?.let { value -> ScannedRecordType.entries.firstOrNull { it.name == value } }
         // Most scanned documents are expenses. Saving one as income would be a silent, costly mistake,
         // so the model may never preselect Income; it can only point it out.
-        val recordType = if (modelType == ScannedRecordType.INCOME) analysis.suggestedRecordType else modelType ?: analysis.suggestedRecordType
-        val typeWarning = if (modelType == ScannedRecordType.INCOME && analysis.suggestedRecordType != ScannedRecordType.INCOME)
+        val recordType = when {
+            analysis.incomePrinted -> ScannedRecordType.INCOME
+            modelType == ScannedRecordType.INCOME -> analysis.suggestedRecordType
+            else -> modelType ?: analysis.suggestedRecordType
+        }
+        val typeWarning = if (modelType == ScannedRecordType.INCOME && recordType != ScannedRecordType.INCOME)
             "The local model thinks this may be income. Choose Income if that is right." else null
-        val typeConfidence = root["record_type_confidence"]?.jsonPrimitive?.content?.toFloatOrNull()?.coerceIn(0f, 1f)
+        val typeConfidence = if (analysis.incomePrinted) analysis.recordTypeConfidence else root["record_type_confidence"]?.jsonPrimitive?.content?.toFloatOrNull()?.coerceIn(0f, 1f)
             ?: analysis.recordTypeConfidence
-        val typeReason = root["record_type_reason"]?.jsonPrimitive?.content?.trim()?.take(160)
+        val typeReason = if (analysis.incomePrinted) analysis.recordTypeReason else root["record_type_reason"]?.jsonPrimitive?.content?.trim()?.take(160)
             ?.ifBlank { null } ?: analysis.recordTypeReason
         // A date printed on the invoice wins. The model's date fills a gap only, and never a future date.
         val modelDate = root["transaction_date"]?.jsonPrimitive?.content?.trim()
@@ -344,10 +379,34 @@ object InvoiceIntelligence {
         if (notTotalWords.any(lower::contains) || totalLabels.flatten().any(lower::contains)) return null
         // "Order #1234", "Bill No 5521": the number is an identifier.
         if (Regex("(#|\\bno\\.?|\\bnumber|\\bid)$").containsMatchIn(lower)) return null
+        // "Visa ***** 4821": the digits after a mask are a card number.
+        if (Regex("([*•]{2,}|[xX]{4,})$").containsMatchIn(description)) return null
+        // "9 Dec 2026": the number is part of a date.
+        val amountStart = match.groups[2]!!.range.first
+        if (dateRegex.findAll(line).any { amountStart in it.range }) return null
         // Long digit runs without separators are IDs, phone or card numbers, not prices.
         if (match.groupValues[2].count(Char::isDigit) > 9 && match.groupValues[2].none { it == '.' || it == ',' }) return null
         val amount = parseAmountMinor(match.groupValues[2], fractionDigits) ?: return null
         return if (amount > 0) description to amount else null
+    }
+
+    internal data class BareAmount(val amountMinor: Long, val sign: Char?)
+
+    internal fun bareAmount(line: String, fractionDigits: Int = 2): BareAmount? {
+        val match = bareAmountPattern.matchEntire(line.trim()) ?: return null
+        val g = match.groupValues
+        val sign = (g[1].ifEmpty { g[2] }.ifEmpty { g[4] }).firstOrNull()?.let { if (it == '+') '+' else '-' }
+        val amount = parseAmountMinor(g[3].ifEmpty { g[5] }, fractionDigits)?.takeIf { it > 0 } ?: return null
+        return BareAmount(amount, sign)
+    }
+
+    private fun looksLikeMerchant(line: String, fractionDigits: Int): Boolean {
+        val lower = line.lowercase().trimEnd('!', '.', ':')
+        return line.any(Char::isLetter) && line.length in 2..100 &&
+            ignoredItemWords.none { lower == it } && screenHeadings.none { lower == it } &&
+            !Regex("(?i)^(date|datum|time|zeit|category|kategorie)\\b").containsMatchIn(line) &&
+            dateRegex.find(line)?.value?.length?.let { it < line.length - 3 } != false &&
+            parseItemLine(line, fractionDigits) == null && totalLabels.flatten().none(lower::contains)
     }
 
     internal fun findTotal(lines: List<String>, fractionDigits: Int = 2): Long? {
@@ -372,9 +431,11 @@ object InvoiceIntelligence {
         fun tryAll(text: String, formats: List<DateTimeFormatter>) = formats.firstNotNullOfOrNull { format ->
             try { LocalDate.parse(text, format) } catch (_: DateTimeParseException) { null }
         }
-        if (token.any(Char::isLetter)) return tryAll(token.replace(Regex("\\s+"), " "), namedMonth)?.let { FoundDate(it, null) }
+        if (token.any(Char::isLetter)) return tryAll(token.replace(",", " ").replace(Regex("\\s+"), " "), namedMonth)?.let { FoundDate(it, null) }
         val normalized = token.replace('.', '/').replace('-', '/')
         if (Regex("^\\d{4}/").containsMatchIn(normalized)) return tryAll(normalized, listOf(yearFirst))?.let { FoundDate(it, null) }
+        // "11.12.2026" is day first wherever dots are used, so it is not ambiguous.
+        if ('.' in token) return (tryAll(normalized, dayFirst) ?: tryAll(normalized, monthFirstFormats))?.let { FoundDate(it, null) }
         val preferred = tryAll(normalized, if (monthFirst) monthFirstFormats else dayFirst)
         val other = tryAll(normalized, if (monthFirst) dayFirst else monthFirstFormats)
         return when {

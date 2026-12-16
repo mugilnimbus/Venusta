@@ -26,7 +26,7 @@ import kotlin.math.abs
  * The account is reported apart: a photo card takes the first account, whatever the receipt says.
  */
 class InvoiceImageEvalTest {
-    private data class Score(val id: String, val pass: Boolean, val fields: String, val account: String?, val warnings: String, val detail: String, val ms: Long)
+    private data class Score(val id: String, val pass: Boolean, val fields: String, val account: String?, val warnings: String, val detail: String, val ms: Long, val transcription: String = "")
 
     @Test
     fun scoreTheImages() = runBlocking {
@@ -44,13 +44,14 @@ class InvoiceImageEvalTest {
             if (!only.isNullOrBlank() && only != id) continue
             val image = javaClass.getResource("/assistant-eval/images/${case.getString("image")}")!!.readBytes()
             val started = System.nanoTime()
+            var transcription = ""
             val draft = runCatching {
-                val text = chat(baseUrl, model!!, INVOICE_TRANSCRIPTION_SYSTEM_PROMPT, INVOICE_TRANSCRIPTION_PROMPT, image, 2048)
+                val text = chat(baseUrl, model!!, INVOICE_TRANSCRIPTION_SYSTEM_PROMPT, INVOICE_TRANSCRIPTION_PROMPT, image, 2048).also { transcription = it }
                 val analysis = analyseInvoiceText(text, null, state.availableExpenseCategories(), state.categoryHistoryExamples(),
                     state.currencyCode, "", { system, prompt -> chat(baseUrl, model, system, prompt, null, 1024) })
                 invoiceDraft(analysis, null, state)
             }
-            val score = score(id, case.getJSONObject("expect"), draft, (System.nanoTime() - started) / 1_000_000)
+            val score = score(id, case.getJSONObject("expect"), draft, (System.nanoTime() - started) / 1_000_000).copy(transcription = transcription)
             scores += score
             println("${if (score.pass) "PASS" else "FAIL"} $id: ${score.fields} ${score.detail}")
         }
@@ -130,6 +131,10 @@ class InvoiceImageEvalTest {
             appendLine("| Case | Result | Card | Account | Warnings on the card | Problems | ms |")
             appendLine("|---|---|---|---|---|---|---|")
             scores.forEach { appendLine("| ${it.id} | ${if (it.pass) "✅" else "❌"} | ${it.fields} | ${it.account ?: "—"} | ${it.warnings} | ${it.detail} | ${it.ms} |") }
+            // What the vision model read, so a failure can be traced to the model or to the parser.
+            appendLine()
+            appendLine("## Transcriptions")
+            scores.forEach { appendLine(); appendLine("### ${it.id}"); appendLine(); appendLine("```"); appendLine(it.transcription.trim()); appendLine("```") }
         })
         println("Image eval report: $file (${scores.count { it.pass }}/${scores.size})")
     }

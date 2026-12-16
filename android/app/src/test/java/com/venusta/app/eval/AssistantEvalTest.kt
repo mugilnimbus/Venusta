@@ -76,12 +76,14 @@ class AssistantEvalTest {
             // A conversation can save cards, so each case works on its own copy of the ledger.
             var state = context.state
             var overviewSent = FinanceAssistantTools.ledgerOverview(state, today)
+            // Like the app: cards stay unsaved until the user saves them or a later turn replaces them.
+            var unsaved = emptyList<AssistantEntryDraft>()
             val runner = AssistantTurnRunner(FinanceAssistantTools({ state }, { today }), settings.maxToolCalls,
                 assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length))
             // Like the app, a turn after a saved card carries the new overview as a ledger update.
             fun request(text: String): String {
                 val overview = FinanceAssistantTools.ledgerOverview(state, today)
-                return assistantTurnRequest(state, "HOME", today, 0, overview.takeIf { it != overviewSent }, text).also { overviewSent = overview }
+                return assistantTurnRequest(state, "HOME", today, 0, overview.takeIf { it != overviewSent }, text, unsaved).also { overviewSent = overview }
             }
             // Earlier messages of the same chat, not scored.
             case.optJSONArray("before")?.let { before ->
@@ -114,7 +116,8 @@ class AssistantEvalTest {
                 println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
                 if (!score.pass || !only.isNullOrBlank()) traces.forEach { println("    · $it") }
                 // The user taps Save on the cards of this turn.
-                if (turn.optBoolean("save")) state = EvalLedger.save(state, drafts)
+                if (turn.optBoolean("save")) { state = EvalLedger.save(state, drafts); unsaved = emptyList() }
+                else if (drafts.any { it.setting == null }) unsaved = drafts.filter { it.setting == null }
                 session.resetCounters()
             }
             session.close()

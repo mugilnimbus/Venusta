@@ -1060,6 +1060,7 @@ class FinanceAssistantTools(
             {"type":"tool_call","id":"1","name":"TOOL","arguments":{}} or {"type":"final","message":"TEXT"} or {"type":"clarification","message":"QUESTION"}
             Answer questions about the user's money only from tool results; copy amounts exactly. After status=OK, reply final. After a retryable ERROR, send the corrected tool_call.
             To record money, call one add tool per entry. Each item the user names is its own entry with its own amount; never add amounts together. Example: "tea 2 and cake 4" is add_expense amount 2, then add_expense amount 4. The user confirms each card, so never say saved or done.
+            unsaved_cards are not in the ledger; never search for them. To correct one, call its add tool again with every value.
             add_expense(amount,category,account?,date?,note?): money spent.
             add_income(amount,category,account?,date?,note?): money earned. Never for borrowed money.
             add_transfer(amount,from,to,date?,note?): money moved between the user's own accounts.

@@ -36,12 +36,35 @@ fun assistantTurnRequest(
     today: LocalDate,
     pendingSyncCount: Int,
     ledgerUpdate: String?,
-    userText: String
+    userText: String,
+    unsavedCards: List<AssistantEntryDraft> = emptyList()
 ): String = JSONObject()
     .put("session_context", JSONObject(FinanceAssistantTools.contextJson(state, screen, today, pendingSyncCount)))
     .apply { if (ledgerUpdate != null) put("ledger_update", ledgerUpdate) }
+    // Cards shown but not saved are not in the ledger. Without this the model takes "make it 15"
+    // as an edit of a saved entry, searches for it, and never finds it.
+    .apply { if (unsavedCards.isNotEmpty()) put("unsaved_cards", org.json.JSONArray(unsavedCards.map(::unsavedCardText))) }
     .put("user_message", userText)
     .toString()
+
+/** One unsaved card in a line the model can copy values from: "expense 12.00 Food, account Cash, 2026-12-15, note Lunch". */
+internal fun unsavedCardText(draft: AssistantEntryDraft): String {
+    val kind = when (draft.kind) {
+        AssistantEntryKind.LOAN -> "loan " + draft.loan?.direction?.name?.lowercase().orEmpty()
+        AssistantEntryKind.LOAN_PAYMENT -> "loan payment"
+        AssistantEntryKind.CHANGE -> draft.change?.let { "${it.action.name.lowercase()} ${it.what} ${it.subject}" } ?: "change"
+        else -> draft.kind.name.lowercase()
+    }
+    return buildList {
+        add("$kind ${"%.2f".format(java.util.Locale.ROOT, draft.amountMinor / 100.0)} ${draft.category}".trim())
+        if (draft.accountName.isNotBlank()) add(if (draft.kind == AssistantEntryKind.TRANSFER) "from ${draft.accountName}" else "account ${draft.accountName}")
+        if (draft.toAccountName.isNotBlank()) add("to ${draft.toAccountName}")
+        (draft.loan?.counterparty ?: draft.loanPayment?.counterparty)?.let { add("person $it") }
+        draft.investment?.name?.let { add("investment $it") }
+        add(draft.date.toString())
+        if (draft.note.isNotBlank()) add("note ${draft.note.take(60)}")
+    }.joinToString(", ")
+}
 
 /** The session's system prompt: the tool contract, the response style and the ledger overview. */
 fun assistantSystemPrompt(settings: FinanceAssistantSettings, overview: String?): String =
