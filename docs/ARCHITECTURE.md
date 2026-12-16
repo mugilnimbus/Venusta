@@ -52,7 +52,7 @@ Group records go only to the group's members. Personal records go only to the ow
 | `finance-db` | `venusta-postgres:17` (built locally) | None | `venusta.py setup` |
 | `finance-api` | Built from `server/server/Dockerfile` | `127.0.0.1:8080` only | `venusta.py setup` |
 | `finance-backup` | Built from `server/infrastructure/backup/` | None | `venusta.py setup` |
-| `tailscale` | Pinned `tailscale/tailscale` | None; HTTPS on the private network | `venusta.py setup --tailscale` |
+| `tailscale` | Pinned `tailscale/tailscale` | None; HTTPS on the private network | `venusta.py setup --tailscale` (optional; `--host-tailscale` uses the computer's own Tailscale instead) |
 | `venusta-inference` | Pinned llama.cpp CUDA image | None | `venusta.py setup --inference` |
 
 `uv run scripts/venusta.py status` shows the containers, the API, server AI, the phone address and the latest verified backup.

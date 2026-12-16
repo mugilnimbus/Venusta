@@ -102,7 +102,7 @@ Model downloads need the internet. Inference stays on the phone.
 The server adds sync, shared groups, encrypted server backups and optional server AI. It runs in Docker on your own computer and connects to phones through Tailscale. The short version, from the `server` folder:
 
 ```bash
-uv run scripts/venusta.py setup --tailscale
+uv run scripts/venusta.py setup --host-tailscale
 uv run scripts/venusta.py status
 uv run scripts/venusta.py dashboard
 ```
@@ -160,7 +160,7 @@ Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv]
 | Server tests and jar | `uv run scripts/check.py --server` |
 | Documentation links | `uv run scripts/check.py --docs` |
 | Android unit tests only | `cd android && ./gradlew :app:testDebugUnitTest --dependency-verification=strict` |
-| Server setup (Windows or Linux) | `cd server && uv run scripts/venusta.py setup --tailscale` |
+| Server setup (Windows or Linux) | `cd server && uv run scripts/venusta.py setup --host-tailscale` |
 | Architecture model check | `node docs/architecture/check.mjs` |
 | Assistant eval on one model, with thresholds | `cd android && VENUSTA_EVAL_MODEL=gemma-4-e4b-it ./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*' --rerun` |
 | Assistant benchmark on every model | `uv run bench/run.py` (LM Studio at `127.0.0.1:1234`) |

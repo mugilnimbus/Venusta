@@ -7,6 +7,7 @@
 Run from the `server` folder:
 
     uv run scripts/venusta.py setup --tailscale            first setup, phone access over Tailscale
+    uv run scripts/venusta.py setup --host-tailscale       phone access through this computer's own Tailscale
     uv run scripts/venusta.py setup --tailscale --inference  also start server AI (NVIDIA GPU)
     uv run scripts/venusta.py status                        containers, API, AI, address, backups
     uv run scripts/venusta.py address                       the phone server address
@@ -321,8 +322,66 @@ def tailscale_owner_login() -> str:
     return "" if not login or login == "tagged-devices" else login
 
 
+DEFAULT_HOST_HTTPS_PORT = 8599
+
+
+def host_https_port() -> int | None:
+    """The HTTPS port on this computer's own Tailscale, or None when the server uses the Tailscale container."""
+    value = read_env().get("HOST_TAILSCALE_HTTPS_PORT", "").strip()
+    return int(value) if value.isdigit() else None
+
+
+def host_tailscale(*args: str) -> subprocess.CompletedProcess:
+    if not shutil.which("tailscale"):
+        raise SetupError("Tailscale is not installed on this computer. Install it from https://tailscale.com/download, sign in, then try again.")
+    return run(["tailscale", *args], check=False, capture=True)
+
+
+def host_tailscale_status() -> dict:
+    result = host_tailscale("status", "--json")
+    try:
+        status = json.loads(result.stdout) if result.stdout.strip() else {}
+    except json.JSONDecodeError:
+        status = {}
+    if status.get("BackendState") != "Running":
+        raise SetupError(f"Tailscale on this computer is not connected (state: {status.get('BackendState', 'unknown')}). Sign in to Tailscale, then try again.")
+    return status
+
+
+def host_owner_login(status: dict) -> str:
+    user = (status.get("User") or {}).get(str((status.get("Self") or {}).get("UserID", "")), {})
+    login = str(user.get("LoginName", "")).strip()
+    return "" if not login or login == "tagged-devices" else login
+
+
+def host_serve(port: int) -> None:
+    """Publish the API on this computer's Tailscale, private to the tailnet. Other serve entries stay as they are."""
+    result = host_tailscale("serve", "--bg", f"--https={port}", f"http://127.0.0.1:{api_port()}")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        if "denied" in detail.lower():
+            raise SetupError("Tailscale refused the change. Run once: sudo tailscale set --operator=$USER, then run setup again.")
+        raise SetupError(f"tailscale serve failed: {detail}")
+
+
+def host_server_address(port: int) -> str:
+    """The phone address on this computer's Tailscale; raises SetupError with the reason when not ready."""
+    dns_name = str((host_tailscale_status().get("Self") or {}).get("DNSName", "")).strip().rstrip(".")
+    if not dns_name:
+        raise SetupError("Tailscale reported no MagicDNS name. Turn on MagicDNS and HTTPS certificates in the Tailscale admin console.")
+    raw = host_tailscale("serve", "status", "--json").stdout.strip()
+    serve = json.loads(raw) if raw else {}
+    handler = ((serve.get("Web") or {}).get(f"{dns_name}:{port}") or {}).get("Handlers", {}).get("/", {})
+    if handler.get("Proxy", "").rstrip("/") != f"http://127.0.0.1:{api_port()}":
+        raise SetupError(f"Port {port} on Tailscale does not point to the Venusta API. Run: uv run scripts/venusta.py setup --host-tailscale")
+    return f"https://{dns_name}" if port == 443 else f"https://{dns_name}:{port}"
+
+
 def server_address() -> str:
-    """The phone address from the Tailscale sidecar; raises SetupError with the reason when not ready."""
+    """The phone address; raises SetupError with the reason when not ready."""
+    port = host_https_port()
+    if port is not None:
+        return host_server_address(port)
     running = compose("ps", "--status", "running", "-q", "tailscale", profiles=["tailscale"], check=False, capture=True).stdout.strip()
     if not running:
         raise SetupError("The Tailscale server is not running. Run: uv run scripts/venusta.py setup --tailscale")
@@ -351,6 +410,11 @@ def cmd_setup(args: argparse.Namespace) -> None:
         os.environ["DOCKER_CONTEXT"] = args.docker_context
     else:
         use_docker_context()
+    if args.tailscale and args.host_tailscale:
+        raise SetupError("Choose --tailscale (Tailscale container) or --host-tailscale (this computer's Tailscale), not both.")
+    if args.host_tailscale:
+        # Fail before the build when this computer's Tailscale cannot serve the API.
+        host_tailscale_status()
     check_docker(need_gpu=args.inference)
     ensure_secrets(args.tailscale, args.replace_tailscale_key, args.tailscale_key)
     prepare_env(args.docker_context)
@@ -394,8 +458,23 @@ def cmd_setup(args: argparse.Namespace) -> None:
             if not wait_for_api():
                 raise SetupError("The server address was found, but the API did not come back after the restart.")
         say(f"Phone server address: {address}")
+    elif args.host_tailscale:
+        port = args.https_port
+        host_serve(port)
+        set_env_value("HOST_TAILSCALE_HTTPS_PORT", str(port))
+        address = host_server_address(port)
+        changed = set_env_value("PUBLIC_SERVER_URL", address)
+        owner = read_env().get("OWNER_TAILSCALE_LOGIN", "") or host_owner_login(host_tailscale_status())
+        if owner:
+            changed = set_env_value("OWNER_TAILSCALE_LOGIN", owner) or changed
+            say(f"Owner dashboard through Tailscale: only {owner}")
+        if changed:
+            compose("up", "-d", "--force-recreate", "finance-api", profiles=profiles)
+            if not wait_for_api():
+                raise SetupError("The server address was found, but the API did not come back after the restart.")
+        say(f"Phone server address: {address}")
     else:
-        say("For phone access, run: uv run scripts/venusta.py setup --tailscale")
+        say("For phone access, run: uv run scripts/venusta.py setup --host-tailscale (or --tailscale)")
     say("Owner dashboard: uv run scripts/venusta.py dashboard")
     if args.inference:
         say("Server AI started. Choose a model in the dashboard (Models and inference); phone AI is ready once it loads.")
@@ -624,6 +703,10 @@ def main() -> int:
 
     setup = commands.add_parser("setup", help="create credentials, build, and start the server")
     setup.add_argument("--tailscale", action="store_true", help="start private phone access over Tailscale HTTPS")
+    setup.add_argument("--host-tailscale", action="store_true",
+                       help="serve the API through this computer's own Tailscale; it follows network changes")
+    setup.add_argument("--https-port", type=int, default=DEFAULT_HOST_HTTPS_PORT,
+                       help=f"HTTPS port on this computer's Tailscale for --host-tailscale (default {DEFAULT_HOST_HTTPS_PORT})")
     setup.add_argument("--inference", action="store_true", help="start the server AI engine (NVIDIA GPU)")
     setup.add_argument("--replace-tailscale-key", action="store_true", help="ask for a new Tailscale auth key")
     setup.add_argument("--tailscale-key", default="", help=argparse.SUPPRESS)

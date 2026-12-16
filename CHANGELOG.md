@@ -47,6 +47,8 @@ Each version lists what was added, changed, fixed and removed.
 - The assistant eval can run through a real Venusta server with the phone's own client (`bench/server_login.py`, `bench/run.py --server-session`).
 - `docs/ASSISTANT_TOOLS.md` lists every assistant tool, its arguments, what Venusta checks and the error codes.
 - An image eval reads 12 made-up receipts and screenshots with the phone's own transcription prompt, parser and category match, and checks the card and its warnings.
+- `venusta.py setup --host-tailscale` serves the API through the computer's own Tailscale on HTTPS port 8599 (`--https-port` to change it). It follows network changes; the Tailscale container can go offline for minutes after the computer changes from cable to Wi-Fi.
+- The self-hosting guide explains that Android Private DNS blocks Tailscale names, and how to keep a filtering DNS provider.
 
 ### Changed
 

@@ -62,23 +62,35 @@ You do not need to edit the source. Keep this folder: it will hold your local co
 
 Tailscale provides the private connection between your phone and server. It is separate from your Venusta login.
 
+Choose one route for the server:
+
+| Route | Setup option | Use it when | Network changes |
+|---|---|---|---|
+| **This computer's Tailscale** (recommended) | `--host-tailscale` | Tailscale is installed and signed in on this computer | Follows them: cable, Wi-Fi and new networks |
+| Tailscale container | `--tailscale` | You do not want Tailscale installed on this computer | Can go offline for minutes after the computer changes network |
+
+The container sits behind Docker's network address translation, so it cannot see when the computer changes network. This computer's own Tailscale sees each change and reconnects at once.
+
 1. Open the [Tailscale admin console](https://login.tailscale.com/admin/) and sign in using your own account. Remember the email and sign-in provider.
 2. If onboarding asks for a first device, install Tailscale on your phone using Step 5, then return here.
 3. In **DNS**, enable **MagicDNS** and **HTTPS Certificates**. Read the certificate notice and use a non-sensitive server hostname.
-4. Under **Settings → Keys**, generate an auth key for the server. Leave **Reusable** and **Ephemeral** off. Keep the key private; setup asks for it using a hidden prompt. If device approval is enabled, approve the server after it joins.
-5. Do not put this key in GitHub, screenshots, issues or the phone's Venusta login.
+4. For `--host-tailscale`: install [Tailscale](https://tailscale.com/download) on this computer and sign in. On Linux, run `sudo tailscale set --operator=$USER` once, so setup can publish the API without `sudo`.
+5. For `--tailscale` only: under **Settings → Keys**, generate an auth key for the server. Leave **Reusable** and **Ephemeral** off. Setup asks for it using a hidden prompt. If device approval is enabled, approve the server after it joins.
+6. Do not put an auth key in GitHub, screenshots, issues or the phone's Venusta login.
 
-The Docker setup runs Tailscale for the server; a separate desktop Tailscale installation is not required for this path. Each phone connecting to the server needs the Android Tailscale app. [Tailscale auth keys](https://tailscale.com/docs/features/access-control/auth-keys) · [HTTPS setup](https://tailscale.com/docs/how-to/set-up-https-certificates)
+Each phone connecting to the server needs the Android Tailscale app. [Tailscale auth keys](https://tailscale.com/docs/features/access-control/auth-keys) · [HTTPS setup](https://tailscale.com/docs/how-to/set-up-https-certificates)
 
 ## 4. Build and start the server
 
 On Windows, keep Docker Desktop running. From the `server` folder:
 
 ```bash
-uv run scripts/venusta.py setup --tailscale
+uv run scripts/venusta.py setup --host-tailscale
 ```
 
-Paste the auth key when prompted. Setup:
+With the Tailscale container, run `setup --tailscale` instead and paste the auth key when prompted.
+
+`--host-tailscale` publishes the API on HTTPS port 8599 of this computer's Tailscale name. Other `tailscale serve` entries stay as they are. To use another port, add `--https-port PORT`. Setup:
 
 1. Checks Docker and, with `--inference`, that Docker can use the NVIDIA GPU.
 2. Creates local credentials if they are missing.
@@ -98,7 +110,7 @@ uv run scripts/venusta.py address
 uv run scripts/venusta.py dashboard
 ```
 
-The dashboard opens on your computer. Save your actual **Phone server address**, such as `https://venusta.example.ts.net`. Do not use this example, `localhost` or `127.0.0.1` on your phone.
+The dashboard opens on your computer. Save your actual **Phone server address**, such as `https://my-pc.example.ts.net:8599`. Do not use this example, `localhost` or `127.0.0.1` on your phone.
 
 **Checkpoint:** the API is ready, database/API/backup containers are running, and Tailscale reports a usable HTTPS address. A backup may need time to finish its first run. Optional inference is not expected yet.
 
@@ -113,6 +125,7 @@ Keep `.env`, `.secrets/`, `data/` and `models/` private. They are not included i
 3. Sign in using the same Tailscale account/provider as your server.
 4. Turn the connection on and confirm that your server appears in the device list.
 5. Keep Tailscale connected whenever using server sync or AI. No exit node is needed.
+6. If Android **Private DNS** names a provider, such as `dns.adguard.com`, set it to **Off** or **Automatic**. Private DNS overrides Tailscale's DNS, so the phone cannot find the server's name. To keep a filtering DNS provider, add it as a global nameserver in the Tailscale admin console under **DNS** instead.
 
 A friend's phone uses the friend's own Tailscale account. [Share your server](https://tailscale.com/kb/1084/sharing) with that account in the Tailscale admin console: **Machines → your server → Share**. The friend accepts the share in their Tailscale app. Never share your own Tailscale password or auth key. A Venusta invitation is needed next ([step 6a](#6a-invite-friends-and-share-groups)).
 
@@ -171,7 +184,7 @@ Skip this section if you only need sync. Server AI currently uses the CUDA infer
 3. From the `server` folder, enable inference:
 
 ```bash
-uv run scripts/venusta.py setup --tailscale --inference
+uv run scripts/venusta.py setup --host-tailscale --inference
 ```
 
 On Linux, setup stops with the fix-it steps when Docker cannot reach the GPU. A `.gguf` file already on the computer joins the model library without a copy:
@@ -230,7 +243,7 @@ Before an update, read version changes, create/export a backup, then from a clea
 
 ```bash
 git pull --ff-only
-uv run scripts/venusta.py setup --tailscale
+uv run scripts/venusta.py setup --host-tailscale
 ```
 
 Include `--inference` if you use server AI. If Git reports local changes, stop and resolve them without overwriting local configuration. Keep `.env`, `.secrets/`, `data/`, `models/` and Docker volumes. Do not blindly downgrade after a schema migration.
@@ -241,7 +254,7 @@ Never use `docker compose down -v` or volume pruning for routine cleanup: these 
 
 - Public source does not make your running server public. Access still requires your Tailscale network and Venusta authentication.
 - Tailscale protects transport. Sync is not end-to-end encrypted against the server owner, who can access server-side records.
-- The dashboard and `/metrics` answer only your own Tailscale login (`OWNER_TAILSCALE_LOGIN`, set by `setup --tailscale`). Friends you share the server with get `404`. Database and model-engine ports are internal; do not enable router forwarding or Tailscale Funnel.
+- The dashboard and `/metrics` answer only your own Tailscale login (`OWNER_TAILSCALE_LOGIN`, set by `setup --host-tailscale` or `setup --tailscale`). Friends you share the server with get `404`. Database and model-engine ports are internal; do not enable router forwarding or Tailscale Funnel.
 - A friend with a group account sees only the groups they joined. Sharing the server in Tailscale lets the friend's device reach the server address, nothing more.
 - Protect the computer's storage, user account and backups. Docker/root administrators can access mounted secrets.
 - The assistant reads records and prepares changes. A new, edited or deleted record waits on a card until you tap it; basic display settings change at once. Every assistant change has Undo in the chat until the chat is cleared. Sign-in, server, sync, backup, app-lock and erase settings stay with you. Verify important answers against app reports.
