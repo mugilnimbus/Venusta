@@ -456,7 +456,7 @@ class FinanceAssistantTools(
             .put("changes", JSONArray(change.rows.map { "${it.label}: ${it.before ?: "-"} -> ${it.after ?: "-"}" }))
         return AssistantToolResult(
             JSONObject().put("status", "OK").put("tool", tool).put("saved", false).put("card", card).put("warnings", JSONArray(warnings))
-                .put("next", "The card is ready; nothing has changed yet. The user confirms it on the card. If the user asked for more, call the next tool; otherwise return type=final.")
+                .put("next", "This change is proposed to the user; nothing has changed yet. You will be told when they confirm or cancel it. If the user asked for more, call the next tool; otherwise return type=final.")
                 .toString(),
             draft = draft
         )
@@ -464,7 +464,8 @@ class FinanceAssistantTools(
 
     private fun requireRef(args: JSONObject): String = (args.optionalReference("ref") ?: throw ToolContractException(
         "MISSING_ARGUMENT", "ref is required.",
-        "First call find_activity or get_details, then send the entry's ref exactly as it appears there, such as ref=\"transfer:...\"."
+        "This tool changes entries saved in the ledger: send the ref from find_activity or get_details, such as ref=\"transfer:...\". " +
+            "A proposed card is not saved yet; to change it, call its add tool again with every value."
     )).let { ref -> if (ref.startsWith("transaction:")) "personal:" + ref.removePrefix("transaction:") else ref }
 
     private fun unknownRef(ref: String): Nothing = throw ToolContractException(
@@ -992,7 +993,9 @@ class FinanceAssistantTools(
     private fun cardResult(tool: String, card: JSONObject, draft: AssistantEntryDraft) = AssistantToolResult(
         JSONObject().put("status", "OK").put("tool", tool).put("saved", false).put("card", card)
             .put("warnings", JSONArray(draft.warnings))
-            .put("next", "The card is ready, not saved. If the user's message names another entry, call its add tool now; otherwise return type=final.")
+            .put("next", "This card is proposed to the user. It is not in the ledger until the user taps Save; you will be told when they save or cancel it. " +
+                "To change it in a later message, call this add tool again with every value; the new card replaces it. " +
+                "If the user's message names another entry, call its add tool now; otherwise return type=final.")
             .toString(),
         draft = draft
     )
@@ -1058,9 +1061,9 @@ class FinanceAssistantTools(
         fun systemPrompt(): String = """
             You are Venusta's finance assistant. Reply with ONE JSON object and nothing else:
             {"type":"tool_call","id":"1","name":"TOOL","arguments":{}} or {"type":"final","message":"TEXT"} or {"type":"clarification","message":"QUESTION"}
+            Each turn brings user_message, and when present ledger_update and app_events: what changed since your last reply.
             Answer questions about the user's money only from tool results; copy amounts exactly. After status=OK, reply final. After a retryable ERROR, send the corrected tool_call.
             To record money, call one add tool per entry. Each item the user names is its own entry with its own amount; never add amounts together. Example: "tea 2 and cake 4" is add_expense amount 2, then add_expense amount 4. The user confirms each card, so never say saved or done.
-            unsaved_cards are not in the ledger; never search for them. To correct one, call its add tool again with every value.
             add_expense(amount,category,account?,date?,note?): money spent.
             add_income(amount,category,account?,date?,note?): money earned. Never for borrowed money.
             add_transfer(amount,from,to,date?,note?): money moved between the user's own accounts.
@@ -1074,8 +1077,8 @@ class FinanceAssistantTools(
             find_activity(period?,start?,end?,kind?,category?,account?,text?,group_by?): past entries and totals; text matches words or an exact amount. period=THIS_MONTH|LAST_MONTH|LAST_30_DAYS|THIS_YEAR. kind=spending|income|transfer|loan|investment. group_by=category|account|month.
             get_details(area,name?): area=status (balances, totals, upcoming)|loans|cards|schedules|investments|groups|budgets|settings.
             To change or remove a saved entry, first find it with find_activity or get_details, then copy its ref:
-            edit_entry(ref,amount?,category?,account?,date?,note?,title?,from?,to?,person?,paid_by?,active?): send only the fields that change.
-            delete_entry(ref): call it once the entry is found; the card asks the user to confirm, so never ask first.
+            edit_entry(ref,amount?,category?,account?,date?,note?,title?,from?,to?,person?,paid_by?,active?): change a saved entry; send only the fields that change.
+            delete_entry(ref): delete a saved entry. The card asks the user to confirm, so never ask first.
             change_setting(setting,value): setting=name|currency|color|mode|month_start|scan_mode, or a home panel name as the setting (cash_needed|upcoming|investments|balances|credit_cards|loans|subscriptions|budgets|spending_chart) with value=on|off. It applies at once.
             Every change can be undone from the chat. Sign-in, server, sync, backups, app lock and erasing data stay with the user; you cannot move real money.
             A required detail is missing: clarification. Greeting: final, no numbers.

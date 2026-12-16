@@ -33,7 +33,7 @@ Each turn request is one JSON object:
 |---|---|---|
 | `session_context` | Every turn | Screen, today's date, time zone, currency, pending sync count |
 | `ledger_update` | When the ledger changed since the last turn | A short overview of accounts, loans, investments and categories |
-| `unsaved_cards` | When cards are on screen and not saved | One line for each card, such as `expense 12.00 Food, account Cash, 2026-12-15, note Lunch` |
+| `app_events` | When the user or the app did something since the last turn | One sentence for each event, in order. See [What the model is told](#what-the-model-is-told) |
 | `user_message` | Every turn | The user's text, at most 2,000 characters |
 
 Limits for one turn:
@@ -44,6 +44,28 @@ Limits for one turn:
 | Size of one tool result | `((context tokens − max output tokens) × 4 − system prompt characters) ÷ 2`, kept between 2,000 and 20,000 characters |
 | Largest amount | 1,000,000,000.00 |
 | Entry date | Today or earlier, and not more than 10 years ago |
+
+## What the model is told
+
+Each event reaches the model at one fixed point. The system prompt describes only the fields, not the cases.
+
+| Event | Caused by | The model is told | When |
+|---|---|---|---|
+| A card is proposed | The model, with an add or change tool | The tool result: the card is proposed and not in the ledger until the user taps Save. A new call with every value replaces it. | In the same step |
+| A card is saved | The user taps Save | `app_events`: the card, and its ref in the ledger | At the start of the next turn |
+| A card is cancelled | The user taps Cancel | `app_events`: the card, and that nothing was saved | At the start of the next turn |
+| A card is closed | Newer cards or a photo replace it | `app_events`: the card was closed without saving | At the start of the next turn |
+| A photo becomes a card | The app reads an invoice photo | `app_events`: the proposed card | At the start of the next turn |
+| A change is undone | The user taps Undo | `app_events`: what was undone | At the start of the next turn |
+| A setting changes | The model, with `change_setting` | The tool result: applied, with Undo | In the same step |
+| The ledger changes | A save, an undo or a sync | `ledger_update`: the new overview | At the start of the next turn |
+
+Example of a turn after the user saved a card:
+
+```json
+{"app_events":["The user saved the card (expense 12.00 Food, account Cash, 2026-12-16, note lunch). It is in the ledger now as ref r1."],
+ "ledger_update":"…","user_message":"and coffee 3"}
+```
 
 ## Add tools
 

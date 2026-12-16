@@ -37,18 +37,37 @@ fun assistantTurnRequest(
     pendingSyncCount: Int,
     ledgerUpdate: String?,
     userText: String,
-    unsavedCards: List<AssistantEntryDraft> = emptyList()
+    appEvents: List<String> = emptyList()
 ): String = JSONObject()
     .put("session_context", JSONObject(FinanceAssistantTools.contextJson(state, screen, today, pendingSyncCount)))
     .apply { if (ledgerUpdate != null) put("ledger_update", ledgerUpdate) }
-    // Cards shown but not saved are not in the ledger. Without this the model takes "make it 15"
-    // as an edit of a saved entry, searches for it, and never finds it.
-    .apply { if (unsavedCards.isNotEmpty()) put("unsaved_cards", org.json.JSONArray(unsavedCards.map(::unsavedCardText))) }
+    .apply { if (appEvents.isNotEmpty()) put("app_events", org.json.JSONArray(appEvents)) }
     .put("user_message", userText)
     .toString()
 
-/** One unsaved card in a line the model can copy values from: "expense 12.00 Food, account Cash, 2026-12-15, note Lunch". */
-internal fun unsavedCardText(draft: AssistantEntryDraft): String {
+/**
+ * What happened in the app between two turns, told to the model at the start of the next one.
+ * The model learns about its own cards from the tool result ("proposed"); everything the user or
+ * the app does after that reaches it here, in order.
+ */
+object AssistantAppEvents {
+    fun saved(draft: AssistantEntryDraft, recordRef: String? = null): String =
+        "The user saved the card (${cardText(draft)}). It is in the ledger now" + (recordRef?.let { " as ref $it" } ?: "") + "."
+
+    fun cancelled(draft: AssistantEntryDraft): String =
+        "The user cancelled the card (${cardText(draft)}). Nothing was saved."
+
+    fun replaced(draft: AssistantEntryDraft): String =
+        "The card (${cardText(draft)}) was closed without saving, because newer cards replaced it."
+
+    fun photoCard(draft: AssistantEntryDraft): String =
+        "The app read an invoice photo and proposed the card (${cardText(draft)}). It is not in the ledger until the user taps Save."
+
+    fun undone(label: String): String = "The user undid this change: $label"
+}
+
+/** One card in a line: "expense 12.00 Food, account Cash, 2026-12-15, note Lunch". */
+internal fun cardText(draft: AssistantEntryDraft): String {
     val kind = when (draft.kind) {
         AssistantEntryKind.LOAN -> "loan " + draft.loan?.direction?.name?.lowercase().orEmpty()
         AssistantEntryKind.LOAN_PAYMENT -> "loan payment"
@@ -92,7 +111,6 @@ class AssistantTurnRunner(
             session.sendUserMessageDetailed(message) { listener.onDelta(it) }.also { listener.onUsage(it.usage) }.text
 
         var raw = send(request)
-        val unsavedCards = runCatching { JSONObject(request).optJSONArray("unsaved_cards") }.getOrNull()
         var usedFinanceData = false
         val toolResults = StringBuilder()
         var awaitingToolCorrection = false
@@ -154,7 +172,7 @@ class AssistantTurnRunner(
                     listener.onTrace("Tool", "${directive.name} ${directive.arguments.toString().take(200)}")
                     listener.onToolCall(directive.name, directive.arguments)
                     val result = withContext(Dispatchers.IO) { tools.execute(conversationId, directive.name, directive.arguments) }
-                    val delivered = withUnsavedCardHint(directive.name, compactAssistantToolResult(result.resultJson, toolResultLimit), unsavedCards)
+                    val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
                     val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                     val draft = result.draft?.takeIf { status == "OK" }
                     listener.onToolDone(directive.name, directive.arguments, delivered.length, status)
@@ -185,29 +203,8 @@ class AssistantTurnRunner(
         error("The assistant exceeded the safe tool-call limit")
     }
 
-    companion object {
-        /**
-         * A search of the ledger cannot find a card that is not saved yet. When it finds nothing while cards
-         * wait, the result says so, so the model corrects the card instead of asking the user to start again.
-         */
-        internal fun withUnsavedCardHint(tool: String, delivered: String, unsavedCards: org.json.JSONArray?): String {
-            if (unsavedCards == null || unsavedCards.length() == 0) return delivered
-            val json = runCatching { JSONObject(delivered) }.getOrNull() ?: return delivered
-            val emptySearch = tool == "find_activity" && json.optString("status") == "OK" &&
-                json.optJSONObject("data")?.optInt("recordCount", -1) == 0
-            val missingRef = tool in setOf("edit_entry", "delete_entry") &&
-                json.optJSONObject("error")?.optString("code") in setOf("NOT_FOUND", "MISSING_ARGUMENT")
-            if (!emptySearch && !missingRef) return delivered
-            return json.put(
-                "unsaved_cards_note",
-                "No saved entry matches. The user likely means an unsaved card: " +
-                    (0 until unsavedCards.length()).joinToString("; ") { unsavedCards.optString(it) } +
-                    ". To change a card, call its add tool again with every value and the change."
-            ).toString()
-        }
-
-
+    private companion object {
         /** Cards one message can prepare; more is almost certainly a loop. */
-        private const val MAX_ENTRIES_PER_TURN = 8
+        const val MAX_ENTRIES_PER_TURN = 8
     }
 }

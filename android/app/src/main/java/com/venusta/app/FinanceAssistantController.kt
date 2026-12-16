@@ -148,6 +148,15 @@ class FinanceAssistantController(
     )
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
     private var inferenceSession: AiInferenceSession? = null
+    /** What the user and the app did since the last turn, in order; the next turn tells the model (AssistantAppEvents). */
+    private val appEvents = mutableListOf<String>()
+
+    /** Shows [cards]. A waiting card that is not among them is closed unsaved, and the model is told. */
+    private fun showCards(cards: List<AssistantEntryDraft>) {
+        val kept = cards.map { it.id }.toSet()
+        _state.value.entryDrafts.filterNot { it.id in kept }.forEach { appEvents += AssistantAppEvents.replaced(it) }
+        _state.value = _state.value.copy(entryDrafts = cards)
+    }
     // The ledger overview already in the current session, so it is sent again only when it changes.
     private var overviewSession: AiInferenceSession? = null
     private var overviewSent: String? = null
@@ -267,7 +276,10 @@ class FinanceAssistantController(
      */
     fun entrySaved(before: com.venusta.app.data.FinanceState?, draft: AssistantEntryDraft, saved: Boolean, detail: String = "", record: SavedRecordRef? = null, currencyCode: String = "") {
         if (_state.value.entryDrafts.none { it.id == draft.id }) return
-        if (saved) _state.value = _state.value.copy(entryDrafts = _state.value.entryDrafts.filterNot { it.id == draft.id })
+        if (saved) {
+            _state.value = _state.value.copy(entryDrafts = _state.value.entryDrafts.filterNot { it.id == draft.id })
+            appEvents += AssistantAppEvents.saved(draft, record?.id)
+        }
         val changes = if (saved && before != null) LedgerRecords.diff(before, repository.state.value) else emptyList()
         scope.launch {
             val text = when {
@@ -301,6 +313,7 @@ class FinanceAssistantController(
         val undone = message.undo?.copy(undone = true) ?: return
         _state.value = _state.value.copy(messages = _state.value.messages.map { if (it.id == messageId) it.copy(undo = undone) else it })
         changeTraces { AssistantTraces.undone(it, messageId) }
+        appEvents += AssistantAppEvents.undone(undone.label)
         scope.launch {
             withContext(Dispatchers.IO) { store.saveUndo(messageId, undone.encode()) }
             addAssistantMessage("Undid \u201c" + undone.label.removePrefix("Saved ").replaceFirstChar(Char::lowercase).substringBefore(" Tap Edit").removeSuffix(".") + "\u201d.", authoritative = true)
@@ -326,6 +339,7 @@ class FinanceAssistantController(
         val before = _state.value.entryDrafts
         val remaining = if (draftId == null) emptyList() else before.filterNot { it.id == draftId }
         _state.value = _state.value.copy(pending = if (draftId == null) null else _state.value.pending, entryDrafts = remaining)
+        before.filterNot { it in remaining }.forEach { appEvents += AssistantAppEvents.cancelled(it) }
         if (remaining.size < before.size) scope.launch { addAssistantMessage("Cancelled. Nothing was saved.", false) }
     }
 
@@ -335,7 +349,8 @@ class FinanceAssistantController(
      */
     fun scanPhoto(uri: Uri, financeState: FinanceState, mode: InvoiceScanMode) {
         if (_state.value.busy) return
-        _state.value = _state.value.copy(busy = true, progressLabel = "Reading the invoice", error = null, entryDrafts = emptyList())
+        showCards(emptyList())
+        _state.value = _state.value.copy(busy = true, progressLabel = "Reading the invoice", error = null)
         activeJob = scope.launch {
             try {
                 ensureConversation()
@@ -352,7 +367,8 @@ class FinanceAssistantController(
                     _state.value = _state.value.copy(progressLabel = progress.stage.title)
                 }.onSuccess { analysis ->
                     val draft = invoiceDraft(analysis, uri, financeState)
-                    _state.value = _state.value.copy(entryDrafts = listOf(draft))
+                    showCards(listOf(draft))
+                    appEvents += AssistantAppEvents.photoCard(draft)
                     addAssistantMessage(entryReadyMessage(draft) { money(it, financeState.currencyCode) } +
                         if (draft.canSaveDirectly) "" else " Some details need your review first.", authoritative = false)
                 }.onFailure { failure ->
@@ -377,6 +393,7 @@ class FinanceAssistantController(
                 traceStore.clear()
             }
             draftTurns.clear()
+            appEvents.clear()
             val id = UUID.randomUUID().toString()
             withContext(Dispatchers.IO) { store.openConversation(id, "Assistant", System.currentTimeMillis()) }
             val settings = settingsStore.load()
@@ -485,8 +502,9 @@ class FinanceAssistantController(
         val sendUpdate = overviewSession !== session || overviewSent != overview
         val request = assistantTurnRequest(
             financeState, screen, LocalDate.now(), repository.syncState.value.pending.size,
-            overview.takeIf { sendUpdate }, userText, _state.value.entryDrafts
+            overview.takeIf { sendUpdate }, userText, appEvents.toList()
         )
+        appEvents.clear()
         if (sendUpdate) {
             overviewSession = session
             overviewSent = overview
@@ -536,7 +554,7 @@ class FinanceAssistantController(
                 // A setting is applied when the turn ends; it never shows as a card.
                 if (draft != null && draft.setting == null) {
                     turnDrafts += draft
-                    _state.value = _state.value.copy(entryDrafts = turnDrafts.toList())
+                    showCards(turnDrafts.toList())
                 }
             }
         }) } catch (failure: Throwable) {
@@ -556,7 +574,7 @@ class FinanceAssistantController(
             is AssistantTurnOutcome.Clarification -> addAssistantMessage(outcome.text, false)
             is AssistantTurnOutcome.Entries -> {
                 val cards = outcome.drafts.filter { it.setting == null }
-                _state.value = _state.value.copy(entryDrafts = cards)
+                showCards(cards)
                 outcome.drafts.mapNotNull { it.setting }.forEach { applySetting(it) }
                 if (cards.isNotEmpty()) addAssistantMessage(entriesReadyMessage(cards) { money(it, financeState.currencyCode) }, authoritative = false)
                 outcome.question?.let { addAssistantMessage(it, false) }

@@ -104,15 +104,4 @@ class ScreenshotParsingTest {
         assertEquals(TransactionType.INCOME, draft.type)
     }
 
-    @Test
-    fun `unsaved cards are sent with the turn, and none when there are none`() {
-        val state = FinanceState(financialAccounts = accounts)
-        val card = AssistantEntryDraft(
-            source = AssistantEntrySource.CHAT, type = TransactionType.EXPENSE, amountMinor = 1_200, category = "Food",
-            accountId = "cash", accountName = "Cash", date = LocalDate.of(2026, 12, 15), note = "Lunch"
-        )
-        val request = assistantTurnRequest(state, "HOME", today, 0, null, "no, make it 15", listOf(card))
-        assertTrue(request, "expense 12.00 Food, account Cash, 2026-12-15, note Lunch" in request)
-        assertFalse(assistantTurnRequest(state, "HOME", today, 0, null, "hi").contains("unsaved_cards"))
-    }
 }

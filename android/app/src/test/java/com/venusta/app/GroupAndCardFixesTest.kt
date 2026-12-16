@@ -1,7 +1,7 @@
 package com.venusta.app
 
 import com.venusta.app.data.expenseCategories
-import org.json.JSONArray
+import com.venusta.app.eval.EvalLedger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,9 +9,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A shared entry's category follows its title, and a failed search points the model at unsaved cards. */
+/** A shared entry's category follows its title, and the model hears what happened to its cards. */
 class GroupAndCardFixesTest {
-    private val cards = JSONArray().put("expense 12.00 Food, account Cash, 2026-12-16, note Lunch")
+    private val tools = FinanceAssistantTools({ EvalLedger.state }, { EvalLedger.today })
+    private val lunch = AssistantEntryDraft(
+        source = AssistantEntrySource.CHAT, type = com.venusta.app.data.TransactionType.EXPENSE, amountMinor = 1_200, category = "Food",
+        accountId = "cash", accountName = "Cash", date = java.time.LocalDate.of(2026, 12, 16), note = "Lunch"
+    )
 
     @Test fun electricityTitleIsBills() {
         assertEquals("Bills", InvoiceIntelligence.categoryForTitle("Electricity", expenseCategories))
@@ -26,31 +30,27 @@ class GroupAndCardFixesTest {
         assertNull(InvoiceIntelligence.categoryForTitle("", expenseCategories))
     }
 
-    @Test fun emptySearchNamesTheUnsavedCards() {
-        val result = JSONObject().put("status", "OK").put("data", JSONObject().put("recordCount", 0)).toString()
-        val hinted = JSONObject(AssistantTurnRunner.withUnsavedCardHint("find_activity", result, cards))
-        assertTrue(hinted.getString("unsaved_cards_note").contains("note Lunch"))
-        assertTrue(hinted.getString("unsaved_cards_note").contains("add tool again"))
+    @Test fun aProposedCardSaysItIsNotInTheLedger() {
+        val result = JSONObject(tools.execute("eval", "add_expense", JSONObject("""{"amount":12,"category":"Food","account":"Cash"}""")).resultJson)
+        assertEquals(false, result.getBoolean("saved"))
+        assertTrue(result.getString("next").contains("not in the ledger until the user taps Save"))
+        assertTrue(result.getString("next").contains("the new card replaces it"))
     }
 
-    @Test fun missingRefOnEditNamesTheUnsavedCards() {
-        val result = JSONObject().put("status", "ERROR")
-            .put("error", JSONObject().put("code", "NOT_FOUND").put("mistake", "No entry has ref 'x'.")).toString()
-        assertTrue(JSONObject(AssistantTurnRunner.withUnsavedCardHint("edit_entry", result, cards)).has("unsaved_cards_note"))
+    @Test fun savedAndCancelledCardsReachTheNextTurn() {
+        val events = listOf(AssistantAppEvents.saved(lunch, "r1"), AssistantAppEvents.cancelled(lunch))
+        val request = JSONObject(assistantTurnRequest(EvalLedger.state, "HOME", EvalLedger.today, 0, null, "and coffee 3", events))
+        val sent = request.getJSONArray("app_events")
+        assertEquals(2, sent.length())
+        assertTrue(sent.getString(0).contains("It is in the ledger now as ref r1"))
+        assertTrue(sent.getString(1).contains("expense 12.00 Food, account Cash"))
+        assertFalse(JSONObject(assistantTurnRequest(EvalLedger.state, "HOME", EvalLedger.today, 0, null, "hi")).has("app_events"))
     }
 
-    @Test fun editWithoutARefNamesTheUnsavedCards() {
-        val result = JSONObject().put("status", "ERROR")
-            .put("error", JSONObject().put("code", "MISSING_ARGUMENT").put("mistake", "ref is required.")).toString()
-        assertTrue(JSONObject(AssistantTurnRunner.withUnsavedCardHint("edit_entry", result, cards)).has("unsaved_cards_note"))
-    }
-
-    @Test fun searchWithResultsOrNoCardsIsUnchanged() {
-        val found = JSONObject().put("status", "OK").put("data", JSONObject().put("recordCount", 2)).toString()
-        assertEquals(found, AssistantTurnRunner.withUnsavedCardHint("find_activity", found, cards))
-        val empty = JSONObject().put("status", "OK").put("data", JSONObject().put("recordCount", 0)).toString()
-        assertEquals(empty, AssistantTurnRunner.withUnsavedCardHint("find_activity", empty, null))
-        assertFalse(JSONObject(AssistantTurnRunner.withUnsavedCardHint("find_activity", empty, JSONArray())).has("unsaved_cards_note"))
+    @Test fun photoCardsAndUndoAreEvents() {
+        assertTrue(AssistantAppEvents.photoCard(lunch).contains("invoice photo"))
+        assertTrue(AssistantAppEvents.replaced(lunch).contains("without saving"))
+        assertTrue(AssistantAppEvents.undone("Saved lunch").endsWith("Saved lunch"))
     }
 
     @Test fun headerDoesNotGuessTheServerModel() {

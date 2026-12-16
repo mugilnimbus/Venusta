@@ -52,7 +52,9 @@ class FinanceAssistantSettingsStore(context: Context) {
                 // Every earlier default named propose_entry; the current one offers one add tool per entry kind.
                 it.contains("propose_entry(") ||
                 // The add-only default from before the assistant could edit, delete and change settings.
-                it.contains("You cannot change settings, edit or delete saved entries")
+                it.contains("You cannot change settings, edit or delete saved entries") ||
+                // Defaults before edit_entry and delete_entry said they change saved entries only.
+                it.contains("delete_entry(ref): call it once the entry is found")
         } == true
         return FinanceAssistantSettings(
             systemPrompt = if (shouldUpgradeOldDefault) defaults.systemPrompt else storedPrompt
@@ -102,7 +104,7 @@ class FinanceAssistantSettingsStore(context: Context) {
 
     companion object {
         /** The version of the system prompt; every turn trace records it (AI-02). */
-        const val PROMPT_CONTRACT_VERSION = 5
+        const val PROMPT_CONTRACT_VERSION = 7
         const val CONTEXT_DEFAULT_VERSION = 2
         /** Earlier defaults; a phone still on one of them moves to the current default once. */
         private val OLD_CONTEXT_DEFAULTS = setOf(16_384, 4_096)
