@@ -18,16 +18,20 @@ import kotlin.math.abs
  *
  * VENUSTA_EVAL_URL defaults to LM Studio at http://127.0.0.1:1234/v1. VENUSTA_EVAL_LABEL names the
  * report, written to var/eval/<model>-<label>.md. VENUSTA_EVAL_ONLY runs one case id.
+ *
+ * VENUSTA_EVAL_SERVER_SESSION names a sign-in file from bench/server_login.py. The eval then talks to
+ * that Venusta server through the phone's own client, and the server's active model answers;
+ * VENUSTA_EVAL_MODEL only names that model for the report and the thresholds.
  */
 class AssistantEvalTest {
-    private data class EvalContext(val state: com.venusta.app.data.FinanceState, val tools: FinanceAssistantTools, val systemPrompt: String, val placeholders: Map<String, String>)
+    private data class EvalContext(val state: com.venusta.app.data.FinanceState, val systemPrompt: String)
 
     private companion object {
         /** The owner's server runtime default (InferenceRuntimeSettings). */
         const val SERVER_CONTEXT_TOKENS = 16_384
     }
 
-    private data class Score(val id: String, val pass: Boolean, val outcome: String, val detail: String, val calls: Int, val ms: Long, val repairs: Int, val tokens: Int = 0, val repairSample: String = "")
+    private data class Score(val id: String, val pass: Boolean, val outcome: String, val detail: String, val calls: Int, val ms: Long, val repairs: Int, val tokens: Int = 0, val repairSample: String = "", val group: String = "single", val conversation: String = id)
 
     @Test
     fun scoreTheAssistant() = runBlocking {
@@ -36,6 +40,7 @@ class AssistantEvalTest {
         val baseUrl = System.getenv("VENUSTA_EVAL_URL") ?: "http://127.0.0.1:1234/v1"
         val label = System.getenv("VENUSTA_EVAL_LABEL") ?: "run"
         val only = System.getenv("VENUSTA_EVAL_ONLY")
+        val serverLogin = System.getenv("VENUSTA_EVAL_SERVER_SESSION")?.takeIf { it.isNotBlank() }?.let { ServerEvalLogin(File(it)) }
         val cases = JSONArray(javaClass.getResource("/assistant-eval/cases.json")!!.readText())
         val today = EvalLedger.today
         val settings = FinanceAssistantSettings()
@@ -44,7 +49,7 @@ class AssistantEvalTest {
         fun ledger(name: String) = ledgers.getOrPut(name) {
             val state = if (name == "large") EvalLedger.large else EvalLedger.state
             val overview = FinanceAssistantTools.ledgerOverview(state, today)
-            EvalContext(state, FinanceAssistantTools({ state }, { today }), assistantSystemPrompt(settings, overview), placeholders(overview))
+            EvalContext(state, assistantSystemPrompt(settings, overview))
         }
         val systemPrompt = ledger("default").systemPrompt
 
@@ -57,33 +62,62 @@ class AssistantEvalTest {
             // The server's context by default; a case can set a smaller one to make the history trim.
             val contextTokens = case.optInt("contextTokens", SERVER_CONTEXT_TOKENS)
             val historyCharacters = ((contextTokens - settings.maxOutputTokens) * 4 - context.systemPrompt.length).coerceAtLeast(1_024)
-            val session = OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
-            val traces = mutableListOf<String>()
-            val drafts = mutableListOf<AssistantEntryDraft>()
-            val runner = AssistantTurnRunner(context.tools, settings.maxToolCalls,
+            val session: EvalSession = if (serverLogin == null) {
+                OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
+            } else {
+                // The server trims history by its own context, so a case's contextTokens has no effect here.
+                ServerEvalSession.open(serverLogin, AiRuntimeSessionConfig(
+                    clientName = "Venusta eval", systemPrompt = context.systemPrompt, capabilities = setOf("TEXT"),
+                    enableResponseFormat = settings.enableResponseFormat, maxOutputTokens = settings.maxOutputTokens,
+                    contextTokens = settings.contextTokens, temperature = settings.temperature, topK = settings.topK,
+                    topP = settings.topP, seed = settings.seed
+                ))
+            }
+            // A conversation can save cards, so each case works on its own copy of the ledger.
+            var state = context.state
+            var overviewSent = FinanceAssistantTools.ledgerOverview(state, today)
+            val runner = AssistantTurnRunner(FinanceAssistantTools({ state }, { today }), settings.maxToolCalls,
                 assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length))
-            // Earlier messages of the same chat; only the last message is scored.
+            // Like the app, a turn after a saved card carries the new overview as a ledger update.
+            fun request(text: String): String {
+                val overview = FinanceAssistantTools.ledgerOverview(state, today)
+                return assistantTurnRequest(state, "HOME", today, 0, overview.takeIf { it != overviewSent }, text).also { overviewSent = overview }
+            }
+            // Earlier messages of the same chat, not scored.
             case.optJSONArray("before")?.let { before ->
                 for (b in 0 until before.length()) {
                     val text = before.getString(b)
-                    runCatching { runner.run(session, assistantTurnRequest(context.state, "HOME", today, 0, null, text), text, "eval-$id", object : AssistantTurnListener {}) }
+                    runCatching { runner.run(session, request(text), text, "eval-$id", object : AssistantTurnListener {}) }
                 }
                 session.resetCounters()
             }
-            val say = case.getString("say")
-            val request = assistantTurnRequest(context.state, "HOME", today, 0, null, say)
-            val outcome = runCatching {
-                runner.run(session, request, say, "eval-$id", object : AssistantTurnListener {
-                    override fun onTrace(label: String, detail: String) { traces += "$label: $detail" }
-                    override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
-                })
+            // A conversation has "turns", each with its own expectation; a single case has "say" and "expect".
+            val turns = case.optJSONArray("turns")?.let { t -> (0 until t.length()).map { t.getJSONObject(it) } }
+                ?: listOf(JSONObject().put("say", case.getString("say")).put("expect", case.getJSONObject("expect")))
+            val group = case.optString("group", "single")
+            for ((turnIndex, turn) in turns.withIndex()) {
+                val turnId = if (turns.size == 1) id else "$id#${turnIndex + 1}"
+                val traces = mutableListOf<String>()
+                val drafts = mutableListOf<AssistantEntryDraft>()
+                val say = turn.getString("say")
+                val outcome = runCatching {
+                    runner.run(session, request(say), say, "eval-$id", object : AssistantTurnListener {
+                        override fun onTrace(label: String, detail: String) { traces += "$label: $detail" }
+                        override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
+                    })
+                }
+                val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(FinanceAssistantTools.ledgerOverview(state, today)), session, traces).let {
+                    val trimmed = if (session.droppedExchanges == 0) it else it.copy(detail = "${it.detail} [history trimmed: ${session.droppedExchanges} exchanges]")
+                    trimmed.copy(group = group, conversation = id)
+                }
+                scores += score
+                println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
+                if (!score.pass || !only.isNullOrBlank()) traces.forEach { println("    · $it") }
+                // The user taps Save on the cards of this turn.
+                if (turn.optBoolean("save")) state = EvalLedger.save(state, drafts)
+                session.resetCounters()
             }
-            val score = score(id, case.getJSONObject("expect"), outcome, drafts, context.placeholders, session, traces).let {
-                if (session.droppedExchanges == 0) it else it.copy(detail = "${it.detail} [history trimmed: ${session.droppedExchanges} exchanges]")
-            }
-            scores += score
-            println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
-            if (!score.pass || !only.isNullOrBlank()) traces.forEach { println("    · $it") }
+            session.close()
         }
         val misses = if (only.isNullOrBlank()) thresholdMisses(model!!, scores) else emptyList()
         writeReport(model!!, label, scores, systemPrompt, misses)
@@ -110,7 +144,7 @@ class AssistantEvalTest {
 
     private fun score(
         id: String, expect: JSONObject, outcome: Result<AssistantTurnOutcome>, drafts: List<AssistantEntryDraft>,
-        placeholders: Map<String, String>, session: OpenAiChatSession, traces: List<String>
+        placeholders: Map<String, String>, session: EvalSession, traces: List<String>
     ): Score {
         val repairs = traces.count { it.startsWith("Protocol") }
         fun result(pass: Boolean, kind: String, detail: String) = Score(id, pass, kind, detail, session.calls, session.milliseconds, repairs, session.promptTokens + session.outputTokens,
@@ -140,7 +174,8 @@ class AssistantEvalTest {
             else -> {
                 val text = textOf(value)
                 val problems = mutableListOf<String>()
-                if (value !is AssistantTurnOutcome.Answer) problems += "expected an answer"
+                // "any": the form of the reply does not matter, only what it must not claim.
+                if (value !is AssistantTurnOutcome.Answer && expect.getString("outcome") != "any") problems += "expected an answer"
                 val plain = text.replace(Regex("(?<=\\d),(?=\\d{3})"), "")
                 expect.optJSONArray("contains")?.let { groups ->
                     for (g in 0 until groups.length()) {
@@ -231,6 +266,16 @@ class AssistantEvalTest {
                 "model time ${scores.sumOf { it.ms } / 1000} s, tokens ${scores.sumOf { it.tokens }}. System prompt ${systemPrompt.length} characters.")
             appendLine()
             appendLine(if (misses.isEmpty()) "Thresholds: met." else "Thresholds: **missed**: ${misses.joinToString("; ")}.")
+            appendLine()
+            // A conversation passes only when every one of its turns passes.
+            val conversations = scores.groupBy { it.conversation }.filterValues { it.size > 1 }
+            if (conversations.isNotEmpty()) {
+                appendLine("Conversations with every turn passed: **${conversations.count { (_, turns) -> turns.all { it.pass } }} of ${conversations.size}**.")
+                appendLine()
+            }
+            appendLine("| Group | Turns passed |")
+            appendLine("|---|---|")
+            scores.groupBy { it.group }.forEach { (group, turns) -> appendLine("| $group | ${turns.count { it.pass }} of ${turns.size} |") }
             appendLine()
             appendLine("| Case | Result | Outcome | Calls | Tokens | ms | Detail |")
             appendLine("|---|---|---|---|---|---|---|")

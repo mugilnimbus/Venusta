@@ -23,10 +23,12 @@ MODELS = ["google/gemma-4-e2b", "gemma-4-e4b-it", "gemma-4-26b-a4b-it-qat"]
 GRADLEW = str(ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew"))
 
 
-def eval_run(model: str, label: str, base_url: str, only: str | None = None) -> Path:
+def eval_run(model: str, label: str, base_url: str, only: str | None = None, server_session: Path | None = None) -> Path:
     env = {**os.environ, "VENUSTA_EVAL_MODEL": model, "VENUSTA_EVAL_LABEL": label, "VENUSTA_EVAL_URL": base_url}
     if only:
         env["VENUSTA_EVAL_ONLY"] = only
+    if server_session:
+        env["VENUSTA_EVAL_SERVER_SESSION"] = str(server_session.resolve())
     # A missed threshold fails the test task; the report is still written, so the exit code is not used here.
     subprocess.run([GRADLEW, ":app:testDebugUnitTest", "--tests", "*AssistantEvalTest*", "--rerun",
                     "--dependency-verification=strict", "-q"], cwd=ANDROID, env=env,
@@ -84,6 +86,9 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=MODELS)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--url", default=os.environ.get("VENUSTA_EVAL_URL", "http://127.0.0.1:1234/v1"))
+    parser.add_argument("--server-session", type=Path,
+                        help="run through a Venusta server, with the sign-in file from bench/server_login.py; "
+                             "--models then names the model that the server runs")
     parser.add_argument("--from-reports", type=Path, help="summarise the reports of an earlier run in var/bench/<run id> instead of running")
     args = parser.parse_args()
     if args.from_reports:
@@ -93,16 +98,17 @@ def main() -> None:
     out = ROOT / "var/bench" / run_id
     out.mkdir(parents=True, exist_ok=True)
     env = environment(args.models)
+    env["path"] = "server" if args.server_session else "lm-studio"
     (out / "environment.json").write_text(json.dumps(env, indent=2))
     first_case = json.loads(CASES.read_text())[0]["id"]
 
     results = []
     for model in args.models:
         print(f"{model}: warm-up", flush=True)
-        eval_run(model, f"bench-{run_id}-warmup", args.url, only=first_case)
+        eval_run(model, f"bench-{run_id}-warmup", args.url, only=first_case, server_session=args.server_session)
         runs = []
         for index in range(1, args.runs + 1):
-            report = eval_run(model, f"bench-{run_id}-{index}", args.url)
+            report = eval_run(model, f"bench-{run_id}-{index}", args.url, server_session=args.server_session)
             shutil.copy(report, out / report.name)
             rows = parse(report)
             runs.append(rows)
@@ -110,7 +116,7 @@ def main() -> None:
         results.append(summarise(model, runs))
 
     table = render(env, results, args)
-    target = ROOT / "bench/results" / f"{env['app_version']}.md"
+    target = results_file(env)
     target.write_text(table)
     (out / "results.md").write_text(table)
     print(table)
@@ -131,8 +137,14 @@ def from_reports(args: argparse.Namespace) -> None:
             counts.append(len(valid))
     args.runs = "/".join(str(c) for c in counts)
     table = render(env, results, args)
-    (ROOT / "bench/results" / f"{env['app_version']}.md").write_text(table)
+    results_file(env).write_text(table)
     print(table)
+
+
+def results_file(env: dict) -> Path:
+    """LM Studio results and results through a Venusta server are kept apart."""
+    suffix = "-server" if env.get("path") == "server" else ""
+    return ROOT / "bench/results" / f"{env['app_version']}{suffix}.md"
 
 
 def summarise(model: str, runs: list[list[dict]]) -> dict:
@@ -156,8 +168,9 @@ def summarise(model: str, runs: list[list[dict]]) -> dict:
 
 
 def render(env: dict, results: list[dict], args: argparse.Namespace) -> str:
+    server = env.get("path") == "server"
     lines = [
-        f"# Assistant benchmark: Venusta {env['app_version']}",
+        f"# Assistant benchmark: Venusta {env['app_version']}{' through a Venusta server' if server else ''}",
         "",
         f"{env['cpu']} · {env['memory_gb']} GB RAM · {env['gpu']} · {env['os']} · commit {env['commit']} · "
         f"prompt version {env['prompt_version']} · cases {env['cases_sha256']} · {args.runs} runs per model",
@@ -172,10 +185,12 @@ def render(env: dict, results: list[dict], args: argparse.Namespace) -> str:
             f"{'✅ met' if r['meets'] else '❌ missed'} | {'✅' if r['reproduces'] else '❌ runs differ by more than 2 cases'} |")
     lines += [
         "",
-        "Turn time is one golden case: every model call and tool call of that turn, measured at the API. "
+        "Turn time is one scored turn: every model call and tool call of that turn, measured at the API. "
         "The served model, its quantisation and the GPU decide it; a phone is slower.",
         "",
-        "Reproduce: `uv run bench/run.py` with LM Studio serving the models at `http://127.0.0.1:1234/v1` (bench/README.md).",
+        ("Reproduce: `uv run bench/server_login.py`, then `uv run bench/run.py --server-session var/bench/server-session.json "
+         "--models <the server's active model>`. The server's own model settings apply (bench/README.md)." if server else
+         "Reproduce: `uv run bench/run.py` with LM Studio serving the models at `http://127.0.0.1:1234/v1` (bench/README.md)."),
         "",
     ]
     return "\n".join(lines)

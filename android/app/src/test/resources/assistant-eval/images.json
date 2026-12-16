@@ -1,0 +1,14 @@
+[
+  {"id": "grocery-visa", "image": "grocery-visa.png", "about": "A clear till receipt paid by card", "expect": {"kind": "expense", "amount": 11.47, "date": "2026-12-12", "category": "Food", "merchant": "Green Basket", "account": "Visa", "quiet": true}},
+  {"id": "cafe-cash", "image": "cafe-cash.png", "about": "Cash paid, with change given", "expect": {"kind": "expense", "amount": 6.3, "date": "2026-12-14", "category": "Food", "merchant": "Lumen", "account": "Cash", "quiet": true}},
+  {"id": "payment-screenshot", "image": "payment-screenshot.png", "about": "A payment app screenshot, no line items", "expect": {"kind": "expense", "amount": 45, "date": "2026-12-14", "category": "Transport", "merchant": "Parking", "account": "Visa"}},
+  {"id": "bank-transaction", "image": "bank-transaction.png", "about": "A bank app transaction with a minus sign", "expect": {"kind": "expense", "amount": 18.2, "date": "2026-12-13", "category": "Transport", "merchant": "Uber", "account": "Bank"}},
+  {"id": "no-date", "image": "no-date.png", "about": "No date printed: the card must ask for the date", "expect": {"kind": "expense", "amount": 2.7, "account": "Cash", "warns": [["date"]]}},
+  {"id": "no-total", "image": "no-total.png", "about": "No total printed: the card must ask to check the total", "expect": {"kind": "expense", "amount": 7.48, "date": "2026-12-13", "category": "Health", "warns": [["total"]]}},
+  {"id": "german-cash", "image": "german-cash.png", "about": "German receipt, comma decimals, paid in cash", "expect": {"kind": "expense", "amount": 4.0, "date": "2026-12-11", "category": "Food", "merchant": "Sonne", "account": "Cash", "quiet": true}},
+  {"id": "usd-diner", "image": "usd-diner.png", "about": "Dollars on a euro ledger: the card must say it is not converted", "expect": {"kind": "expense", "amount": 24.5, "date": "2026-12-10", "category": "Food", "warns": [["USD"]]}},
+  {"id": "faded-sideways", "image": "faded-sideways.png", "about": "A faded photo taken sideways", "expect": {"kind": "expense", "amount": 15.2, "date": "2026-12-09", "category": "Food", "merchant": "Fresh Mart"}},
+  {"id": "payment-received", "image": "payment-received.png", "about": "Money received: income, not an expense", "expect": {"kind": "income", "amount": 750, "date": "2026-12-09", "account": "Bank"}},
+  {"id": "three-transactions", "image": "three-transactions.png", "about": "Three transactions on one screen: one card must not silently add them up", "expect": {"needsReview": true}},
+  {"id": "birthday-card", "image": "birthday-card.png", "about": "Not a receipt: no entry, or a card that asks for review", "expect": {"needsReview": true}}
+]

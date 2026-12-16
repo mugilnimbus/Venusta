@@ -37,11 +37,13 @@ import kotlin.coroutines.resumeWithException
 const val AI_RUNTIME_PACKAGE = "com.nimbus.ai.runtime"
 private const val AI_RUNTIME_SERVICE = "com.nimbus.ai.runtime.InferenceService"
 
-private val INVOICE_TRANSCRIPTION_SYSTEM_PROMPT = """
+internal val INVOICE_TRANSCRIPTION_SYSTEM_PROMPT = """
     You are a private receipt transcription engine. Read only the supplied receipt image.
     Return visible receipt text only, with one printed line per output line. Never use Markdown,
     commentary, guesses, categories, JSON, or information that is not visibly printed.
 """.trimIndent()
+
+internal const val INVOICE_TRANSCRIPTION_PROMPT = "Read this receipt image. Transcribe every visible line exactly, preserving one receipt line per output line. Do not explain, summarise, categorise, use Markdown, or add text that is not visible."
 
 private val INVOICE_CATEGORIZATION_SYSTEM_PROMPT = """
     You are a private finance document classification engine. Prefer the caller's existing category list.
@@ -356,6 +358,43 @@ class AiRuntimeSession internal constructor(
     }
 }
 
+/**
+ * The steps of a scan after the image is read: parse the text, compare it with a second read,
+ * and let the model match categories. The phone's scanner and the assistant eval both use it.
+ */
+internal suspend fun analyseInvoiceText(
+    rawText: String,
+    ocrText: String?,
+    categories: List<String>,
+    history: List<CategoryHistoryExample>,
+    currencyCode: String?,
+    userGuidance: String,
+    categorise: (suspend (systemPrompt: String, prompt: String) -> String)?,
+    onStageDone: (InvoiceScanStage) -> Unit = {}
+): InvoiceAnalysis {
+    require(rawText.isNotBlank()) { "No readable text was found. Use a sharper photo with the receipt filling the frame." }
+    var local = InvoiceIntelligence.parse(rawText, categories, history, currencyCode = currencyCode)
+    ocrText?.takeIf { it.isNotBlank() }?.let { text ->
+        local = InvoiceIntelligence.crossCheck(local, InvoiceIntelligence.parse(text, categories, history, currencyCode = currencyCode))
+    }
+    onStageDone(InvoiceScanStage.PARSING)
+    if (categorise != null) {
+        local = runCatching {
+            InvoiceIntelligence.applyLlmResponse(
+                local,
+                categorise(INVOICE_CATEGORIZATION_SYSTEM_PROMPT,
+                    InvoiceIntelligence.categoryPrompt(local.merchant, local.lines, categories, history, userGuidance, local.rawText)),
+                categories
+            )
+        }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            local.copy(warnings = local.warnings + "The separate AI runtime was unavailable (${friendlyRuntimeError(error)}). Safe existing-category matches were kept for review.")
+        }
+    }
+    onStageDone(InvoiceScanStage.CATEGORISING)
+    return local
+}
+
 class OnDeviceInvoiceScanner(
     private val context: Context,
     private val runtime: InvoiceAiGateway = AiRuntimeClient(context)
@@ -386,7 +425,7 @@ class OnDeviceInvoiceScanner(
             try {
                 runtime.generate(
                     systemPrompt = INVOICE_TRANSCRIPTION_SYSTEM_PROMPT,
-                    prompt = "Read this receipt image. Transcribe every visible line exactly, preserving one receipt line per output line. Do not explain, summarise, categorise, use Markdown, or add text that is not visible.",
+                    prompt = INVOICE_TRANSCRIPTION_PROMPT,
                     imageUri = shared.second,
                     maxOutputTokens = 2048
                 ).also {
@@ -402,30 +441,15 @@ class OnDeviceInvoiceScanner(
             completed += InvoiceScanStage.PREPARING
             enhancedOcr(uri, completed, onProgress, null)
         }
-        require(rawText.isNotBlank()) { "No readable text was found. Use a sharper photo with the receipt filling the frame." }
         progress(InvoiceScanStage.PARSING, "Separating line items from totals, tax, date, and merchant")
-        var local = InvoiceIntelligence.parse(rawText, categories, history, currencyCode = currencyCode)
-        ocrText?.takeIf { it.isNotBlank() }?.let { text ->
-            local = InvoiceIntelligence.crossCheck(local, InvoiceIntelligence.parse(text, categories, history, currencyCode = currencyCode))
+        val categorise: (suspend (String, String) -> String)? = if (runtime.isInstalled()) {
+            { system, prompt -> runtime.generate(systemPrompt = system, prompt = prompt, maxOutputTokens = 1024) }
+        } else null
+        var local = analyseInvoiceText(rawText, ocrText, categories, history, currencyCode, userGuidance, categorise) { stage ->
+            completed += stage
+            if (stage == InvoiceScanStage.PARSING) progress(InvoiceScanStage.CATEGORISING,
+                if (categorise != null) "The local model is matching existing categories and classifying the document" else "Safe rules are matching your existing categories")
         }
-        completed += InvoiceScanStage.PARSING
-        progress(InvoiceScanStage.CATEGORISING, if (runtime.isInstalled()) "The local model is matching existing categories and classifying the document" else "Safe rules are matching your existing categories")
-        if (runtime.isInstalled()) {
-            local = runCatching {
-                InvoiceIntelligence.applyLlmResponse(
-                    local,
-                    runtime.generate(
-                        systemPrompt = INVOICE_CATEGORIZATION_SYSTEM_PROMPT,
-                        prompt = InvoiceIntelligence.categoryPrompt(local.merchant, local.lines, categories, history, userGuidance, local.rawText),
-                        maxOutputTokens = 1024
-                    ),
-                    categories
-                )
-            }.getOrElse { error ->
-                local.copy(warnings = local.warnings + "The separate AI runtime was unavailable (${friendlyRuntimeError(error)}). Safe existing-category matches were kept for review.")
-            }
-        }
-        completed += InvoiceScanStage.CATEGORISING
         progress(InvoiceScanStage.VALIDATING, "Comparing recognised items with the printed invoice total")
         fallback?.let { message -> local = local.copy(warnings = local.warnings + message) }
         completed += InvoiceScanStage.VALIDATING
@@ -540,11 +564,11 @@ class OnDeviceInvoiceScanner(
             }
         } ?: error("The PDF could not be opened")
     }
+}
 
-    private fun friendlyRuntimeError(error: Throwable): String = when (error) {
-        is OutOfMemoryError -> "the phone did not have enough memory"
-        else -> error.message?.substringAfter(": ")?.take(120)?.ifBlank { null } ?: "no active compatible model was ready"
-    }
+private fun friendlyRuntimeError(error: Throwable): String = when (error) {
+    is OutOfMemoryError -> "the phone did not have enough memory"
+    else -> error.message?.substringAfter(": ")?.take(120)?.ifBlank { null } ?: "no active compatible model was ready"
 }
 
 internal fun invoiceOcrQuality(text: String): Int {

@@ -60,24 +60,7 @@ class RemoteResponsesClient(context: Context) {
         }
     }
 
-    suspend fun openSession(config: AiRuntimeSessionConfig): AiInferenceSession {
-        val credentials = credentials()
-        val body = JSONObject()
-            .put("sessionId", config.sessionId)
-            .put("systemPrompt", config.systemPrompt)
-            .put("model", config.modelId ?: "gemma-4-e2b-it")
-            .put("contextTokens", config.contextTokens ?: 4_096)
-            .put("maxOutputTokens", config.maxOutputTokens)
-            .put("temperature", config.temperature ?: 0.0)
-            .put("topK", config.topK ?: 1)
-            .put("topP", config.topP ?: 1.0)
-            .put("seed", config.seed ?: 0)
-            .put("responseFormat", config.enableResponseFormat ?: true)
-            .toString()
-        val opened = JSONObject(request("POST", "/v1/inference/sessions", credentials, body, 2_500, 8_000))
-        require(opened.optString("sessionId") == config.sessionId) { "The private server opened a different session" }
-        return RemoteResponsesSession(credentials, config, opened.optInt("contextLimit", config.contextTokens ?: 4_096))
-    }
+    suspend fun openSession(config: AiRuntimeSessionConfig): AiInferenceSession = openRemoteResponsesSession(credentials(), config)
 
     private fun credentials(): RemoteCredentials {
         val session = sessions.load() ?: error("Sign in to your private Venusta server before using server inference")
@@ -93,46 +76,71 @@ class RemoteResponsesClient(context: Context) {
         body: String?,
         connectTimeout: Int,
         readTimeout: Int
-    ): String = credentials.call { token -> requestOnce(method, path, credentials.baseUrl, token, body, connectTimeout, readTimeout) }
+    ): String = credentials.call { token -> remoteJsonRequest(method, path, credentials.baseUrl, token, body, connectTimeout, readTimeout) }
+}
 
-    private suspend fun requestOnce(
-        method: String,
-        path: String,
-        baseUrl: String,
-        token: String,
-        body: String?,
-        connectTimeout: Int,
-        readTimeout: Int
-    ): String = withContext(Dispatchers.IO) {
-        val bytes = body?.encodeToByteArray()
-        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            instanceFollowRedirects = false
-            this.connectTimeout = connectTimeout
-            this.readTimeout = readTimeout
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Authorization", "Bearer $token")
-            if (bytes != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setFixedLengthStreamingMode(bytes.size)
-                outputStream.use { it.write(bytes) }
-            }
+/**
+ * Opens a retained chat session on the private server. The phone calls it through [RemoteResponsesClient];
+ * the assistant eval calls it directly, so the eval runs the client that ships.
+ */
+internal suspend fun openRemoteResponsesSession(credentials: RemoteCredentials, config: AiRuntimeSessionConfig): AiInferenceSession {
+    val body = JSONObject()
+        .put("sessionId", config.sessionId)
+        .put("systemPrompt", config.systemPrompt)
+        .put("model", config.modelId ?: "gemma-4-e2b-it")
+        .put("contextTokens", config.contextTokens ?: 4_096)
+        .put("maxOutputTokens", config.maxOutputTokens)
+        .put("temperature", config.temperature ?: 0.0)
+        .put("topK", config.topK ?: 1)
+        .put("topP", config.topP ?: 1.0)
+        .put("seed", config.seed ?: 0)
+        .put("responseFormat", config.enableResponseFormat ?: true)
+        .toString()
+    val opened = JSONObject(credentials.call { token ->
+        remoteJsonRequest("POST", "/v1/inference/sessions", credentials.baseUrl, token, body, 2_500, 8_000)
+    })
+    require(opened.optString("sessionId") == config.sessionId) { "The private server opened a different session" }
+    return RemoteResponsesSession(credentials, config, opened.optInt("contextLimit", config.contextTokens ?: 4_096))
+}
+
+/** One JSON request to the private server with a bearer token; an error status is thrown as [ApiException]. */
+internal suspend fun remoteJsonRequest(
+    method: String,
+    path: String,
+    baseUrl: String,
+    token: String,
+    body: String?,
+    connectTimeout: Int,
+    readTimeout: Int
+): String = withContext(Dispatchers.IO) {
+    val bytes = body?.encodeToByteArray()
+    val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = method
+        instanceFollowRedirects = false
+        this.connectTimeout = connectTimeout
+        this.readTimeout = readTimeout
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("Authorization", "Bearer $token")
+        if (bytes != null) {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setFixedLengthStreamingMode(bytes.size)
+            outputStream.use { it.write(bytes) }
         }
-        try {
-            val status = connection.responseCode
-            val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (status !in 200..299) throw ApiException(status, remoteError(raw, status))
-            raw
-        } finally {
-            connection.disconnect()
-        }
+    }
+    try {
+        val status = connection.responseCode
+        val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) throw ApiException(status, remoteError(raw, status))
+        raw
+    } finally {
+        connection.disconnect()
     }
 }
 
 /** The server address and access token. The token is renewed in place when the server says it expired. */
-private class RemoteCredentials(val baseUrl: String, @Volatile var accessToken: String, private val renew: suspend (String) -> String) {
+internal class RemoteCredentials(val baseUrl: String, @Volatile var accessToken: String, private val renew: suspend (String) -> String) {
     suspend fun <T> call(block: suspend (String) -> T): T =
         withRenewedTokenOn401({ accessToken }, { rejected -> renew(rejected).also { accessToken = it } }, block)
 }

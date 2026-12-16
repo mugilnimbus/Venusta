@@ -24,20 +24,20 @@ class OpenAiChatSession(
     private val jsonMode: Boolean = true,
     /** Characters of history that fit the context; null keeps everything. */
     private val historyCharacters: Int? = null
-) : AiInferenceSession {
+) : EvalSession {
     override val sessionId: String = java.util.UUID.randomUUID().toString()
     private val system = JSONObject().put("role", "system").put("content", systemPrompt)
     /** One user message and the model's reply per model call. */
     private val exchanges = mutableListOf<List<JSONObject>>()
-    var droppedExchanges = 0
+    override var droppedExchanges = 0
         private set
-    var calls = 0
+    override var calls = 0
         private set
-    var promptTokens = 0
+    override var promptTokens = 0
         private set
-    var outputTokens = 0
+    override var outputTokens = 0
         private set
-    var milliseconds = 0L
+    override var milliseconds = 0L
         private set
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse =
@@ -51,7 +51,7 @@ class OpenAiChatSession(
     override suspend fun close() {}
 
     /** Starts counting again, so earlier unscored turns do not count toward the scored one. */
-    fun resetCounters() { calls = 0; promptTokens = 0; outputTokens = 0; milliseconds = 0 }
+    override fun resetCounters() { calls = 0; promptTokens = 0; outputTokens = 0; milliseconds = 0 }
 
     private fun messages(user: JSONObject): JSONArray {
         val items = exchanges.flatten() + user

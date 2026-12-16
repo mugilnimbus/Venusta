@@ -54,6 +54,19 @@ object EvalLedger {
     )
 
     /**
+     * [state] after the user taps Save on [drafts]. The eval saves only expense and income cards.
+     * A card of another kind is a wrong answer in a save turn, and that turn already fails.
+     */
+    fun save(state: FinanceState, drafts: List<com.venusta.app.AssistantEntryDraft>): FinanceState = state.copy(
+        transactions = state.transactions + drafts.filter {
+            it.kind == com.venusta.app.AssistantEntryKind.EXPENSE || it.kind == com.venusta.app.AssistantEntryKind.INCOME
+        }.mapIndexed { index, draft ->
+            Transaction("saved-${state.transactions.size + index}", draft.amountMinor, draft.type, draft.category, draft.accountId,
+                draft.date.toEpochDay(), draft.note)
+        }
+    )
+
+    /**
      * The same ledger with 36 more accounts, 40 in all. The overview lists 30, so Wallet 27 to Wallet 36
      * are only in the tools. Wallet n holds n × 1000 + 7 euros, so each balance is easy to tell apart.
      */

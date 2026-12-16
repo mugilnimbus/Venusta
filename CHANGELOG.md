@@ -43,6 +43,9 @@ Each version lists what was added, changed, fixed and removed.
 - The assistant keeps an encrypted trace of each turn on the phone: model, prompt version, settings, tools, tokens, time, and whether you saved, undid or corrected the result. Clearing the chat deletes it. Settings shows tokens per turn and the correction rate.
 - The assistant eval has pass thresholds for each model; a run that misses one fails. `bench/run.py` runs it on every model and writes the results.
 - JSON fixtures in `docs/protocol/` that the phone and server tests both read, so the two sides cannot drift apart.
+- The assistant eval scores conversations: corrections, follow-up questions, answers to the assistant's questions, saved entries, topic changes, typos, other languages and refused requests. 71 cases, 92 scored turns.
+- The assistant eval can run through a real Venusta server with the phone's own client (`bench/server_login.py`, `bench/run.py --server-session`).
+- An image eval reads 12 made-up receipts and screenshots with the phone's own transcription prompt, parser and category match, and checks the card and its warnings.
 
 ### Changed
 
