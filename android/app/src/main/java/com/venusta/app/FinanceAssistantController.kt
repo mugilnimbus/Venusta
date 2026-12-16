@@ -30,6 +30,7 @@ data class AssistantUiMessage(
     val id: String,
     val role: AssistantMessageRole,
     val text: String,
+    /** The model's answer quotes only numbers that came from the ledger tools. App-written messages leave it false. */
     val authoritative: Boolean = false,
     /** The record this message saved; the chat shows it as a card that opens the record for editing. */
     val saved: SavedRecordRef? = null,
@@ -73,6 +74,21 @@ data class AssistantUiState(
     val traceSummary: AssistantTraceSummary = AssistantTraceSummary(0, 0, 0, 0, 0)
 ) {
     val inferenceAvailable: Boolean get() = runtimeInstalled || remoteConfigured
+}
+
+/** Where the assistant runs, for the chat header: "Your server" or "This phone · Gemma 4 E2B". */
+fun AssistantUiState.engineLine(): String {
+    val backend = telemetry.backend
+    return when {
+        // The server keeps its model name private, so the app does not guess one.
+        backend.startsWith("Private server") -> "Your server"
+        backend.isNotBlank() && backend != "Not connected" -> "This phone · " + telemetry.modelName
+        !inferenceAvailable -> "Not set up"
+        settings.inferenceLocation == FinanceAssistantInferenceLocation.ON_DEVICE -> "This phone"
+        settings.inferenceLocation == FinanceAssistantInferenceLocation.PRIVATE_SERVER -> "Your server"
+        remoteConfigured -> "Your server, or this phone when it is offline"
+        else -> "This phone"
+    }
 }
 
 data class AssistantTraceEvent(
@@ -266,7 +282,7 @@ class FinanceAssistantController(
                 val now = System.currentTimeMillis()
                 changeTraces { AssistantTraces.saved(it, turnId, record?.id, messageId, now) }
             }
-            addAssistantMessage(text, authoritative = saved, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(text, records = it) }, id = messageId)
+            addAssistantMessage(text, authoritative = false, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(text, records = it) }, id = messageId)
         }
     }
 
@@ -274,7 +290,7 @@ class FinanceAssistantController(
     private suspend fun applySetting(change: AssistantSettingChange) {
         val applied = settingApplier?.invoke(change.key, change.after) == true
         val text = if (applied) change.doneText() else "Venusta could not change ${change.label}."
-        addAssistantMessage(text, authoritative = applied, undo = if (applied) AssistantUndo(text, settingKey = change.key, settingBefore = change.before, settingAfter = change.after) else null)
+        addAssistantMessage(text, authoritative = false, undo = if (applied) AssistantUndo(text, settingKey = change.key, settingBefore = change.before, settingAfter = change.after) else null)
     }
 
     fun undoFor(messageId: String): AssistantUndo? = _state.value.messages.firstOrNull { it.id == messageId }?.undo
@@ -338,7 +354,7 @@ class FinanceAssistantController(
                     val draft = invoiceDraft(analysis, uri, financeState)
                     _state.value = _state.value.copy(entryDrafts = listOf(draft))
                     addAssistantMessage(entryReadyMessage(draft) { money(it, financeState.currencyCode) } +
-                        if (draft.canSaveDirectly) "" else " Some details need your review first.", authoritative = true)
+                        if (draft.canSaveDirectly) "" else " Some details need your review first.", authoritative = false)
                 }.onFailure { failure ->
                     if (failure is CancellationException) throw failure
                     addAssistantMessage(failure.message ?: "This invoice could not be read. Try a sharper photo.", false)
@@ -395,7 +411,8 @@ class FinanceAssistantController(
         val config = AiRuntimeSessionConfig(
             clientName = "Venusta assistant",
             systemPrompt = assistantSystemPrompt(settings, overview),
-            modelId = "gemma-4-e2b-it",
+            // No model id: Nimbus AI runs the model chosen there (E2B or E4B). The server picks its own.
+            modelId = null,
             capabilities = setOf("TEXT"),
             enableMtp = settings.enableMtp,
             enableResponseFormat = settings.enableResponseFormat,
@@ -410,7 +427,7 @@ class FinanceAssistantController(
         val opened = when (settings.inferenceLocation) {
             FinanceAssistantInferenceLocation.ON_DEVICE -> {
                 require(runtime.isInstalled()) { "Install or open Nimbus AI to use on-device inference" }
-                trace("Session", "Opening retained on-device Gemma 4 E2B session")
+                trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
                 runtime.openSession(config)
             }
             FinanceAssistantInferenceLocation.PRIVATE_SERVER -> {
@@ -446,7 +463,7 @@ class FinanceAssistantController(
                         remoteAttempt?.exceptionOrNull()?.message
                             ?: "Install Nimbus AI or sign in to a private Venusta server"
                     }
-                    trace("Session", "Opening retained on-device Gemma 4 E2B session")
+                    trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
                     runtime.openSession(config)
                 }
             }
@@ -541,7 +558,7 @@ class FinanceAssistantController(
                 val cards = outcome.drafts.filter { it.setting == null }
                 _state.value = _state.value.copy(entryDrafts = cards)
                 outcome.drafts.mapNotNull { it.setting }.forEach { applySetting(it) }
-                if (cards.isNotEmpty()) addAssistantMessage(entriesReadyMessage(cards) { money(it, financeState.currencyCode) }, authoritative = true)
+                if (cards.isNotEmpty()) addAssistantMessage(entriesReadyMessage(cards) { money(it, financeState.currencyCode) }, authoritative = false)
                 outcome.question?.let { addAssistantMessage(it, false) }
             }
         }

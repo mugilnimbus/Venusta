@@ -258,7 +258,11 @@ fun SettingsScreen(
                         registerMode = link.inviteCode != null
                         authDialog = true
                     } else {
-                        message = "This QR is for a new account. Sign out before using it on this phone."
+                        message = when {
+                            link.inviteCode != null -> "This QR creates a new account. Sign out before using it on this phone."
+                            viewModel.serverUrl().trimEnd('/') == link.serverUrl.trimEnd('/') -> "This phone is already connected to this server."
+                            else -> "This QR is for another server address. Sign out, then scan it again to sign in there."
+                        }
                     }
                 }
                 is GroupInviteLink -> {

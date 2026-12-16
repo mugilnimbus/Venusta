@@ -234,7 +234,7 @@ fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(auroraGradient(), CircleShape))
                     Spacer(Modifier.width(8.dp))
-                    Text("TODAY · CALCULATED BY VENUSTA", style = MaterialTheme.typography.labelSmall, color = accents.muted, letterSpacing = .6.sp)
+                    Text("TODAY", style = MaterialTheme.typography.labelSmall, color = accents.muted, letterSpacing = .6.sp)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(

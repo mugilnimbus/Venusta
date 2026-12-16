@@ -92,6 +92,7 @@ class AssistantTurnRunner(
             session.sendUserMessageDetailed(message) { listener.onDelta(it) }.also { listener.onUsage(it.usage) }.text
 
         var raw = send(request)
+        val unsavedCards = runCatching { JSONObject(request).optJSONArray("unsaved_cards") }.getOrNull()
         var usedFinanceData = false
         val toolResults = StringBuilder()
         var awaitingToolCorrection = false
@@ -153,7 +154,7 @@ class AssistantTurnRunner(
                     listener.onTrace("Tool", "${directive.name} ${directive.arguments.toString().take(200)}")
                     listener.onToolCall(directive.name, directive.arguments)
                     val result = withContext(Dispatchers.IO) { tools.execute(conversationId, directive.name, directive.arguments) }
-                    val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
+                    val delivered = withUnsavedCardHint(directive.name, compactAssistantToolResult(result.resultJson, toolResultLimit), unsavedCards)
                     val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                     val draft = result.draft?.takeIf { status == "OK" }
                     listener.onToolDone(directive.name, directive.arguments, delivered.length, status)
@@ -184,8 +185,29 @@ class AssistantTurnRunner(
         error("The assistant exceeded the safe tool-call limit")
     }
 
-    private companion object {
+    companion object {
+        /**
+         * A search of the ledger cannot find a card that is not saved yet. When it finds nothing while cards
+         * wait, the result says so, so the model corrects the card instead of asking the user to start again.
+         */
+        internal fun withUnsavedCardHint(tool: String, delivered: String, unsavedCards: org.json.JSONArray?): String {
+            if (unsavedCards == null || unsavedCards.length() == 0) return delivered
+            val json = runCatching { JSONObject(delivered) }.getOrNull() ?: return delivered
+            val emptySearch = tool == "find_activity" && json.optString("status") == "OK" &&
+                json.optJSONObject("data")?.optInt("recordCount", -1) == 0
+            val missingRef = tool in setOf("edit_entry", "delete_entry") &&
+                json.optJSONObject("error")?.optString("code") in setOf("NOT_FOUND", "MISSING_ARGUMENT")
+            if (!emptySearch && !missingRef) return delivered
+            return json.put(
+                "unsaved_cards_note",
+                "No saved entry matches. The user likely means an unsaved card: " +
+                    (0 until unsavedCards.length()).joinToString("; ") { unsavedCards.optString(it) } +
+                    ". To change a card, call its add tool again with every value and the change."
+            ).toString()
+        }
+
+
         /** Cards one message can prepare; more is almost certainly a loop. */
-        const val MAX_ENTRIES_PER_TURN = 8
+        private const val MAX_ENTRIES_PER_TURN = 8
     }
 }

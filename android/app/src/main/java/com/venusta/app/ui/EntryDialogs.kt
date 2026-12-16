@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Label
+import com.venusta.app.InvoiceIntelligence
 import com.venusta.app.ui.theme.VenustaVisuals
 import androidx.compose.ui.text.style.TextAlign
 import com.venusta.app.data.LoanDirection
@@ -374,6 +375,7 @@ fun SharedEntryEditorSheet(group: FriendGroup, accounts: List<FinancialAccount>,
     var title by draft.remember("title") { mutableStateOf(existing?.title.orEmpty()) }
     var amount by draft.remember("amount") { mutableStateOf(existing?.let { minorInput(it.amountMinor) }.orEmpty()) }
     var category by draft.remember("category") { mutableStateOf(existing?.category ?: if (type == TransactionType.EXPENSE) expenseCategories.first() else incomeCategories.first()) }
+    var categoryPicked by draft.remember("categoryPicked") { mutableStateOf(existing != null) }
     var account by draft.remember("account") { mutableStateOf(existing?.account ?: accounts.firstOrNull { it.active }?.id ?: DEFAULT_BANK_ACCOUNT_ID) }
     var payer by draft.remember("payer") { mutableStateOf(existing?.paidBy ?: defaultSharedPayer(group.members, selfName)) }
     var selected by draft.remember("selected") { mutableStateOf(existing?.participants?.toSet() ?: group.members.toSet()) }
@@ -406,8 +408,12 @@ fun SharedEntryEditorSheet(group: FriendGroup, accounts: List<FinancialAccount>,
             }
             val memberChoices = remember(group.members) { group.members.map { PickerChoice(it, it, Icons.Default.Person) } }
             DetailsGroup {
-                TextLine(Icons.Default.Label, if (expense) "What" else "Source", title, { title = it.take(160) }, placeholder = if (expense) "Dinner" else "Refund", divider = false, isError = false)
-                CategoryLine(categories, category) { category = it }
+                TextLine(Icons.Default.Label, if (expense) "What" else "Source", title, { value ->
+                    title = value.take(160)
+                    // Until the person picks a category, follow the one the title names: "Electricity" is Bills.
+                    if (!categoryPicked) InvoiceIntelligence.categoryForTitle(title, categories)?.let { category = it }
+                }, placeholder = if (expense) "Dinner" else "Refund", divider = false, isError = false)
+                CategoryLine(categories, category) { category = it; categoryPicked = true }
                 ChoiceLine(if (expense) "Paid by" else "Received by", memberChoices, payer) { payer = it }
                 AccountLine("Account", accounts, account) { account = it }
                 DateLine(date) { date = it }

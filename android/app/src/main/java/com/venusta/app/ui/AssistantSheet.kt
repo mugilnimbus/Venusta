@@ -70,6 +70,7 @@ import com.venusta.app.AssistantEntryKind
 import com.venusta.app.AssistantEntrySource
 import com.venusta.app.AssistantMessageRole
 import com.venusta.app.AssistantUiState
+import com.venusta.app.engineLine
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.savedEntryView
@@ -146,7 +147,7 @@ fun FinanceAssistantSheet(
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text("Assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Private · numbers calculated by Venusta",
+                        state.engineLine(),
                         style = MaterialTheme.typography.labelMedium,
                         color = VenustaVisuals.accents.muted
                     )
@@ -206,7 +207,7 @@ fun FinanceAssistantSheet(
                                 Text(message.text, color = if (user) Color.White else MaterialTheme.colorScheme.onSurface)
                                 if (message.authoritative) Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(6.dp).background(auroraGradient(), CircleShape))
-                                    Text("  Calculated by Venusta", style = MaterialTheme.typography.labelSmall, color = VenustaVisuals.accents.muted)
+                                    Text("  Numbers checked against your records", style = MaterialTheme.typography.labelSmall, color = VenustaVisuals.accents.muted)
                                 }
                         }
                     }

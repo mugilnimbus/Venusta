@@ -140,7 +140,8 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
             AiRuntimeSessionConfig(
                 clientName = "Venusta invoice",
                 systemPrompt = systemPrompt,
-                modelId = "gemma-4-e2b-it",
+                // The model active in Nimbus AI reads the photo, as in chat.
+                modelId = null,
                 capabilities = if (imageUri == null) setOf("TEXT") else setOf("TEXT", "VISION"),
                 enableMtp = false,
                 maxOutputTokens = maxOutputTokens

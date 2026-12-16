@@ -342,6 +342,13 @@ object InvoiceIntelligence {
 
     private data class Suggestion(val category: String, val confidence: Float, val reason: String, val source: CategorySuggestionSource)
 
+    /** The category a short title such as "Electricity" clearly names, or null when nothing matches well. */
+    fun categoryForTitle(title: String, categories: List<String>): String? {
+        val allowed = normalizedCategories(categories)
+        if (title.isBlank() || allowed.isEmpty()) return null
+        return categorize(title, "", allowed, emptyList()).takeIf { it.confidence >= .76f }?.category
+    }
+
     private fun categorize(description: String, merchant: String, allowed: List<String>, history: List<CategoryHistoryExample>): Suggestion {
         val itemText = description.lowercase()
         val combinedText = "$merchant $description".lowercase()

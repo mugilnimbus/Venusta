@@ -52,6 +52,9 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Changed
 
+- On this phone, the assistant and invoice reading use the model chosen in Nimbus AI: Gemma 4 E2B or Gemma 4 E4B. They no longer ask for E2B by name.
+- The assistant header shows where it runs: "Your server" or "This phone · Gemma 4 E2B". It replaces "Private · numbers calculated by Venusta". In Automatic mode it shows when a chat fell back to the phone.
+- The chat label "Calculated by Venusta" is now "Numbers checked against your records". It shows only on the model's answers whose numbers all came from your ledger, not on messages the app writes itself. The Home card heading is now "TODAY".
 - The owner dashboard icon is the Venus logo.
 - The GitHub repository is `mugilnimbus/Venusta`. Old `Nimbus_Finance` links and clone addresses lead to it.
 - The on-device AI app is named Nimbus AI everywhere in Venusta. Its Android ID and contract package do not change.
@@ -77,6 +80,10 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- The group list showed a second minus sign, as in "You owe -€20.00". It now shows "You owe €20.00".
+- A new shared entry no longer saves as Food by default. Until you pick a category, it follows the title: "Electricity" becomes Bills.
+- When the assistant searches the ledger for a card that is not saved yet, or tries to edit one without a saved record, the result now names the unsaved cards and tells it to prepare the card again with the change.
+- Scanning a server QR while signed in said "This QR is for a new account" even when the QR had no invite. The message now says whether the phone is already on that server or must sign out to switch.
 - Each turn tells the model which cards are on screen and not saved, so a correction such as "no, make it 15" can replace the card. On gemma-4-e4b-it this is not yet a measured gain: 4 of 8 correction turns pass, as before, and the others still search the ledger until the tool limit.
 - A payment or bank screenshot reads the one amount on its own line ("€45.00", "-€18.20"). A masked card number ("Visa ***** 4821") and the year in a date are no longer read as the amount.
 - A screenshot with a "+" amount or "Payment received" is an income card. The model can no longer change it to an expense.
