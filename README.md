@@ -200,6 +200,24 @@ Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv]
 
 ## Assistant results
 
+Two benchmarks were run: first through LM Studio, then through a Venusta server with llama.cpp, which is how the server assistant runs now.
+
+### Through a Venusta server (llama.cpp)
+
+i7-13700K · 2× RTX 3080 Ti · llama.cpp · Venusta 1.0.0 · 92 scored turns · thinking on, budget 2,048 tokens · native tool calling · 3 runs
+
+| Model | Pass rate | Turn time p50 | p95 | Tokens per case | Thresholds |
+|---|---|---|---|---|---|
+| Gemma 4 26B A4B (QAT Q4_0) | 87 to 91 of 92 | 2.7 to 3.0 s | 7.3 to 9.5 s | 6,243 to 7,159 | ✅ met in all 3 runs |
+| Gemma 4 12B (QAT Q4_0) | 84 to 89 of 92 | 4.0 to 4.4 s | 11.3 to 12.3 s | 6,295 to 7,223 | ✅ met in all 3 runs |
+| Gemma 4 E4B (Q4_K_M) | 84 to 90 of 92 | 2.4 to 2.6 s | 5.5 to 6.8 s | 5,995 to 6,892 | ✅ met in all 3 runs |
+
+With thinking off, the 26B passed 81 of 92 at 1.1 s a turn. Thinking is on by default. The same file compares the older JSON-prompt and reply-schema formats.
+
+The full table, method and environment are in [bench/results/1.0.0-server.md](bench/results/1.0.0-server.md).
+
+### Through LM Studio
+
 i7-13700K · 2× RTX 3080 Ti · LM Studio · Venusta 1.0.0 · 37 golden cases · thinking off · 3 runs
 
 | Model | Pass rate | Turn time p50 | p95 | JSON repairs per case | Tokens per case | Thresholds |
