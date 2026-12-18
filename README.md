@@ -105,8 +105,8 @@ Pushing a version tag runs the [release workflow](.github/workflows/release.yml)
 2. Tag the commit and push the tag:
 
    ```bash
-   git tag -a v1.2.1 -m "Venusta 1.2.1"
-   git push origin v1.2.1
+   git tag -a v1.2.3 -m "Venusta 1.2.3"
+   git push origin v1.2.3
    ```
 
 The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`, `VENUSTA_KEYSTORE_PASSWORD`, `VENUSTA_KEY_ALIAS` and `VENUSTA_KEY_PASSWORD`. Keep the keystore and its passwords in a password manager: an app signed with a lost key can never be updated.
@@ -234,7 +234,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 ## Status and limitations
 
-- Version 1.2.1; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
+- Version 1.2.3; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
 - Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
 - After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.

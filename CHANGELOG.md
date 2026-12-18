@@ -2,7 +2,9 @@
 
 Each version lists what was added, changed, fixed and removed.
 
-## Unreleased
+## 1.2.3
+
+Version 1.2.2 was skipped; 1.2.3 follows 1.2.1.
 
 ### Added
 
