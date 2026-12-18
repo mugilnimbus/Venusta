@@ -56,8 +56,11 @@ class RemoteResponsesClient(context: Context) {
             contextTokens = response.optInt("contextTokens"),
             contextLimit = response.optInt("contextLimit")
         ).also {
-            cachedStatus = it
-            cachedStatusAtMillis = System.currentTimeMillis()
+            // Cache only a ready answer, so waiting for the model sees it come up.
+            if (it.ready) {
+                cachedStatus = it
+                cachedStatusAtMillis = System.currentTimeMillis()
+            }
         }
     }
 

@@ -59,6 +59,10 @@ Each version lists what was added, changed, fixed and removed.
 - Thinking for the phone model: **Thinking on this phone** in the assistant settings.
 - Server chats use the model's native tool calling. The system prompt holds rules only; the tools go to the model engine, which writes them in the model's own format; the ledger overview is the chat's first message.
 - Phone chats send a JSON schema of the assistant's three replies (tool call, final, clarification). Nimbus AI writes only replies of that shape. A tool call can name only a tool of the chat's tool set.
+- The assistant opens as an aurora ripple from the message bar and folds back into it on close. A light travels around the message bar while the assistant listens or thinks, and swells with your voice.
+- While the assistant works, the chat shows what it is doing: **Loading the model**, **Thinking**, **Searching your entries**, **Preparing the entry** or **Writing**. This replaces the fixed "Working privately".
+- When your server has unloaded its model after a quiet spell, the assistant waits for it to load and then answers, instead of asking you to try again.
+- Voice input in the assistant chat. Tap the microphone and speak: the words appear live in the message bar, and you edit and send them. A live waveform follows your voice syllable by syllable. Speech is recognised on the phone only, by Android's on-device recognizer; no audio leaves the phone or is stored.
 - Switch between **This phone** and **Your server** from the assistant chat header. A switch starts a new, empty chat. If the chat has messages, the app asks first: the messages and any unsaved cards are cleared.
 - The phone model gets a smaller tool set: add entries, find activity and get details. To change or delete a saved entry, a budget or a setting, it says that the server assistant or the app can do it.
 
@@ -101,6 +105,7 @@ Each version lists what was added, changed, fixed and removed.
 - The server asked llama.cpp for JSON replies with `text.format`, which llama.cpp's Responses endpoint ignores. No reply format was enforced. The server now sends the reply schema as `response_format`, which works with thinking on and off.
 - A server chat with an answer limit over 1024 tokens could not open, so thinking with setup's 2048-token limit failed.
 - After setup chose the Tailscale container in its questions, it did not wait for the phone server address. It now does, as with `--tailscale`.
+- When the assistant couldn't reach your server, the chat showed Android's "No address associated with hostname". It now says why in plain words and how to fix it, such as turning Tailscale on or switching to **This phone**.
 - Assistant replies showed Markdown as raw symbols, such as "* **Bank:**". The chat now shows bold, italic, code, headings and bullet lists; a link shows only its text.
 - A payment or bank screenshot reads the one amount on its own line ("€45.00", "-€18.20"). A masked card number ("Visa ***** 4821") and the year in a date are no longer read as the amount.
 - A screenshot with a "+" amount or "Payment received" is an income card. The model can no longer change it to an expense.

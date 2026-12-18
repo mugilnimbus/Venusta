@@ -148,6 +148,8 @@ class FinanceAssistantController(
     )
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
     private var inferenceSession: AiInferenceSession? = null
+    /** The open session runs on the private server, whose model can be unloaded between turns. */
+    private var sessionOnServer = false
     /** What the user and the app did since the last turn, in order; the next turn tells the model (AssistantAppEvents). */
     private val appEvents = mutableListOf<String>()
 
@@ -435,7 +437,12 @@ class FinanceAssistantController(
     }
 
     private suspend fun ensureInferenceSession(overview: String? = null): AiInferenceSession {
-        inferenceSession?.let { return it }
+        inferenceSession?.let { open ->
+            // The server unloads an idle model even while the chat keeps its session; wait for it to load again.
+            if (sessionOnServer) awaitServerModel()
+            return open
+        }
+        sessionOnServer = false
         val settings = _state.value.settings
         // The overview is background for the whole session, so user turns stay short requests.
         val config = AiRuntimeSessionConfig(
@@ -474,8 +481,9 @@ class FinanceAssistantController(
             }
             FinanceAssistantInferenceLocation.PRIVATE_SERVER -> {
                 require(remote.isConfigured()) { "Sign in to your private Venusta server before using server inference" }
-                val status = remote.status()
-                require(status.ready) { "Private inference is preparing. Try again shortly." }
+                // After a quiet spell the server unloads its model; the first request loads it again (about 15 s).
+                val status = awaitServerModel()
+                sessionOnServer = true
                 _state.value = _state.value.copy(
                     remoteStatus = status,
                     remoteStatusError = null,
@@ -494,6 +502,7 @@ class FinanceAssistantController(
                         telemetry = _state.value.telemetry.copy(contextLimit = status.contextLimit)
                     )
                     trace("Session", "Automatic mode selected the private server")
+                    sessionOnServer = true
                     remote.openSession(serverConfig)
                 } else null
                 remoteAttempt?.getOrNull() ?: run {
@@ -524,7 +533,9 @@ class FinanceAssistantController(
 
     private suspend fun runToolLoop(userText: String, screen: String, financeState: FinanceState) {
         val overview = FinanceAssistantTools.ledgerOverview(financeState, LocalDate.now())
+        if (inferenceSession == null) stage(AssistantStage.LOADING)
         val session = ensureInferenceSession(overview)
+        stage(AssistantStage.THINKING)
         // Within a session, only a changed ledger is sent again, as a short update.
         val sendUpdate = overviewSession !== session || overviewSent != overview
         val request = assistantTurnRequest(
@@ -555,7 +566,7 @@ class FinanceAssistantController(
         )
         val outcome = try { runner.run(session, request, userText, _state.value.conversationId, object : AssistantTurnListener {
             override fun onDelta(text: String) {
-                _state.value = _state.value.copy(partial = (_state.value.partial + text).takeLast(4_000))
+                _state.value = _state.value.copy(partial = (_state.value.partial + text).takeLast(4_000), progressLabel = AssistantStage.WRITING)
             }
             override fun onUsage(usage: AiInferenceUsage) {
                 currentTurn = currentTurn?.let {
@@ -574,11 +585,12 @@ class FinanceAssistantController(
             override fun onTrace(label: String, detail: String) = trace(label, detail)
             override fun onToolCall(name: String, arguments: JSONObject) {
                 _state.value = _state.value.copy(
+                    progressLabel = AssistantStage.forTool(name),
                     telemetry = _state.value.telemetry.copy(toolCallCount = _state.value.telemetry.toolCallCount + 1)
                 )
             }
             override fun onToolResult(draft: AssistantEntryDraft?) {
-                _state.value = _state.value.copy(partial = "")
+                _state.value = _state.value.copy(partial = "", progressLabel = AssistantStage.THINKING)
                 // A setting is applied when the turn ends; it never shows as a card.
                 if (draft != null && draft.setting == null) {
                     turnDrafts += draft
@@ -642,8 +654,22 @@ class FinanceAssistantController(
         }
     }
 
-    private fun userError(failure: Throwable): String = failure.message?.substringAfterLast(": ")?.take(300)
-        ?.ifBlank { null } ?: "The assistant could not complete that request safely"
+    private fun userError(failure: Throwable): String = assistantErrorText(failure)
+
+    private fun stage(label: String) { _state.value = _state.value.copy(progressLabel = label) }
+
+    /** Waits until the server's model is loaded, showing that in the chat while it loads. */
+    private suspend fun awaitServerModel(): RemoteInferenceStatus {
+        var shown = false
+        return try {
+            waitForServerModel({ remote.status() }) {
+                shown = true
+                _state.value = _state.value.copy(progressLabel = SERVER_PREPARING_LABEL)
+            }
+        } finally {
+            if (shown) _state.value = _state.value.copy(progressLabel = "")
+        }
+    }
 
     private fun recordUsage(usage: AiInferenceUsage) {
         val current = _state.value.telemetry
@@ -759,4 +785,67 @@ private fun jsonString(value: String): String = buildString(value.length + 2) {
         }
     }
     append('"')
+}
+
+/**
+ * What the chat says when a turn fails. Network failures get a plain cause and fix instead of
+ * Android's own wording, such as "No address associated with hostname".
+ */
+internal fun assistantErrorText(failure: Throwable): String {
+    val chain = generateSequence(failure) { it.cause }.take(8).toList()
+    return when {
+        chain.any { it is java.net.UnknownHostException } ->
+            "I can't find your server on the network. If it runs on Tailscale, turn Tailscale on in this phone. Or tap **Your server** above and switch to **This phone**."
+        chain.any { it is java.net.SocketTimeoutException } ->
+            "Your server took too long to answer. Try again, or tap **Your server** above and switch to **This phone**."
+        chain.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
+            "Your server isn't answering. Check that it is running on your computer, or tap **Your server** above and switch to **This phone**."
+        chain.any { it is javax.net.ssl.SSLException } ->
+            "The secure connection to your server failed. Check the server address in Settings → Sync & backup."
+        else -> failure.message?.substringAfterLast(": ")?.take(300)?.ifBlank { null }
+            ?: "The assistant could not complete that request safely"
+    }
+}
+
+internal const val SERVER_PREPARING_LABEL = AssistantStage.LOADING
+internal const val SERVER_STILL_PREPARING = "Your server is still loading its model. Try again in a minute, or tap **Your server** above and switch to **This phone**."
+
+/**
+ * Asks the server until its model is ready, calling [onWaiting] once when it is not, for up to [limitMs].
+ * Fails with [SERVER_STILL_PREPARING] if the model is still not ready then.
+ */
+internal suspend fun waitForServerModel(
+    check: suspend () -> RemoteInferenceStatus,
+    limitMs: Long = 120_000,
+    stepMs: Long = 2_000,
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    onWaiting: () -> Unit
+): RemoteInferenceStatus {
+    var waited = 0L
+    var told = false
+    while (true) {
+        val status = check()
+        if (status.ready) return status
+        if (waited >= limitMs) error(SERVER_STILL_PREPARING)
+        if (!told) { onWaiting(); told = true }
+        pause(stepMs)
+        waited += stepMs
+    }
+}
+
+/** The status line under the chat while the assistant works: what the model is doing now. */
+internal object AssistantStage {
+    const val LOADING = "Loading the model"
+    const val THINKING = "Thinking"
+    const val WRITING = "Writing"
+
+    fun forTool(name: String): String = when {
+        name == "find_activity" -> "Searching your entries"
+        name == "get_details" -> "Checking your records"
+        name == "edit_entry" || name == "delete_entry" -> "Preparing the change"
+        name == "set_budget" -> "Setting the budget"
+        name == "change_setting" -> "Changing the setting"
+        name.startsWith("add_") || name.startsWith("propose_") -> "Preparing the entry"
+        else -> "Checking your records"
+    }
 }

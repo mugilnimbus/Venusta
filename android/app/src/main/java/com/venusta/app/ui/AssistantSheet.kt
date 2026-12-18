@@ -1,95 +1,139 @@
 package com.venusta.app.ui
 
-import androidx.compose.ui.text.style.TextDecoration
-
-import androidx.compose.material3.ButtonDefaults
-
-import androidx.compose.material3.Button
-
-import androidx.compose.material.icons.filled.Edit
-
-import androidx.compose.material.icons.filled.Delete
-
-import androidx.compose.material.icons.automirrored.filled.Undo
-
-import androidx.compose.ui.graphics.compositeOver
-
-import androidx.compose.ui.layout.onSizeChanged
-
-import androidx.compose.ui.platform.LocalDensity
-
-import com.venusta.app.SavedRecordRef
-
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
+import android.speech.SpeechRecognizer
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.venusta.app.AssistantEntryDraft
 import com.venusta.app.AssistantEntryKind
 import com.venusta.app.AssistantEntrySource
 import com.venusta.app.AssistantMessageRole
 import com.venusta.app.AssistantUiState
 import com.venusta.app.FinanceAssistantInferenceLocation
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import com.venusta.app.engineLine
+import com.venusta.app.SavedRecordRef
+import com.venusta.app.compactLines
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
-import com.venusta.app.savedEntryView
-import com.venusta.app.compactLines
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.engineLine
+import com.venusta.app.savedEntryView
 import com.venusta.app.ui.theme.IncomeGreen
 import com.venusta.app.ui.theme.VenustaVisuals
+import kotlinx.coroutines.launch
 
 @Composable
 fun FinanceAssistantSheet(
     state: AssistantUiState,
     onDismiss: () -> Unit,
+    /** The closing animation started; Home can show its bar underneath. */
+    onClosing: () -> Unit = {},
     onSend: (String) -> Unit,
     /** Save, cancel, review and account choice act on one card, named by its draft id. */
     onConfirm: (String) -> Unit,
@@ -138,17 +182,112 @@ fun FinanceAssistantSheet(
             onSend(value)
         }
     }
+    // Voice input: on-device speech fills the message field; the user edits and sends it.
+    val view = LocalView.current
+    var voice by remember { mutableStateOf(VoiceDraft()) }
+    /** ↑ while listening: send as soon as the recognizer returns the words. */
+    var sendWhenDone by remember { mutableStateOf(false) }
+    val speech = remember {
+        OnDeviceSpeech(context, object : OnDeviceSpeech.Events {
+            override fun onReady() = Unit
+            override fun onLevel(level: Float) { voice = voice.level(level) }
+            override fun onHeard(text: String) { voice = voice.heard(text, SystemClock.uptimeMillis()) }
+            override fun onFinished(text: String?): Boolean {
+                if (!voice.listening) return false
+                // Android ends each piece of speech after a short pause; keep listening until the user stops or goes quiet.
+                voice.pieceEnded(text, SystemClock.uptimeMillis())?.let { next -> voice = next; return true }
+                val (next, text) = voice.finish(text)
+                voice = next
+                input = text
+                if (sendWhenDone) { sendWhenDone = false; submit() }
+                view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
+                return false
+            }
+            override fun onError(code: Int): Boolean {
+                if (!voice.listening && code != ERROR_NO_ON_DEVICE) return false
+                if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    voice.pieceEnded(null, SystemClock.uptimeMillis())?.let { next -> voice = next; return true }
+                }
+                val (next, text) = voice.fail(code)
+                voice = next
+                input = text
+                sendWhenDone = false
+                return false
+            }
+        })
+    }
+    fun startVoice() {
+        sendWhenDone = false
+        voice = voice.start(input, SystemClock.uptimeMillis())
+        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        speech.start()
+    }
+    fun stopVoice() {
+        voice = voice.stop()
+        speech.stop()
+    }
+    fun cancelVoice() {
+        val (next, text) = voice.cancel()
+        voice = next
+        input = text
+        speech.cancel()
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoice() else voice = VoiceDraft(message = MIC_PERMISSION_MESSAGE)
+    }
+    fun tapMic() {
+        photoError = null
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        // Leaving the app stops listening; what was heard stays in the field.
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && voice.listening) stopVoice() }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            speech.destroy()
+        }
+    }
     LaunchedEffect(state.messages.size, state.partial) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }
-    BackHandler(onBack = onDismiss)
+    // Opening: the page fades in over Home while the message bar stays where the Home bar was;
+    // the header drops in and the messages rise towards the bar. Closing plays it backwards.
+    val appear = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // The bar's edge light runs once as the assistant wakes up.
+    var waking by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        launch { kotlinx.coroutines.delay(1_400); waking = false }
+        appear.animateTo(1f, tween(640, easing = FastOutSlowInEasing))
+    }
+    fun close() {
+        if (closing) return
+        closing = true
+        if (voice.listening) cancelVoice()
+        onClosing()
+        scope.launch { appear.animateTo(0f, tween(340, easing = FastOutLinearInEasing)); onDismiss() }
+    }
+    BackHandler(onBack = ::close)
+    val rise = with(LocalDensity.current) { 28.dp.toPx() }
+    // The ripple starts at the centre of the message bar: 14 dp above the navigation bar, plus half the bar.
+    val navBottom = WindowInsets.navigationBars.getBottom(LocalDensity.current).toFloat()
+    val barCentre = with(LocalDensity.current) { 44.dp.toPx() }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().auroraReveal(appear.value) { w, h -> Offset(w / 2, h - navBottom - barCentre) }) {
         AuroraBackground()
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close assistant", Modifier.size(20.dp)) }
+            Row(
+                Modifier.fillMaxWidth()
+                    .graphicsLayer { val p = appear.value; alpha = p; translationY = -(1 - p) * rise * .6f }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassIconButton(onClick = ::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close assistant", Modifier.size(20.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Box(Modifier.size(34.dp).background(auroraGradient(), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp), tint = Color.White)
@@ -178,7 +317,12 @@ fun FinanceAssistantSheet(
             val density = LocalDensity.current
             Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().backdropSource(chatBackdrop),
+                modifier = Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val p = ((appear.value - .2f) / .8f).coerceIn(0f, 1f)
+                        alpha = p; translationY = (1 - p) * rise
+                    }
+                    .backdropSource(chatBackdrop),
                 state = listState,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp + with(density) { composerHeight.toDp() }),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -234,85 +378,104 @@ fun FinanceAssistantSheet(
                 if (state.partial.isNotBlank() || state.busy) item(key = "working") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("  " + state.progressLabel.ifBlank { "Working privately" } + "…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
+                        // What the model is doing now; the words cross-fade as the stage changes.
+                        AnimatedContent(
+                            targetState = state.progressLabel.ifBlank { "Thinking" },
+                            transitionSpec = { (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 2 }).togetherWith(fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 2 }) },
+                            label = "assistant stage"
+                        ) { stage -> Text("$stage…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
                 photoError?.let { message -> item(key = "photo-error") { Text(message, color = MaterialTheme.colorScheme.error) } }
+                voice.message?.let { message -> item(key = "voice-note") { Text(message, color = MaterialTheme.colorScheme.error) } }
             }
 
+            // Same place, size and shape as the dock on Home, so the bar does not jump when the chat opens.
             val composerShape = RoundedCornerShape(30.dp)
             val accents = VenustaVisuals.accents
+            // While listening, the glow around the bar swells with the voice.
+            val glowSpread by animateDpAsState(
+                if (voice.listening) 12.dp + 22.dp * voice.level else 12.dp,
+                spring(dampingRatio = .55f, stiffness = 420f),
+                label = "voice glow"
+            )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .onSizeChanged { composerHeight = it.height }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .aiGlow(30.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 14.dp)
+                    .heightIn(min = 60.dp)
+                    .aiGlow(30.dp, spread = glowSpread)
+                    .auroraEdge(
+                        30.dp,
+                        active = voice.listening || state.busy || waking,
+                        energy = if (voice.listening) voice.level else if (state.busy) .25f else .5f
+                    )
                     .clip(composerShape)
-                    .backdropBlur(chatBackdrop, 24.dp, accents.glassStrong, accents.glassStrong.copy(alpha = .94f).compositeOver(accents.background))
-                    .aiEdge(composerShape)
+                    .backdropBlur(chatBackdrop, 24.dp, accents.glassStrong.copy(alpha = accents.glassStrong.alpha * .8f), accents.glassStrong.copy(alpha = .94f).compositeOver(accents.background))
+                    .padding(7.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.take(2_000) },
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = {
-                        Box {
-                            IconButton(onClick = { photoError = null; photoMenu = true }, enabled = !state.busy) {
-                                Icon(Icons.Default.AddAPhoto, "Add an invoice photo")
-                            }
-                            DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Take photo") },
-                                    leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
-                                    onClick = {
-                                        photoMenu = false
-                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
-                                        else cameraPermission.launch(Manifest.permission.CAMERA)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Choose image or PDF") },
-                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
-                                    onClick = { photoMenu = false; gallery.launch(arrayOf("image/*", "application/pdf")) }
-                                )
+                AnimatedContent(
+                    targetState = voice.listening,
+                    transitionSpec = {
+                        (fadeIn(tween(220, delayMillis = 70)) + scaleIn(tween(320, delayMillis = 40, easing = FastOutSlowInEasing), initialScale = .9f))
+                            .togetherWith(fadeOut(tween(110)) + scaleOut(tween(160), targetScale = .96f))
+                            .using(SizeTransform(clip = false) { _, _ -> spring(dampingRatio = .78f, stiffness = 360f) })
+                    },
+                    contentAlignment = Alignment.BottomCenter,
+                    label = "message bar"
+                ) { listening ->
+                if (listening) VoiceBar(
+                    voice = voice,
+                    onCancel = ::cancelVoice,
+                    onStop = ::stopVoice,
+                    onSend = { sendWhenDone = true; stopVoice() }
+                ) else Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box {
+                        ComposerCircle(Icons.Outlined.CameraAlt, "Add an invoice photo", enabled = !state.busy) { photoError = null; photoMenu = true }
+                        DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Take photo") },
+                                leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                                onClick = {
+                                    photoMenu = false
+                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
+                                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Choose image or PDF") },
+                                leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                                onClick = { photoMenu = false; gallery.launch(arrayOf("image/*", "application/pdf")) }
+                            )
+                        }
+                    }
+                    val textColor = MaterialTheme.colorScheme.onSurface
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it.take(2_000) },
+                        enabled = !state.busy,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submit() }),
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        decorationBox = { field ->
+                            Box(Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                if (input.isEmpty()) Text("Ask, or add an entry…", color = accents.muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                field()
                             }
                         }
-                    },
-                    placeholder = {
-                        Text(
-                            "Ask, or add an entry…",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .78f)
-                        )
-                    },
-                    trailingIcon = {
-                        val canSend = input.isNotBlank() && !state.busy
-                        IconButton(
-                            onClick = ::submit,
-                            enabled = canSend,
-                            modifier = Modifier.padding(end = 4.dp).size(44.dp).clip(CircleShape)
-                                .background(if (canSend) auroraGradient() else androidx.compose.ui.graphics.SolidColor(Color.Transparent))
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) Color.White else accents.muted.copy(alpha = .6f))
-                        }
-                    },
-                    shape = composerShape,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        disabledBorderColor = Color.Transparent,
-                        cursorColor = MaterialTheme.colorScheme.primary
-                    ),
-                    maxLines = 4,
-                    minLines = 1,
-                    enabled = !state.busy,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submit() })
-                )
+                    )
+                    ComposerCircle(Icons.Default.Mic, "Speak a message", enabled = !state.busy, outlined = false, onClick = ::tapMic)
+                    ComposerCircle(Icons.AutoMirrored.Filled.Send, "Send", enabled = input.isNotBlank() && !state.busy, filled = true, onClick = ::submit)
+                }
+                }
             }
             }
         }
@@ -655,5 +818,107 @@ private fun EngineSwitch(state: AssistantUiState, onSwitch: (FinanceAssistantInf
                 )
             }
         }
+    }
+}
+
+/** The message bar while listening: the words so far, a live waveform, and ✕, stop and send. */
+@Composable
+private fun VoiceBar(voice: VoiceDraft, onCancel: () -> Unit, onStop: () -> Unit, onSend: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            voice.fieldText.ifBlank { "Listening… speech stays on this phone" },
+            color = if (voice.fieldText.isBlank()) VenustaVisuals.accents.muted else MaterialTheme.colorScheme.onSurface,
+            style = if (voice.fieldText.isBlank()) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ComposerCircle(Icons.Default.Close, "Discard what was heard", onClick = onCancel)
+            VoiceWaveform(voice.level, Modifier.weight(1f).height(32.dp).padding(horizontal = 10.dp))
+            ComposerCircle(Icons.Default.Stop, "Stop listening and edit the text", onClick = onStop)
+            ComposerCircle(Icons.Default.ArrowUpward, "Stop listening and send", filled = true, onClick = onSend)
+        }
+    }
+}
+
+/**
+ * Dots that rise into bars with the voice. A new sample enters on the right every [WAVE_STEP_MS] and the
+ * whole line glides left at frame rate, so the last 3 seconds of speech flow across the bar.
+ */
+@Composable
+private fun VoiceWaveform(level: Float, modifier: Modifier) {
+    val accents = VenustaVisuals.accents
+    val color = accents.muted
+    val start = accents.gradientStart
+    val end = accents.gradientEnd
+    // Each bar holds the loudest level heard during its step, so syllables show as spikes.
+    val loudest = remember { floatArrayOf(0f) }
+    loudest[0] = maxOf(loudest[0], level)
+    val current by rememberUpdatedState(level)
+    val samples = remember { FloatArray(WAVE_SAMPLES) }
+    var head by remember { mutableIntStateOf(0) }
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var last = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { now ->
+                while (now - last >= WAVE_STEP_MS) {
+                    samples[head] = maxOf(loudest[0], current * .85f)
+                    loudest[0] = 0f
+                    head = (head + 1) % WAVE_SAMPLES
+                    last += WAVE_STEP_MS
+                }
+                phase = (now - last).toFloat() / WAVE_STEP_MS
+            }
+        }
+    }
+    Canvas(modifier) {
+        val aurora = Brush.horizontalGradient(listOf(start, end), 0f, size.width)
+        val slot = size.width / (WAVE_SAMPLES - 1)
+        val centre = size.height / 2
+        val bar = 2.dp.toPx()
+        val shift = phase * slot
+        for (age in 0 until WAVE_SAMPLES) {
+            // age 0 is the oldest sample, on the left.
+            val value = samples[(head + age) % WAVE_SAMPLES]
+            val x = slot * age - shift
+            if (x < -bar) continue
+            if (value < .08f) {
+                drawCircle(color.copy(alpha = .45f), radius = 1.5.dp.toPx(), center = Offset(x, centre))
+            } else {
+                val height = maxOf(bar * 1.5f, value * size.height)
+                drawRoundRect(
+                    brush = aurora,
+                    alpha = .6f + value * .4f,
+                    topLeft = Offset(x - bar / 2, centre - height / 2),
+                    size = Size(bar, height),
+                    cornerRadius = CornerRadius(bar / 2)
+                )
+            }
+        }
+    }
+}
+
+/** A 46 dp round button, as on the Home dock: outlined, or filled with the accent gradient. */
+@Composable
+private fun ComposerCircle(icon: ImageVector, description: String, enabled: Boolean = true, filled: Boolean = false, outlined: Boolean = true, onClick: () -> Unit) {
+    val accents = VenustaVisuals.accents
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(46.dp).semantics { contentDescription = description },
+        shape = CircleShape,
+        color = Color.Transparent,
+        border = if ((filled && enabled) || !outlined) null else BorderStroke(1.dp, accents.glassEdge),
+        contentColor = when {
+            filled && enabled -> accents.onGradient
+            enabled -> accents.muted
+            else -> accents.muted.copy(alpha = .55f)
+        }
+    ) {
+        Box(
+            Modifier.fillMaxSize().then(if (filled && enabled) Modifier.background(auroraGradient()) else Modifier),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, Modifier.size(21.dp)) }
     }
 }

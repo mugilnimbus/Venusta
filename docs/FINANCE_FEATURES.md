@@ -94,6 +94,24 @@ Ask about your money in plain words, or tell the assistant what to record or cha
 - A loan's amounts and dates change only in the Loans editor; the assistant changes its person and note.
 - The model never sees your notes. To find an entry by its note in another language, name its amount, such as "the 2.40 transport entry".
 
+### Speaking instead of typing
+
+Tap the microphone in the message bar. Your words appear in the bar as you speak, after anything you already typed.
+
+| Step | What happens |
+|---|---|
+| Tap the microphone | The app asks for the microphone the first time. Listening starts; a waveform and a light around the bar follow your voice |
+| Speak | The words appear live, in your phone's language |
+| Pause to think | Listening goes on. It ends after about 8 seconds with no new words |
+| Tap stop | Listening ends. The text stays in the bar for you to change |
+| Tap ↑ while listening | Listening ends and the message is sent |
+| Tap **Send** | The message goes to the assistant. Nothing else sends by itself |
+| Tap ✕ while listening | The words are discarded; the bar shows what it held before |
+
+- Speech is recognised by Android's on-device recognizer. No audio leaves the phone, and no audio is stored.
+- A phone without on-device speech recognition says so; the microphone then does nothing else.
+- If your language pack is missing, Android downloads it; try again after a minute.
+
 ## Borrowing, lending, and repayment
 
 Choose **Borrow or lend money**, then select:

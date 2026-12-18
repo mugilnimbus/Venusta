@@ -140,8 +140,14 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
         val backdrop = rememberBackdropState()
         var sectionMenu by remember { mutableStateOf(false) }
         LaunchedEffect(assistantOpen) { if (assistantOpen) sectionMenu = false }
+        // The Home bar stays under the chat while it fades in or out, so the two bars cross-fade in place.
+        val assistantOpenedAt = remember(assistantOpen) { if (assistantOpen) android.os.SystemClock.uptimeMillis() else 0L }
+        var openingDone by remember(assistantOpen) { mutableStateOf(false) }
+        LaunchedEffect(assistantOpen) { if (assistantOpen) { kotlinx.coroutines.delay(480); openingDone = true } }
+        val assistantOpening = assistantOpen && !openingDone && android.os.SystemClock.uptimeMillis() - assistantOpenedAt < 480
+        var assistantFading by remember { mutableStateOf(false) }
         // Settings has its own close button, so the dock stays out of the way there.
-        val showDock = !assistantOpen && tab != AppTab.SETTINGS
+        val showDock = (!assistantOpen || assistantOpening || assistantFading) && tab != AppTab.SETTINGS
         fun openTab(destination: AppTab) {
             tab = destination
             sectionMenu = false
@@ -255,7 +261,8 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
         if (assistantOpen && tab != AppTab.SETTINGS) {
             FinanceAssistantSheet(
                 state = assistantState,
-                onDismiss = { assistantOpen = false },
+                onDismiss = { assistantOpen = false; assistantFading = false },
+                onClosing = { assistantFading = true },
                 onSend = { viewModel.sendAssistantMessage(it, tab.name) },
                 onConfirm = viewModel::confirmAssistantAction,
                 onCancel = viewModel::cancelAssistantAction,
