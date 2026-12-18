@@ -62,6 +62,16 @@ fun Application.module(config: ServerConfig) {
         1,
         TimeUnit.HOURS
     )
+    // The engine is a separate container; when it is not running, the check fails quietly.
+    trashPurger.scheduleWithFixedDelay(
+        {
+            runCatching { inferenceUpstream.unloadIdle(inferenceAdmin.settings().idleUnloadSeconds) }
+                .onSuccess { stopped -> if (stopped.isNotEmpty()) environment.log.info("Unloaded idle model {}; GPU memory is free", stopped.joinToString()) }
+        },
+        15,
+        15,
+        TimeUnit.SECONDS
+    )
     monitor.subscribe(ApplicationStopped) {
         trashPurger.shutdownNow()
         database.close()
@@ -126,6 +136,7 @@ fun Application.module(config: ServerConfig) {
     routing {
         dashboardRoutes(config, database, dashboardAccess, abuseLimiter)
         inferenceAdminRoutes(dashboardAccess, abuseLimiter, inferenceAdmin)
+        serverSetupRoutes(dashboardAccess, abuseLimiter, ServerSetupService(Path.of(config.inferenceConfigDirectory)))
         inferenceRoutes(config, database, abuseLimiter, inferenceSessions, inferenceUpstream, inferenceAdmin)
         get("/health/live") { call.respond(config.health("live")) }
         // On the server computer only: through Tailscale this answers 404 like any unknown path.

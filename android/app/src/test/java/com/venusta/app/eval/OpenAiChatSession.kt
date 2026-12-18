@@ -4,6 +4,8 @@ import android.net.Uri
 import com.venusta.app.AiInferenceResponse
 import com.venusta.app.AiInferenceSession
 import com.venusta.app.AiInferenceUsage
+import com.venusta.app.AssistantToolSet
+import com.venusta.app.FinanceAssistantTools
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -94,9 +96,9 @@ class OpenAiChatSession(
             // output limit and the reply came back empty, which the eval counted as a JSON repair.
             .put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
             .put("reasoning_effort", "none")
-        // Same effect as the app's JSON mode: the reply must be one JSON object. LM Studio accepts only a schema.
+        // The same reply schema as the app sends to the phone and the server.
         if (jsonMode) body.put("response_format", JSONObject().put("type", "json_schema").put("json_schema",
-            JSONObject().put("name", "directive").put("schema", JSONObject().put("type", "object"))))
+            JSONObject().put("name", "directive").put("schema", JSONObject(FinanceAssistantTools.replySchema(AssistantToolSet.FULL)))))
         val started = System.nanoTime()
         val connection = (URL("$baseUrl/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

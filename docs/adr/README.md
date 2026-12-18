@@ -15,5 +15,6 @@ One record for each major decision. A record is never edited to change its decis
 | [0009](0009-venusta-name-and-glass-design.md) | Venusta name and the glass design | Unreleased | Accepted |
 | [0010](0010-double-entry-ledger-in-any-currency.md) | Double-entry ledger in any currency, saved one record at a time | Unreleased | Accepted |
 | [0011](0011-sign-up-and-groups-across-servers.md) | Sign-up by invitation, and groups shared across servers | Unreleased | Accepted |
+| [0012](0012-internal-tool-registry.md) | An internal tool server, with native tool calling on the server | Unreleased | Proposed |
 
 The records hold product and architecture decisions, in build order: app, server, sync, network, backups, AI, assistant, design. Records 0001 to 0006 are recovered from the code and older notes, and the owner accepted them.

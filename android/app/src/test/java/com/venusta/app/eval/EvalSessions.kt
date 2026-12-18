@@ -46,9 +46,11 @@ class ServerEvalSession private constructor(private val inner: AiInferenceSessio
 
     override suspend fun close() = inner.close()
 
+
     override fun resetCounters() { calls = 0; promptTokens = 0; outputTokens = 0; milliseconds = 0 }
 
     private inline fun count(send: () -> AiInferenceResponse): AiInferenceResponse {
+        ServerPace.waitForTurn()
         val started = System.nanoTime()
         return send().also {
             calls++
@@ -59,8 +61,26 @@ class ServerEvalSession private constructor(private val inner: AiInferenceSessio
     }
 
     companion object {
-        suspend fun open(login: ServerEvalLogin, config: AiRuntimeSessionConfig): ServerEvalSession =
-            ServerEvalSession(openRemoteResponsesSession(login.credentials, config))
+        suspend fun open(login: ServerEvalLogin, config: AiRuntimeSessionConfig): ServerEvalSession {
+            ServerPace.waitForTurn()
+            return ServerEvalSession(openRemoteResponsesSession(login.credentials, config))
+        }
+    }
+}
+
+/**
+ * The server allows 60 assistant requests a minute for each sign-in (INFERENCE_POLICY). A fast server
+ * model answers quicker than that, so the eval keeps at least [GAP_MILLIS] between its requests.
+ */
+private object ServerPace {
+    private const val GAP_MILLIS = 1_100L
+    private var last = 0L
+
+    @Synchronized
+    fun waitForTurn() {
+        val wait = last + GAP_MILLIS - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
+        last = System.currentTimeMillis()
     }
 }
 

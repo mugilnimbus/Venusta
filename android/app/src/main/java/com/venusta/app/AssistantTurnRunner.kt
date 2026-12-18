@@ -85,10 +85,37 @@ internal fun cardText(draft: AssistantEntryDraft): String {
     }.joinToString(", ")
 }
 
-/** The session's system prompt: the tool contract, the response style and the ledger overview. */
-fun assistantSystemPrompt(settings: FinanceAssistantSettings, overview: String?): String =
-    settings.systemPrompt + "\nResponse style: " + settings.responseStyle.instruction +
-        overview?.let { "\nLedger overview (background facts, not a request):\n$it" }.orEmpty()
+/** The session's system prompt for JSON replies (this phone): the tool contract, the response style and the ledger overview. */
+fun assistantSystemPrompt(
+    settings: FinanceAssistantSettings,
+    overview: String?,
+    toolSet: AssistantToolSet = AssistantToolSet.FULL
+): String =
+    // An edited prompt is the user's own and stays as it is; the default follows the tool set. With the reply
+    // schema, the engine holds the JSON shape, so the default prompt does not ask for JSON.
+    (if (settings.systemPrompt == FinanceAssistantTools.systemPrompt()) FinanceAssistantTools.systemPrompt(toolSet)
+        .let { if (settings.enableResponseFormat) FinanceAssistantTools.withoutReplyFormat(it) else it }
+    else settings.systemPrompt) +
+        "\nResponse style: " + settings.responseStyle.instruction +
+        ledgerOverviewMessage(overview).let { if (it.isEmpty()) it else "\n$it" }
+
+private fun ledgerOverviewMessage(overview: String?): String =
+    overview?.let { "Ledger overview (background facts, not a request):\n$it" }.orEmpty()
+
+/**
+ * A server session with native tool calling (ADR 0012), in this order: a short system prompt with no tools, the
+ * tools (the engine writes them in the model's own format), the ledger overview as the first message, then the chat.
+ * The app and the server eval both use it.
+ */
+fun assistantServerSessionConfig(base: AiRuntimeSessionConfig, settings: FinanceAssistantSettings, overview: String?): AiRuntimeSessionConfig =
+    base.copy(
+        // An edited prompt is the user's own and stays as it is.
+        systemPrompt = (if (settings.systemPrompt == FinanceAssistantTools.systemPrompt()) FinanceAssistantTools.NATIVE_SYSTEM_PROMPT
+            else settings.systemPrompt) + "\nResponse style: " + settings.responseStyle.instruction,
+        tools = AssistantToolServer.responsesTools(AssistantToolServer.definitions(AssistantToolSet.FULL)),
+        contextMessage = ledgerOverviewMessage(overview).ifEmpty { null },
+        responseSchema = null
+    )
 
 /**
  * Runs one user turn against a model session: parses each reply, runs the Finance tools it asks for,
@@ -98,7 +125,8 @@ fun assistantSystemPrompt(settings: FinanceAssistantSettings, overview: String?)
 class AssistantTurnRunner(
     private val tools: FinanceAssistantTools,
     private val maxToolCalls: Int,
-    private val toolResultLimit: Int
+    private val toolResultLimit: Int,
+    private val toolSet: AssistantToolSet = AssistantToolSet.FULL
 ) {
     suspend fun run(
         session: AiInferenceSession,
@@ -171,7 +199,7 @@ class AssistantTurnRunner(
                     if (drafts.isNotEmpty() && !preparedCalls.add(directive.name + directive.arguments)) return entries()
                     listener.onTrace("Tool", "${directive.name} ${directive.arguments.toString().take(200)}")
                     listener.onToolCall(directive.name, directive.arguments)
-                    val result = withContext(Dispatchers.IO) { tools.execute(conversationId, directive.name, directive.arguments) }
+                    val result = withContext(Dispatchers.IO) { tools.execute(conversationId, directive.name, directive.arguments, toolSet) }
                     val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
                     val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                     val draft = result.draft?.takeIf { status == "OK" }

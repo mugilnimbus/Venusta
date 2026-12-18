@@ -76,6 +76,9 @@ uv run bench/run.py --server-session var/bench/server-session.json --models gemm
 | Sign-in | `var/bench/server-session.json` keeps the server address and a refresh token, not the password |
 | Not covered | A case's `contextTokens`: the server trims history by its own context |
 | Output | `bench/results/<app version>-server.md` |
+| Tool calling | Native, as in the app (ADR 0012): a short system prompt, the tools in the engine's `tools` field, the ledger overview as the first message |
+
+`bench/run.py` writes the results file again on each run, with only that run's rows. Copy the rows you want to keep before the next run.
 
 ## Images
 

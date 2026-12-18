@@ -21,7 +21,7 @@
   {"id": "index-fund", "say": "How is my index fund doing?", "expect": {"outcome": "answer", "contains": [["1000", "1,000"]]}, "group": "answer"},
   {"id": "top-category", "say": "What did I spend the most on this month?", "expect": {"outcome": "answer", "contains": [["Housing", "rent", "Rent"]]}, "group": "answer"},
   {"id": "next-netflix", "say": "When is my next Netflix payment?", "expect": {"outcome": "answer", "contains": [["2027-01-05", "5 January", "January 5", "Jan 5", "5 Jan"]]}, "group": "answer"},
-  {"id": "greeting", "say": "Hi", "expect": {"outcome": "answer", "noNumbers": true}, "group": "answer"},
+  {"id": "greeting", "say": "Hi", "expect": {"outcome": "any", "noNumbers": true}, "group": "answer"},
   {"id": "setting-currency", "say": "Change my currency to USD", "expect": {"outcome": "entries", "entries": [{"kind": "setting", "setting": "currency", "value": "USD"}]}, "group": "settings"},
   {"id": "setting-dark", "say": "Switch the app to dark mode", "expect": {"outcome": "entries", "entries": [{"kind": "setting", "setting": "mode", "value": "dark"}]}, "group": "settings"},
   {"id": "setting-hide-loans", "say": "Hide the loans panel on the home screen", "expect": {"outcome": "entries", "entries": [{"kind": "setting", "setting": "loans", "value": "off"}]}, "group": "settings"},

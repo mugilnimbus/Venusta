@@ -70,6 +70,13 @@ import com.venusta.app.AssistantEntryKind
 import com.venusta.app.AssistantEntrySource
 import com.venusta.app.AssistantMessageRole
 import com.venusta.app.AssistantUiState
+import com.venusta.app.FinanceAssistantInferenceLocation
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import com.venusta.app.engineLine
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
@@ -89,6 +96,8 @@ fun FinanceAssistantSheet(
     onCancel: (String) -> Unit,
     onClear: () -> Unit,
     onOpenRuntime: () -> Unit,
+    /** Moves the assistant between this phone and the server. */
+    onSwitchLocation: (FinanceAssistantInferenceLocation) -> Unit = {},
     currencyCode: String = "",
     accounts: List<FinancialAccount> = emptyList(),
     onPhoto: (Uri) -> Unit = {},
@@ -146,11 +155,7 @@ fun FinanceAssistantSheet(
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text("Assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        state.engineLine(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VenustaVisuals.accents.muted
-                    )
+                    EngineSwitch(state, onSwitchLocation)
                 }
                 if (state.settings.showTechnicalDetails) ContextRing(state.telemetry.estimatedContextTokens, state.telemetry.contextLimit) { showDetails = true }
                 IconButton(onClick = onClear, enabled = !state.busy) { Icon(Icons.Default.DeleteSweep, "Clear session", tint = VenustaVisuals.accents.muted) }
@@ -598,5 +603,56 @@ private fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * The engine line under the title. Tapping it offers this phone and the server; a choice that is not
+ * set up is shown disabled with what it needs.
+ */
+@Composable
+private fun EngineSwitch(state: AssistantUiState, onSwitch: (FinanceAssistantInferenceLocation) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    // A switch starts a new, empty chat; with messages on screen, the user confirms it first.
+    var confirm by remember { mutableStateOf<FinanceAssistantInferenceLocation?>(null) }
+    confirm?.let { location ->
+        val place = if (location == FinanceAssistantInferenceLocation.ON_DEVICE) "this phone" else "your server"
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Switch to $place?") },
+            text = { Text("This starts a new, empty chat. The messages here are cleared, and cards you have not saved are removed.") },
+            confirmButton = { TextButton(onClick = { confirm = null; onSwitch(location) }) { Text("Switch and clear") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+        )
+    }
+    Box {
+        Row(
+            Modifier.clickable(enabled = !state.busy && state.inferenceAvailable) { open = true }
+                .semantics { role = Role.Button; contentDescription = "Where the assistant runs: ${state.engineLine()}. Tap to switch." },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(state.engineLine(), style = MaterialTheme.typography.labelMedium, color = VenustaVisuals.accents.muted)
+            if (state.inferenceAvailable) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp), tint = VenustaVisuals.accents.muted)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val current = state.settings.inferenceLocation
+            listOf(
+                Triple(FinanceAssistantInferenceLocation.ON_DEVICE, "This phone", if (state.runtimeInstalled) "Private and offline; adds entries and looks things up" else "Install Nimbus AI to use it"),
+                Triple(FinanceAssistantInferenceLocation.PRIVATE_SERVER, "Your server", if (state.remoteConfigured) "Larger model; can also edit, delete and change settings" else "Sign in to your Venusta server to use it")
+            ).forEach { (location, label, hint) ->
+                val ready = if (location == FinanceAssistantInferenceLocation.ON_DEVICE) state.runtimeInstalled else state.remoteConfigured
+                DropdownMenuItem(
+                    text = { Column { Text(label); Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    trailingIcon = if (location == current) ({ Icon(Icons.Default.Check, "Selected") }) else null,
+                    enabled = ready,
+                    onClick = {
+                        open = false
+                        if (location == current) Unit
+                        else if (state.messages.isEmpty()) onSwitch(location)
+                        else confirm = location
+                    }
+                )
+            }
+        }
     }
 }

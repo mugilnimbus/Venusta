@@ -261,6 +261,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 onCancel = viewModel::cancelAssistantAction,
                 onClear = viewModel::clearAssistantConversation,
                 onOpenRuntime = { viewModel.openAssistantRuntime() },
+                onSwitchLocation = viewModel::switchAssistantLocation,
                 currencyCode = state.currencyCode,
                 accounts = state.financialAccounts,
                 onPhoto = viewModel::scanAssistantPhoto,

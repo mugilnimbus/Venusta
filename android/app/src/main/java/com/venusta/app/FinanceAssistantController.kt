@@ -159,6 +159,8 @@ class FinanceAssistantController(
     }
     // The ledger overview already in the current session, so it is sent again only when it changes.
     private var overviewSession: AiInferenceSession? = null
+    /** The tools the open session's model has: the core set on this phone, all of them on the server. */
+    private var sessionToolSet = AssistantToolSet.FULL
     private var overviewSent: String? = null
     private var activeJob: Job? = null
 
@@ -239,6 +241,17 @@ class FinanceAssistantController(
     }
 
     fun restoreSettings() = updateSettings(settingsStore.restoreDefaults())
+
+    /**
+     * Switches between this phone and the server from the chat. The two models have different tools and share
+     * no session, so the switch starts a new, empty chat. The chat sheet asks first when the chat has messages.
+     */
+    fun switchLocation(location: FinanceAssistantInferenceLocation) {
+        val settings = _state.value.settings
+        if (_state.value.busy || settings.inferenceLocation == location) return
+        settingsStore.save(settings.copy(inferenceLocation = location))
+        clearConversation()
+    }
 
     fun send(text: String, screen: String, financeState: FinanceState) {
         val clean = text.trim().take(2_000)
@@ -433,6 +446,7 @@ class FinanceAssistantController(
             capabilities = setOf("TEXT"),
             enableMtp = settings.enableMtp,
             enableResponseFormat = settings.enableResponseFormat,
+            responseSchema = FinanceAssistantTools.replySchema(AssistantToolSet.FULL).takeIf { settings.enableResponseFormat },
             maxOutputTokens = settings.maxOutputTokens,
             contextTokens = settings.contextTokens,
             temperature = settings.temperature,
@@ -441,11 +455,22 @@ class FinanceAssistantController(
             seed = settings.seed,
             sessionId = _state.value.conversationId
         )
+        // The phone's model gets the core tools and its own thinking setting; the server's model gets every tool.
+        val onDeviceConfig = config.copy(
+            systemPrompt = assistantSystemPrompt(settings, overview, AssistantToolSet.CORE),
+            responseSchema = FinanceAssistantTools.replySchema(AssistantToolSet.CORE).takeIf { settings.enableResponseFormat },
+            enableThinking = settings.onDeviceThinking,
+            thinkingTokens = settings.thinkingTokens
+        )
+        // The server's model gets native tool calling: the tools after the system prompt, the overview as the first message.
+        val serverConfig = assistantServerSessionConfig(config, settings, overview)
+        var toolSet = AssistantToolSet.FULL
         val opened = when (settings.inferenceLocation) {
             FinanceAssistantInferenceLocation.ON_DEVICE -> {
                 require(runtime.isInstalled()) { "Install or open Nimbus AI to use on-device inference" }
                 trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
-                runtime.openSession(config)
+                toolSet = AssistantToolSet.CORE
+                runtime.openSession(onDeviceConfig)
             }
             FinanceAssistantInferenceLocation.PRIVATE_SERVER -> {
                 require(remote.isConfigured()) { "Sign in to your private Venusta server before using server inference" }
@@ -457,7 +482,7 @@ class FinanceAssistantController(
                     telemetry = _state.value.telemetry.copy(contextLimit = status.contextLimit)
                 )
                 trace("Session", "Opening retained private-server Responses session")
-                remote.openSession(config)
+                remote.openSession(serverConfig)
             }
             FinanceAssistantInferenceLocation.AUTOMATIC -> {
                 val remoteAttempt = if (remote.isConfigured()) runCatching {
@@ -469,7 +494,7 @@ class FinanceAssistantController(
                         telemetry = _state.value.telemetry.copy(contextLimit = status.contextLimit)
                     )
                     trace("Session", "Automatic mode selected the private server")
-                    remote.openSession(config)
+                    remote.openSession(serverConfig)
                 } else null
                 remoteAttempt?.getOrNull() ?: run {
                     remoteAttempt?.exceptionOrNull()?.let {
@@ -481,12 +506,14 @@ class FinanceAssistantController(
                             ?: "Install Nimbus AI or sign in to a private Venusta server"
                     }
                     trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
-                    runtime.openSession(config)
+                    toolSet = AssistantToolSet.CORE
+                    runtime.openSession(onDeviceConfig)
                 }
             }
         }
         return opened.also {
             inferenceSession = it
+            sessionToolSet = toolSet
             if (overview != null) {
                 overviewSession = it
                 overviewSent = overview
@@ -514,7 +541,8 @@ class FinanceAssistantController(
         val settings = _state.value.settings
         val runner = AssistantTurnRunner(
             tools, settings.maxToolCalls,
-            assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length)
+            assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length),
+            sessionToolSet
         )
         // Cards from this turn replace unsaved cards from an earlier one.
         val turnDrafts = mutableListOf<AssistantEntryDraft>()

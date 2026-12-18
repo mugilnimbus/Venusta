@@ -32,7 +32,11 @@ data class FinanceAssistantSettings(
     val enableMtp: Boolean = false,
     val enableResponseFormat: Boolean = true,
     val maxToolCalls: Int = 6,
-    val showTechnicalDetails: Boolean = true
+    val showTechnicalDetails: Boolean = true,
+    /** Let the model on this phone think before it answers; the server's thinking is the owner's setup choice. */
+    val onDeviceThinking: Boolean = false,
+    /** Thinking budget on this phone, separate from [maxOutputTokens], so the reply always has its own room. */
+    val thinkingTokens: Int = 256
 )
 
 class FinanceAssistantSettingsStore(context: Context) {
@@ -76,7 +80,9 @@ class FinanceAssistantSettingsStore(context: Context) {
             enableMtp = preferences.getBoolean("enable_mtp", defaults.enableMtp),
             enableResponseFormat = preferences.getBoolean("enable_response_format", defaults.enableResponseFormat),
             maxToolCalls = preferences.getInt("max_tool_calls", defaults.maxToolCalls).coerceIn(1, 10),
-            showTechnicalDetails = preferences.getBoolean("show_technical_details", defaults.showTechnicalDetails)
+            showTechnicalDetails = preferences.getBoolean("show_technical_details", defaults.showTechnicalDetails),
+            onDeviceThinking = preferences.getBoolean("on_device_thinking", defaults.onDeviceThinking),
+            thinkingTokens = preferences.getInt("thinking_tokens", defaults.thinkingTokens).coerceIn(64, 2_048)
         )
     }
 
@@ -95,6 +101,8 @@ class FinanceAssistantSettingsStore(context: Context) {
             .putBoolean("enable_response_format", value.enableResponseFormat)
             .putInt("max_tool_calls", value.maxToolCalls.coerceIn(1, 10))
             .putBoolean("show_technical_details", value.showTechnicalDetails)
+            .putBoolean("on_device_thinking", value.onDeviceThinking)
+            .putInt("thinking_tokens", value.thinkingTokens.coerceIn(64, 2_048))
             .putInt("prompt_contract_version", PROMPT_CONTRACT_VERSION)
             .putInt("context_default_version", CONTEXT_DEFAULT_VERSION)
             .apply()

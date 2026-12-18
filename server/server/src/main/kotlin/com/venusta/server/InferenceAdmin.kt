@@ -33,8 +33,12 @@ internal data class InferenceRuntimeSettings(
     /** Gemma 4 E4B: the best measured quality for its speed with thinking off (bench/results/1.0.0.md). */
     val activeModel: String = "google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0",
     val contextTokens: Int = 16_384,
+    /** The answer's limit. With thinking on, [thinkingTokens] come on top. */
     val maxOutputTokens: Int = 384,
-    val reasoningEffort: String = "none",
+    /** Thinking on: 90 of 92 eval turns against 81 of 92 with it off (bench/results/1.0.0-server.md). */
+    val reasoningEffort: String = "auto",
+    /** The most tokens the model may think before each answer. Earlier thinking is not sent again. */
+    val thinkingTokens: Int = 2_048,
     val temperature: Double = 0.0,
     val topP: Double = 1.0,
     val topK: Int = 1,
@@ -53,8 +57,8 @@ internal data class InferenceRuntimeSettings(
     val flashAttention: String = "auto",
     val cacheTypeK: String = "f16",
     val cacheTypeV: String = "f16",
-    /** Seconds without a request before the engine unloads the model and frees GPU memory; 0 keeps it loaded. */
-    val idleUnloadSeconds: Int = 300
+    /** Seconds without a request before the server stops the model worker, which frees all its GPU memory; 0 keeps it loaded. */
+    val idleUnloadSeconds: Int = 120
 )
 
 @Serializable
@@ -156,9 +160,13 @@ internal class InferenceAdminService(
 
     private fun validate(value: InferenceRuntimeSettings): InferenceRuntimeSettings {
         require(value.activeModel.isNotBlank() && value.activeModel.length <= 256) { "Choose an active model" }
-        require(value.contextTokens in 512..16_384) { "Context must be between 512 and 16384 tokens" }
-        require(value.maxOutputTokens in 64..1_024 && value.maxOutputTokens < value.contextTokens) {
-            "Output must be 64-1024 tokens and smaller than context"
+        require(value.contextTokens in 512..32_768) { "Context must be between 512 and 32768 tokens" }
+        require(value.maxOutputTokens in 64..4_096) { "The answer limit must be 64-4096 tokens" }
+        require(value.thinkingTokens in 128..8_192) { "The thinking budget must be 128-8192 tokens" }
+        val reserve = value.maxOutputTokens + if (value.reasoningEffort == "none") 0 else value.thinkingTokens
+        // Keep at least a quarter of the context for the system prompt and the chat.
+        require(reserve <= value.contextTokens * 3 / 4) {
+            "The answer limit and thinking budget must leave a quarter of the context for the chat"
         }
         require(value.reasoningEffort in setOf("none", "auto")) { "Choose a valid reasoning mode" }
         require(value.temperature in 0.0..2.0 && value.topP in 0.01..1.0 && value.topK in 1..128) {
@@ -217,8 +225,8 @@ internal class InferenceAdminService(
         appendLine("cont-batching = on")
         appendLine("metrics = on")
         appendLine("webui = off")
-        // The engine unloads the model after this idle time and loads it again on the next request.
-        appendLine("sleep-idle-seconds = ${if (settings.idleUnloadSeconds == 0) -1 else settings.idleUnloadSeconds}")
+        // Sleep keeps the worker and its GPU context. The server stops the worker instead (OpenAiResponsesUpstream.unloadIdle).
+        appendLine("sleep-idle-seconds = -1")
         appendLine()
         localModels().forEach { (id, fileName) ->
             appendLine("[$id]")

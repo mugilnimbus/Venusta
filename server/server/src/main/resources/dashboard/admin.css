@@ -59,3 +59,8 @@
 .health-table th, .health-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .health-table th { color: var(--muted); font-weight: 650; }
 @media (max-width: 520px) { .health-table th:nth-child(5), .health-table td:nth-child(5) { display: none; } }
+
+.change-dialog { max-width: 34rem; border: 1px solid var(--line); border-radius: 16px; padding: 1.25rem; background: var(--card-strong); color: var(--text); }
+.change-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.change-dialog ul { padding-left: 1.2rem; display: grid; gap: .5rem; }
+.command { font-family: ui-monospace, monospace; user-select: all; }

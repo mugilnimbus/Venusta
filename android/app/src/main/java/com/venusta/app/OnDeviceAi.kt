@@ -88,6 +88,18 @@ data class AiRuntimeSessionConfig(
     val capabilities: Set<String>? = null,
     val enableMtp: Boolean? = null,
     val enableResponseFormat: Boolean? = null,
+    /** The JSON schema every reply must match; the engine decodes only replies of this shape. Older runtimes ignore it. */
+    val responseSchema: String? = null,
+    /**
+     * The chat's tools as a JSON array of Responses function tools (ADR 0012). With tools, the model engine writes
+     * them after the system prompt and the model answers with native tool calls or plain text. Server sessions only.
+     */
+    val tools: String? = null,
+    /** Background facts for the whole chat, sent as its first user message: the ledger overview. Server sessions only. */
+    val contextMessage: String? = null,
+    /** Nimbus AI thinking for this session only, with its own token budget. Older runtimes ignore it. */
+    val enableThinking: Boolean? = null,
+    val thinkingTokens: Int? = null,
     val maxOutputTokens: Int = 1024,
     val contextTokens: Int? = null,
     val temperature: Double? = null,
@@ -121,6 +133,7 @@ interface AiInferenceSession {
     suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun close()
+
 }
 
 class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
@@ -187,6 +200,9 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
                             config.capabilities?.let { put(InferenceProtocol.FIELD_CAPABILITIES, org.json.JSONArray(it)) }
                             config.enableMtp?.let { put(InferenceProtocol.FIELD_ENABLE_MTP, it) }
                             config.enableResponseFormat?.let { put(InferenceProtocol.FIELD_ENABLE_RESPONSE_FORMAT, it) }
+                            config.responseSchema?.let { put(FIELD_RESPONSE_SCHEMA, it) }
+                            config.enableThinking?.let { put(FIELD_ENABLE_THINKING, it) }
+                            config.thinkingTokens?.let { put(FIELD_THINKING_TOKENS, it) }
                             config.contextTokens?.let { put(InferenceProtocol.FIELD_CONTEXT_TOKENS, it) }
                             config.temperature?.let { put(InferenceProtocol.FIELD_TEMPERATURE, it) }
                             config.topK?.let { put(InferenceProtocol.FIELD_TOP_K, it) }
@@ -618,3 +634,8 @@ fun reconstructInvoiceRows(lines: List<PositionedInvoiceText>): String {
         row.parts.sortedBy { it.left }.joinToString(" ") { it.text.trim() }
     }
 }
+
+// Nimbus AI contract fields newer than the bundled contract library (InferenceProtocol in Nimbus AI).
+private const val FIELD_ENABLE_THINKING = "enableThinking"
+private const val FIELD_THINKING_TOKENS = "thinkingTokens"
+private const val FIELD_RESPONSE_SCHEMA = "responseSchema"

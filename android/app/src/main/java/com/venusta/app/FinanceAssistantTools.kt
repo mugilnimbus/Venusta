@@ -100,6 +100,12 @@ data class AssistantToolResult(
 /** Settings the assistant must never touch; asking for them ends in an answer, not a retry. */
 private val SECURITY_WORDS = listOf("lock", "password", "biometric", "fingerprint", "server", "sync", "backup", "restore", "import", "erase", "wipe", "reset", "sign", "login", "logout", "account", "privacy", "security", "cloud")
 
+/**
+ * Which tools a model gets. A small model on the phone gets the core set: adds and look-ups.
+ * The server model gets every tool, including changes to saved entries, budgets and settings.
+ */
+enum class AssistantToolSet { CORE, FULL }
+
 private class ToolContractException(
     val code: String,
     val mistake: String,
@@ -120,10 +126,21 @@ class FinanceAssistantTools(
 
     private val projection = CanonicalFinanceProjection()
 
-    fun execute(conversationId: String, name: String, arguments: JSONObject): AssistantToolResult {
+    fun execute(
+        conversationId: String,
+        name: String,
+        arguments: JSONObject,
+        toolSet: AssistantToolSet = AssistantToolSet.FULL
+    ): AssistantToolResult {
         @Suppress("UNUSED_VARIABLE") val retainedConversation = conversationId
         return try {
             val arguments = arguments.withoutNulls()
+            if (toolSet == AssistantToolSet.CORE && name in SERVER_ONLY_TOOLS) throw ToolContractException(
+                "NOT_ON_THIS_PHONE",
+                "$name is not available to the assistant on this phone.",
+                "Return type=final and tell the user that the server assistant can do this, or that they can do it in the app.",
+                retryable = false
+            )
             when (name) {
                 "add_expense" -> proposeEntry(arguments.withValue("type", "EXPENSE"), name)
                 "add_income" -> proposeEntry(arguments.withValue("type", "INCOME"), name)
@@ -1057,6 +1074,67 @@ class FinanceAssistantTools(
             "edit_entry", "delete_entry", "change_setting", "find_activity", "get_details"
         )
         private const val MAX_ENTRY_MINOR = 100_000_000_000L
+
+        /** Tools only the server model gets; see [AssistantToolSet]. */
+        val SERVER_ONLY_TOOLS = setOf("edit_entry", "delete_entry", "set_budget", "change_setting")
+
+        /**
+         * The JSON schema of one model reply, for the engine's constrained decoding: the engine can only write
+         * a reply of this shape. A tool call names a tool of [toolSet]; each tool still checks its own arguments,
+         * and [AssistantDirectiveParser] still checks every reply.
+         */
+        fun replySchema(toolSet: AssistantToolSet): String {
+            val names = if (toolSet == AssistantToolSet.FULL) TOOL_NAMES else TOOL_NAMES - SERVER_ONLY_TOOLS
+            // Written as text: the order of the properties is the order the model writes them in.
+            fun reply(type: String, fields: String, required: String) =
+                """{"type":"object","properties":{"type":{"const":"$type"},$fields},"required":["type",$required],"additionalProperties":false}"""
+            val toolNames = names.joinToString(",") { JSONObject.quote(it) }
+            return """{"anyOf":[""" +
+                reply("tool_call", """"id":{"type":"string"},"name":{"enum":[$toolNames]},"arguments":{"type":"object"}""", """"id","name","arguments"""") + "," +
+                reply("final", """"message":{"type":"string"}""", """"message"""") + "," +
+                reply("clarification", """"message":{"type":"string"}""", """"message"""") +
+                "]}"
+        }
+
+        /** The default prompt without its JSON reply format, for a chat whose engine enforces [replySchema]. */
+        fun withoutReplyFormat(prompt: String): String = prompt.lines()
+            .filterNot { it.startsWith("{\"type\":\"tool_call\"") }
+            .map { if (it.startsWith(PROMPT_ROLE)) PROMPT_ROLE else it }
+            .joinToString("\n")
+
+        private const val PROMPT_ROLE = "You are Venusta's finance assistant."
+
+        /**
+         * The system prompt of a chat with native tool calling (ADR 0012): rules only. The tools reach the model
+         * through the engine's tools field, and the ledger overview is the chat's first message.
+         */
+        val NATIVE_SYSTEM_PROMPT = """
+            You are Venusta's finance assistant.
+            Each user turn has user_message, and when present ledger_update and app_events: what changed since your last reply.
+            Answer questions about the user's money only from tool results, and copy amounts exactly. After a tool succeeds, answer the user in plain text. After a retryable error, call the tool again with the correction.
+            Each add tool prepares a card; the user saves it. To record money, call one add tool per entry. Each item the user names is its own entry with its own amount; never add amounts together. Example: "tea 2 and cake 4" is add_expense amount 2, then add_expense amount 4. The user confirms each card, so never say saved or done.
+            When the user corrects a card, call the add tool again with the corrected values; a change exists only after a tool call.
+            To change or remove a saved entry, first find it with find_activity or get_details, then use its ref.
+            Every change can be undone from the chat. Sign-in, server, sync, backups, app lock and erasing data stay with the user; you cannot move real money.
+            If a required detail is missing, ask one short question. For a greeting, reply without numbers.
+            Dates are YYYY-MM-DD; leave a date out for today. A date without a year is in today's year. Use the account, loan and category names in the ledger overview.
+        """.trimIndent()
+
+        /** The prompt for a tool set: the core set leaves out the server-only tools and says where they are. */
+        fun systemPrompt(toolSet: AssistantToolSet): String {
+            val full = systemPrompt()
+            if (toolSet == AssistantToolSet.FULL) return full
+            return full.lines()
+                .filterNot { line -> SERVER_ONLY_TOOLS.any { line.startsWith("$it(") } || line.startsWith("To change or remove a saved entry") }
+                .flatMap { line ->
+                    if (line.startsWith("Every change can be undone")) listOf(CORE_SCOPE_LINE, line) else listOf(line)
+                }
+                .joinToString("\n")
+        }
+
+        private const val CORE_SCOPE_LINE =
+            "On this phone you add entries and look things up. To change or delete a saved entry, a budget or a setting, " +
+                "reply final: the server assistant or the app can do it."
 
         fun systemPrompt(): String = """
             You are Venusta's finance assistant. Reply with ONE JSON object and nothing else:

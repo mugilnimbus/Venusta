@@ -47,7 +47,9 @@ class InferenceRoutesTest {
         assertEquals(1, body["input"]!!.jsonArray.size)
         assertEquals(false, body["store"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(true, body["cache_prompt"]!!.jsonPrimitive.content.toBoolean())
-        assertEquals("none", body["reasoning"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        // Thinking is on by default: a thinking budget, and no reasoning effort of "none".
+        assertFalse("reasoning" in body)
+        assertTrue("reasoning_budget_tokens" in body)
         assertFalse("tools" in body)
         assertTrue(body["metadata"] is JsonObject)
     }
@@ -104,6 +106,117 @@ class InferenceRoutesTest {
         assertEquals(MAX_HISTORY_EXCHANGES, session.history.size)
         assertEquals(5, session.droppedExchanges)
         assertEquals(JsonPrimitive("q5"), session.history.first().first())
+    }
+
+    @Test
+    fun thinkingHasItsOwnBudgetOnTopOfTheAnswerLimit() {
+        val runtime = InferenceRuntimeSettings(contextTokens = 16_384, maxOutputTokens = 2_048, reasoningEffort = "auto", thinkingTokens = 1_024)
+        // An answer limit over 1024 opened no session before.
+        val session = InferenceSessionRegistry(60_000, 3).open(owner, request(), "gemma-4-e2b-it", runtime)
+        val body = buildUpstreamResponsesRequest(session, listOf(JsonPrimitive("hello")))
+
+        assertEquals(3_072, body["max_output_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(1_024, body["reasoning_budget_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(THINKING_BUDGET_MESSAGE, body["reasoning_budget_message"]!!.jsonPrimitive.content)
+        assertFalse("reasoning" in body)
+    }
+
+    @Test
+    fun withThinkingOffNoThinkingRoomIsKept() {
+        val runtime = InferenceRuntimeSettings(contextTokens = 16_384, maxOutputTokens = 384, reasoningEffort = "none", thinkingTokens = 4_096)
+        val session = InferenceSessionRegistry(60_000, 3).open(owner, request(), "gemma-4-e2b-it", runtime)
+        val body = buildUpstreamResponsesRequest(session, listOf(JsonPrimitive("hello")))
+
+        assertEquals(0, session.thinkingTokens)
+        assertEquals(384, body["max_output_tokens"]!!.jsonPrimitive.content.toInt())
+        assertFalse("reasoning_budget_tokens" in body)
+    }
+
+    @Test
+    fun historyRoomFollowsTheEnginesOwnTokenCount() {
+        val runtime = InferenceRuntimeSettings(contextTokens = 4_096, maxOutputTokens = 384, reasoningEffort = "auto", thinkingTokens = 1_024)
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val session = registry.open(owner, request(), "gemma-4-e2b-it", runtime)
+        val input = JsonPrimitive("12.40 3.10 55.00 " + "9.99 ".repeat(100))
+        registry.begin(owner, session.id, input)
+        val characters = session.systemPrompt.length + input.toString().length
+        // Numbers: the engine counted one token for every 1.5 characters.
+        registry.complete(session, input, listOf(JsonPrimitive("50.50")), InferenceUsage((characters / 1.5).toLong(), 0, 40, 0))
+
+        assertEquals(1.5, session.charactersPerToken, 0.01)
+        // The answer and the thinking budget are kept free: (4096 - 384 - 1024) tokens of 1.5 characters.
+        assertEquals(((4_096 - 384 - 1_024) * session.charactersPerToken).toInt() - session.systemPrompt.length, registry.availableHistoryCharacters(session))
+    }
+
+    @Test
+    fun theReplySchemaGoesToTheEngineAsResponseFormat() {
+        val schema = """{"anyOf":[{"type":"object","properties":{"type":{"const":"final"},"message":{"type":"string"}}}]}"""
+        val session = InferenceSessionRegistry(60_000, 3).open(owner, request().copy(responseSchema = schema), "gemma")
+        val body = buildUpstreamResponsesRequest(session, listOf(JsonPrimitive("hello")))
+        val format = body["response_format"]!!.jsonObject
+        assertEquals("json_schema", format["type"]!!.jsonPrimitive.content)
+        assertEquals(session.responseSchema, format["json_schema"]!!.jsonObject["schema"])
+        // llama.cpp's Responses endpoint ignores text.format, so it is not sent.
+        assertFalse("text" in body)
+    }
+
+    @Test
+    fun withoutASchemaTheEngineIsAskedForAJsonObjectAndWithTheFormatOffForNothing() {
+        val plain = buildUpstreamResponsesRequest(InferenceSessionRegistry(60_000, 3).open(owner, request(), "gemma"), listOf(JsonPrimitive("hi")))
+        assertEquals("json_object", plain["response_format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        val off = InferenceSessionRegistry(60_000, 3).open(owner, request().copy(responseFormat = false, responseSchema = "{}"), "gemma")
+        assertEquals(null, off.responseSchema)
+        assertFalse("response_format" in buildUpstreamResponsesRequest(off, listOf(JsonPrimitive("hi"))))
+    }
+
+    @Test
+    fun aReplySchemaThatIsNotOneJsonObjectOrIsTooLargeIsRefused() {
+        val registry = InferenceSessionRegistry(60_000, 3)
+        assertFailsWith<IllegalArgumentException> { registry.open(owner, request().copy(responseSchema = "[1]"), "gemma") }
+        assertFailsWith<IllegalArgumentException> { registry.open(owner, request().copy(responseSchema = "not json"), "gemma") }
+        assertFailsWith<IllegalArgumentException> {
+            registry.open(owner, request().copy(responseSchema = """{"description":"${"x".repeat(32_000)}"}"""), "gemma")
+        }
+    }
+
+    @Test
+    fun aSessionWithToolsSendsThemWithEveryRequestAndNoReplySchema() {
+        val tools = """[{"type":"function","name":"add_expense","description":"Money spent.","parameters":{"type":"object","properties":{"amount":{"type":"number"}},"required":["amount"]},"extra":1}]"""
+        val session = InferenceSessionRegistry(60_000, 3).open(owner,
+            request().copy(responseSchema = """{"anyOf":[]}""", tools = tools, contextMessage = "Ledger overview: Cash 80.00"), "gemma")
+        val body = buildUpstreamResponsesRequest(session, emptyList())
+        val tool = body["tools"]!!.jsonArray.single().jsonObject
+        assertEquals("add_expense", tool["name"]!!.jsonPrimitive.content)
+        assertEquals(null, tool["extra"])
+        assertEquals("auto", body["tool_choice"]!!.jsonPrimitive.content)
+        assertEquals(null, body["response_format"])
+    }
+
+    @Test
+    fun theContextMessageComesFirstAndToolResultsFollowTheirCall() {
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val tools = """[{"type":"function","name":"find_activity","parameters":{"type":"object","properties":{}}}]"""
+        val session = registry.open(owner, request().copy(tools = tools, contextMessage = "Ledger overview: Cash 80.00"), "gemma")
+        val (_, first) = registry.begin(owner, session.id, userInputItem("How much on food?"))
+        assertEquals("Ledger overview: Cash 80.00", first[0].jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
+        val call = buildJsonObject { put("type", "function_call"); put("id", "fc_1"); put("status", "completed"); put("call_id", "c1"); put("name", "find_activity"); put("arguments", "{}") }
+        registry.complete(session, first.last(), listOf(call), InferenceUsage())
+        val result = toolOutputInput(buildJsonArray { add(buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "{\"status\":\"OK\"}") }) })!!
+        val (_, second) = registry.begin(owner, session.id, result)
+        // The stored call keeps only what the engine needs; the result follows it.
+        assertEquals(setOf("type", "call_id", "name", "arguments"), second[2].jsonObject.keys)
+        assertEquals("function_call_output", second[3].jsonObject["type"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun toolResultsAndBadToolsAreRefused() {
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val plain = registry.open(owner, request(), "gemma")
+        val result = buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "{}") }
+        assertFailsWith<IllegalArgumentException> { registry.begin(owner, plain.id, result) }
+        assertFailsWith<IllegalArgumentException> { parseSessionTools("""[{"type":"function","name":"a b","parameters":{}}]""") }
+        assertFailsWith<IllegalArgumentException> { parseSessionTools("""[{"type":"function","name":"a","parameters":{}},{"type":"function","name":"a","parameters":{}}]""") }
+        assertFailsWith<IllegalArgumentException> { parseSessionTools("""{"type":"function"}""") }
     }
 
     private fun request() = InferenceSessionOpenRequest(

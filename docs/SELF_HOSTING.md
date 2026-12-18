@@ -85,20 +85,52 @@ Each phone connecting to the server needs the Android Tailscale app. [Tailscale 
 On Windows, keep Docker Desktop running. From the `server` folder:
 
 ```bash
-uv run scripts/venusta.py setup --host-tailscale
+uv run scripts/venusta.py setup
 ```
 
-With the Tailscale container, run `setup --tailscale` instead and paste the auth key when prompted.
+Setup asks each choice with a short description, shows a summary, and asks you to confirm. Nothing is changed before you confirm.
 
-`--host-tailscale` publishes the API on HTTPS port 8599 of this computer's Tailscale name. Other `tailscale serve` entries stay as they are. To use another port, add `--https-port PORT`. Setup:
+| Question | Choices |
+|---|---|
+| How should your phone reach the server? | This computer's Tailscale (recommended) · Tailscale container · No phone access now |
+| Run the assistant's AI on this server? | Yes · No. Shown only when the computer has an NVIDIA GPU. With No, setup starts only the database, API and backup containers, and pulls no inference image |
+| Which GPU should the server model use? | Split across all GPUs evenly · Only one GPU. Shown only with two or more GPUs |
+| Which model should the server use? | A `.gguf` file already in `models/` · Download Gemma 4 E4B, 12B or 26B A4B · Another `.gguf` file on this computer |
+| Should the server model think before it answers? | Off · On |
+| When should an unused model leave the GPU? | After 2 minutes · After 5 minutes |
+| How long should daily backups be kept? | 30 days · 90 days · 7 days |
 
-1. Checks Docker and, with `--inference`, that Docker can use the NVIDIA GPU.
+Only GGUF model files work. For each download, setup shows the file size and the GPU memory the model needs. It checks the file against its SHA-256 checksum. If a download stops, run setup again to continue it.
+
+Then setup:
+
+1. Checks Docker and, with server AI, that Docker can use the NVIDIA GPU.
 2. Creates local credentials if they are missing.
 3. Builds and tests the server.
-4. Builds the Docker images and starts the services.
+4. Builds the Docker images and starts the services you chose. The Tailscale image is used only with the Tailscale container.
 5. Waits for the API and prints the phone server address.
+6. Saves the AI choices through the owner API.
 
-Reruns keep existing credentials and database volumes. Do not close the terminal while the first build runs.
+To change a choice, run setup again at any time. A choice that you turn off removes its container; its image, models and Tailscale state stay on disk. Reruns keep existing credentials, models and database volumes. Do not close the terminal while the first build runs.
+
+For scripts, give each choice as an option, and add `--no-questions`:
+
+```bash
+uv run scripts/venusta.py setup --host-tailscale --model e4b --thinking off --idle-minutes 2 --no-questions
+```
+
+| Option | Meaning |
+|---|---|
+| `--host-tailscale`, `--tailscale`, `--no-phone-access` | Phone access |
+| `--inference`, `--no-inference` | Server AI on or off |
+| `--gpu all`, or a GPU index such as `0` | The GPUs of the server model |
+| `--model e4b`, `12b`, `26b`, or a `.gguf` path | The server model |
+| `--thinking on`, `off` | Thinking on the server. The default is on |
+| `--idle-minutes N` | Minutes before an unused model leaves the GPU |
+| `--backup-days N` | Days to keep daily backups |
+| `--yes` | Skip the final confirmation |
+
+`--host-tailscale` publishes the API on HTTPS port 8599 of this computer's Tailscale name. Other `tailscale serve` entries stay as they are. To use another port, add `--https-port PORT`.
 
 On Linux with more than one Docker engine, add `--docker-context default` once; later commands use the same engine.
 
@@ -177,29 +209,55 @@ A group account cannot sync personal records, create groups, invite users or use
 
 ## 7. Optional server AI
 
-Skip this section if you only need sync. Server AI currently uses the CUDA inference image and requires a compatible NVIDIA GPU, drivers and working Docker GPU support. It is not a CPU-only or AMD/Apple GPU setup. See [NVIDIA container guidance](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+Skip this section if you only need sync. Server AI uses the CUDA inference image and needs a compatible NVIDIA GPU, drivers and working Docker GPU support. It does not run on the CPU only, or on AMD or Apple GPUs. See [NVIDIA container guidance](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
-1. Open the dashboard → **Models and inference → Model library**.
-2. Choose a supported model and select **Download model**, or add a local file with `add-model` (step 3). The suggested model is Gemma 4 E4B (`google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0`), the default for server AI. It has the best measured quality for its speed: see [Assistant results](../README.md#assistant-results). Wait for the download to complete. Model licenses and provider access requirements apply.
-3. From the `server` folder, enable inference:
+Setup (step 4) chooses and downloads the model. Model licenses and provider access requirements apply.
 
-```bash
-uv run scripts/venusta.py setup --host-tailscale --inference
-```
+| Model | Download | GPU memory needed |
+|---|---|---|
+| Gemma 4 E4B | 5.2 GB | About 6.7 GB |
+| Gemma 4 12B | 7.0 GB | About 8.5 GB |
+| Gemma 4 26B A4B | 14.4 GB | About 15.9 GB; the engine splits it across GPUs |
 
-On Linux, setup stops with the fix-it steps when Docker cannot reach the GPU. A `.gguf` file already on the computer joins the model library without a copy:
+To add a `.gguf` file you already have without a copy, run `uv run scripts/venusta.py add-model /path/to/model.gguf`, then run setup again and choose it.
 
-```bash
-uv run scripts/venusta.py add-model /path/to/model.gguf
-```
+On Linux, setup stops with the fix-it steps when Docker cannot reach the GPU. The model loads on the first message, not when the service starts.
 
-4. In the dashboard select/activate the downloaded model and wait until it loads. Service startup alone does not mean a model is ready.
-5. On the signed-in phone, open **Settings → Advanced options → AI assistant → Private server**.
-6. Tap **Test private inference** and wait for **Ready**. Ask a simple balance question and compare it with Home.
+1. On the signed-in phone, open the assistant.
+2. Tap the line under **Assistant**, then select **Your server**.
+3. Ask a simple balance question and compare it with Home.
 
-The model unloads after 5 minutes without a request, which frees GPU memory. The next request loads it again: about 2 s for a small model, about 16 s for a 26B model on two 12 GB GPUs. Change the time in the dashboard: **Unload after idle**; 0 keeps the model loaded.
+**GPU memory:** when no message arrives for the idle time that you chose, the server stops the model worker. The engine then holds no GPU memory. The next message starts the worker again.
 
-No model file is bundled in Git. You do not need the separate Nimbus AI app for this server path. Alternatively, install Nimbus AI for on-device AI and skip server inference entirely.
+Two RTX 3080 Ti 12 GB · Gemma 4 26B A4B · model file in the computer's file cache
+
+| Request | Time |
+|---|---|
+| First message after the model left the GPU | 4.3 s |
+| Next message | 0.1 s |
+
+**Thinking:** with thinking on, the model reasons before it answers. Thinking is on by default. With the 26B model, thinking on passed 90 of 92 eval turns at 6.5 s a turn, and thinking off passed 81 of 92 at 1.1 s a turn (`bench/results/1.0.0-server.md`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Maximum answer | 384 tokens | The longest answer, without thinking |
+| Thinking budget | 2048 tokens | The most tokens the model thinks before each answer. When it runs out, the model writes the answer at once |
+
+The model's thinking is not sent again with later messages, so it does not fill the chat history. The server keeps room in the context for one answer and one thinking budget. The answer and the budget must leave a quarter of the context for the chat.
+
+**Full context:** before each message, the server removes the oldest messages, a question and its answer together, until the chat fits. The system prompt always stays, and the model is told how many messages were removed. The server measures the size of the chat with the engine's own token count.
+
+The owner dashboard shows the same settings. **Models and inference** changes the model, thinking, idle time and GPU at once, and more engine settings. Before it saves, it shows what the change does.
+
+**Server setup** in the dashboard plans the changes that need Docker: phone access, server AI on or off, a model download and backup days. The API cannot run Docker, so these changes wait for setup.
+
+1. In **Server setup**, select the new choices and click **Review changes**.
+2. Read what each change does. For example, a move to the Tailscale container pulls an image, and each phone signs in again.
+3. Click **Do it now** or **Do it later**. Both save the plan.
+4. On the server computer, in the `server` folder, run `uv run scripts/venusta.py setup`.
+5. Answer **Y** to apply the plan. Setup removes the plan when it finishes.
+
+No model file is in Git. The server path does not need the Nimbus AI app. To use AI only on the phone, install Nimbus AI and skip server AI.
 
 ## Everyday commands
 
@@ -243,10 +301,10 @@ Before an update, read version changes, create/export a backup, then from a clea
 
 ```bash
 git pull --ff-only
-uv run scripts/venusta.py setup --host-tailscale
+uv run scripts/venusta.py setup
 ```
 
-Include `--inference` if you use server AI. If Git reports local changes, stop and resolve them without overwriting local configuration. Keep `.env`, `.secrets/`, `data/`, `models/` and Docker volumes. Do not blindly downgrade after a schema migration.
+Setup asks the same questions again; press Enter to keep the recommended choice. If Git reports local changes, stop and resolve them without overwriting local configuration. Keep `.env`, `.secrets/`, `data/`, `models/` and Docker volumes. Do not blindly downgrade after a schema migration.
 
 Never use `docker compose down -v` or volume pruning for routine cleanup: these can erase your database and Tailscale identity.
 

@@ -6,9 +6,9 @@
 
 Run from the `server` folder:
 
-    uv run scripts/venusta.py setup --tailscale            first setup, phone access over Tailscale
-    uv run scripts/venusta.py setup --host-tailscale       phone access through this computer's own Tailscale
-    uv run scripts/venusta.py setup --tailscale --inference  also start server AI (NVIDIA GPU)
+    uv run scripts/venusta.py setup                         guided setup: asks each choice, then sets everything up
+    uv run scripts/venusta.py setup --host-tailscale --model e4b --no-questions
+                                                            the same without questions, for scripts
     uv run scripts/venusta.py status                        containers, API, AI, address, backups
     uv run scripts/venusta.py address                       the phone server address
     uv run scripts/venusta.py dashboard                     open the owner dashboard
@@ -403,6 +403,444 @@ def server_address() -> str:
     return f"https://{dns_name}"
 
 
+# ---------- guided choices ----------
+
+# Models setup can download. The server reads the same file to list them in the dashboard.
+# A pinned revision and SHA-256 make each file the one that was tested.
+SERVER_MODELS = {model["key"]: model for model in json.loads(
+    (ROOT / "server" / "src" / "main" / "resources" / "model-catalog.json").read_text(encoding="utf-8"))}
+# GPU memory for the context and working buffers, on top of the model file.
+MODEL_OVERHEAD_BYTES = 1_500_000_000
+ACCESS_CHOICES = ("host", "container", "none")
+DEFAULT_IDLE_MINUTES = 2
+# Reply limits: thinking needs room for its reasoning before the JSON reply.
+# The answer limit stays the same; thinking has its own budget on top of it.
+ANSWER_TOKENS = 384
+THINKING_TOKENS = 2_048
+
+
+class SetupPlan:
+    def __init__(self) -> None:
+        self.access = "none"           # host | container | none
+        self.inference = False
+        self.model_file = ""           # a file in models/ after acquisition
+        self.model_source = ""         # catalog key, models/ file name, or a path
+        self.thinking = True
+        self.gpu = ""                  # "all" (split evenly), a GPU index, or "" to keep the current choice
+        self.idle_minutes = DEFAULT_IDLE_MINUTES
+        self.backup_days = 30
+        self.keep_ai_settings = False  # True: keep thinking, idle time and GPU as the dashboard has them
+
+
+def gib(size: int) -> str:
+    return f"{size / 1_000_000_000:.1f} GB"
+
+
+def ask(question: str) -> str:
+    try:
+        return input(question)
+    except EOFError:
+        raise SetupError("Setup needs answers. Run it in a terminal, or give the choices as options (see setup --help).") from None
+
+
+def choose(title: str, options: list[tuple[str, str]], default: int = 0) -> int:
+    """Shows numbered options with a one-line description each; returns the chosen index."""
+    say("")
+    say(title)
+    for index, (label, description) in enumerate(options):
+        mark = " (recommended)" if index == default else ""
+        say(f"  {index + 1}. {label}{mark}")
+        if description:
+            say(f"     {description}")
+    while True:
+        answer = ask(f"Choose 1-{len(options)} [{default + 1}]: ").strip()
+        if not answer:
+            return default
+        if answer.isdigit() and 1 <= int(answer) <= len(options):
+            return int(answer) - 1
+        say(f"Type a number from 1 to {len(options)}.")
+
+
+def gpus() -> list[tuple[str, int, int]]:
+    """(name, total bytes, free bytes) for each NVIDIA GPU this computer reports, or []."""
+    if not shutil.which("nvidia-smi"):
+        return []
+    result = run(["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"], check=False, capture=True)
+    found = []
+    for line in result.stdout.splitlines() if result.returncode == 0 else []:
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+            found.append((parts[0], int(parts[1]) * 1_048_576, int(parts[2]) * 1_048_576))
+    return found
+
+
+def local_models() -> list[Path]:
+    folder = ROOT / "models"
+    return sorted(folder.glob("*.gguf")) if folder.is_dir() else []
+
+
+def model_id(file_name: str) -> str:
+    """The engine's model name for a file in models/; matches InferenceAdminService.sanitizeModelId."""
+    stem = file_name[: file_name.rfind(".")] if "." in file_name else file_name
+    value = re.sub(r"[^a-z0-9._-]+", "-", stem.lower()).strip("-")[:128]
+    return value or "local-model"
+
+
+def host_tailscale_state() -> str:
+    """A short description of this computer's Tailscale, for the access question."""
+    if not shutil.which("tailscale"):
+        return "not installed on this computer"
+    try:
+        status = host_tailscale_status()
+        return f"installed and connected as {(status.get('Self') or {}).get('DNSName', '').rstrip('.') or 'this computer'}"
+    except SetupError:
+        return "installed, but not connected"
+
+
+def ask_access(plan: SetupPlan) -> None:
+    options = [
+        ("This computer's Tailscale",
+         f"Tailscale on this computer publishes the server privately to your devices. Now: {host_tailscale_state()}."),
+        ("Tailscale container",
+         "Nothing is installed on this computer. A container joins your Tailscale network with a one-time auth key."),
+        ("No phone access now",
+         "The server is reachable only on this computer. Run setup again later to add phone access."),
+    ]
+    plan.access = ACCESS_CHOICES[choose("How should your phone reach the server?", options, 0)]
+
+
+def ask_inference(plan: SetupPlan) -> None:
+    found = gpus()
+    if not found:
+        say("")
+        say("Server AI needs an NVIDIA GPU. None was found, so the server runs without AI.")
+        plan.inference = False
+        return
+    listed = "; ".join(f"{name}, {gib(total)}" for name, total, _ in found)
+    options = [
+        ("Yes", f"Run a private AI model on this computer's GPU ({listed})."),
+        ("No", "The phone can still use the AI model on the phone."),
+    ]
+    plan.inference = choose("Run the assistant's AI on this server?", options, 0) == 0
+
+
+def ask_gpu(plan: SetupPlan) -> None:
+    found = gpus()
+    if len(found) < 2:
+        plan.gpu = "all"
+        return
+    total = sum(memory for _, memory, _ in found)
+    options = [(f"Split across all {len(found)} GPUs evenly", f"Together {gib(total)}: room for the largest model.")]
+    options += [(f"Only GPU {index}: {name}", f"{gib(memory)}. The other GPUs stay free for other work.")
+                for index, (name, memory, _) in enumerate(found)]
+    choice = choose("Which GPU should the server model use?", options, 0)
+    plan.gpu = "all" if choice == 0 else str(choice - 1)
+
+
+def chosen_gpu_memory(plan: SetupPlan) -> int:
+    found = gpus()
+    if plan.gpu.isdigit() and int(plan.gpu) < len(found):
+        return found[int(plan.gpu)][1]
+    return sum(memory for _, memory, _ in found)
+
+
+def ask_model(plan: SetupPlan) -> None:
+    # A model fits when the memory of the chosen GPUs is enough.
+    total_gpu = chosen_gpu_memory(plan)
+    present = {path.name: path for path in local_models()}
+    options: list[tuple[str, str]] = []
+    sources: list[str] = []
+    fits: list[bool] = []
+    for name, path in present.items():
+        need = path.stat().st_size + MODEL_OVERHEAD_BYTES
+        fit = "" if total_gpu == 0 or need <= total_gpu else f" The chosen GPU memory is {gib(total_gpu)}, so it does not fit."
+        options.append((f"Use {name}", f"Already on this computer, {gib(path.stat().st_size)}.{fit}"))
+        sources.append(name)
+        fits.append(not fit)
+    for key, model in SERVER_MODELS.items():
+        if model["file"] in present:
+            continue
+        need = model["size"] + MODEL_OVERHEAD_BYTES
+        fit = "" if total_gpu == 0 or need <= total_gpu else f" The chosen GPU memory is {gib(total_gpu)}, so it does not fit."
+        note = model["note"][0].upper() + model["note"][1:]
+        options.append((f"Download {model['title']}", f"{note}. {gib(model['size'])} download; needs about {gib(need)} of GPU memory.{fit}"))
+        sources.append(key)
+        fits.append(not fit)
+    options.append(("Use another model file on this computer", "Type the path of a .gguf file."))
+    sources.append("path")
+    say("")
+    say("Only GGUF model files work (file names that end in .gguf).")
+    index = choose("Which model should the server use?", options, fits.index(True) if True in fits else 0)
+    if sources[index] != "path":
+        plan.model_source = sources[index]
+        return
+    while True:
+        path = Path(ask("Path of the .gguf file: ").strip().strip('"')).expanduser()
+        if path.is_file() and path.suffix.lower() == ".gguf":
+            plan.model_source = str(path.resolve())
+            return
+        say("That is not a .gguf file. Only GGUF model files work.")
+
+
+def ask_thinking(plan: SetupPlan) -> None:
+    options = [
+        ("On", "The model reasons before it answers: more correct answers and corrections, but slower."),
+        ("Off", "Faster answers. Good for adding entries and simple questions."),
+    ]
+    plan.thinking = choose("Should the server model think before it answers?", options, 0) == 0
+
+
+def ask_idle(plan: SetupPlan) -> None:
+    options = [
+        ("After 2 minutes", "Frees the GPU memory soon. The first message after a pause waits while the model loads."),
+        ("After 5 minutes", "Fewer reloads while you use the assistant. Holds the GPU memory longer."),
+    ]
+    plan.idle_minutes = (2, 5)[choose("When should an unused model leave the GPU?", options, 0)]
+
+
+def ask_backups(plan: SetupPlan) -> None:
+    options = [
+        ("30 days", "One encrypted backup a day; each is kept for 30 days."),
+        ("90 days", "Uses about three times the disk space."),
+        ("7 days", "Uses the least disk space."),
+    ]
+    plan.backup_days = (30, 90, 7)[choose("How long should daily backups be kept?", options, 0)]
+
+
+# The owner dashboard saves changes that need Docker here; setup applies them, then removes the file.
+DASHBOARD_PLAN = ROOT / "data" / "inference" / "setup-plan.json"
+
+
+def dashboard_plan(args: argparse.Namespace, interactive: bool) -> SetupPlan | None:
+    """The plan saved in the owner dashboard, when no option gives a choice and the owner accepts it."""
+    if not DASHBOARD_PLAN.is_file():
+        return None
+    if any((args.host_tailscale, args.tailscale, args.no_phone_access, args.inference, args.no_inference,
+            args.model, args.backup_days is not None)):
+        say("The plan saved in the owner dashboard is not used, because options give the choices.")
+        return None
+    try:
+        saved = json.loads(DASHBOARD_PLAN.read_text(encoding="utf-8"))
+        plan = SetupPlan()
+        plan.access = saved["phoneAccess"] if saved["phoneAccess"] in ACCESS_CHOICES else "none"
+        plan.inference = bool(saved["serverAi"])
+        plan.backup_days = int(saved["backupDays"])
+        plan.model_source = saved.get("downloadModel") or ""
+        if plan.model_source and plan.model_source not in SERVER_MODELS:
+            raise ValueError(plan.model_source)
+    except (OSError, ValueError, KeyError, TypeError):
+        say("The plan saved in the owner dashboard cannot be read. Setup asks each choice instead.")
+        return None
+    plan.keep_ai_settings = True
+    say("The owner dashboard saved these changes:")
+    for label, value in describe(plan):
+        say(f"  {label + ':':<20} {value}")
+    if interactive and ask("Apply them? Answer n to choose each setting again. [Y/n]: ").strip().lower() in ("n", "no"):
+        return None
+    return plan
+
+
+def plan_from(args: argparse.Namespace) -> SetupPlan:
+    """Takes each choice from its option; asks for the rest when setup runs in a terminal."""
+    interactive = sys.stdin.isatty() and not args.no_questions
+    planned = dashboard_plan(args, interactive)
+    if planned:
+        return planned
+    plan = SetupPlan()
+    previous = read_env()
+    if args.host_tailscale:
+        plan.access = "host"
+    elif args.tailscale:
+        plan.access = "container"
+    elif args.no_phone_access:
+        plan.access = "none"
+    elif interactive:
+        ask_access(plan)
+    else:
+        plan.access = "host" if previous.get("HOST_TAILSCALE_HTTPS_PORT") else "none"
+
+    if args.inference or args.model:
+        plan.inference = True
+    elif args.no_inference:
+        plan.inference = False
+    elif interactive:
+        ask_inference(plan)
+
+    if plan.inference:
+        if args.gpu:
+            plan.gpu = args.gpu
+        elif interactive:
+            ask_gpu(plan)
+        if args.model:
+            plan.model_source = args.model
+        elif interactive:
+            ask_model(plan)
+        if args.thinking:
+            plan.thinking = args.thinking == "on"
+        elif interactive:
+            ask_thinking(plan)
+        if args.idle_minutes is not None:
+            plan.idle_minutes = args.idle_minutes
+        elif interactive:
+            ask_idle(plan)
+
+    if args.backup_days is not None:
+        plan.backup_days = args.backup_days
+    elif interactive:
+        ask_backups(plan)
+    else:
+        retained = previous.get("BACKUP_RETENTION_DAYS", "")
+        plan.backup_days = int(retained) if retained.isdigit() else 30
+    return plan
+
+
+def describe(plan: SetupPlan) -> list[tuple[str, str]]:
+    access = {"host": "This computer's Tailscale", "container": "Tailscale container", "none": "None (this computer only)"}[plan.access]
+    rows = [("Phone access", access), ("Server AI", "Yes" if plan.inference else "No")]
+    if plan.inference:
+        source = plan.model_source
+        model = SERVER_MODELS.get(source)
+        rows.append(("Model", f"Download {model['title']} ({gib(model['size'])})" if model else (Path(source).name if source else "Keep the current model")))
+        if plan.gpu:
+            rows.append(("GPU", "Split across all GPUs evenly" if plan.gpu == "all" else f"Only GPU {plan.gpu}"))
+        if plan.keep_ai_settings:
+            rows.append(("Other AI settings", "As saved in the owner dashboard"))
+        else:
+            rows.append(("Thinking", "On" if plan.thinking else "Off"))
+            rows.append(("Unload when unused", f"After {plan.idle_minutes} minutes"))
+    rows.append(("Daily backups kept", f"{plan.backup_days} days"))
+    return rows
+
+
+def confirm(plan: SetupPlan, args: argparse.Namespace) -> None:
+    say("")
+    say("Setup will use these choices:")
+    for label, value in describe(plan):
+        say(f"  {label + ':':<20} {value}")
+    if sys.stdin.isatty() and not args.no_questions and not args.yes:
+        if ask("Continue? [Y/n]: ").strip().lower() not in ("", "y", "yes"):
+            raise SetupError("Setup stopped. Nothing was changed.")
+
+
+def download_model(key: str) -> str:
+    """Downloads a catalog model into models/, resumes a partial download, and checks its SHA-256."""
+    model = SERVER_MODELS[key]
+    target = ROOT / "models" / model["file"]
+    if target.exists() and target.stat().st_size == model["size"]:
+        return target.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    if have > model["size"]:
+        part.unlink()
+        have = 0
+    needed = model["size"] - have
+    if shutil.disk_usage(target.parent).free < needed + 1_000_000_000:
+        raise SetupError(f"{model['title']} needs {gib(needed)} more disk space in {target.parent}.")
+    digest = hashlib.sha256()
+    if have:
+        with part.open("rb") as existing:
+            for block in iter(lambda: existing.read(8 * 1_048_576), b""):
+                digest.update(block)
+    url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{model['file']}"
+    request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+    say(f"Downloading {model['title']} ({gib(model['size'])}) from Hugging Face …")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, part.open("ab" if have and response.status == 206 else "wb") as out:
+            if have and response.status != 206:
+                digest, have = hashlib.sha256(), 0
+            shown = -1
+            for block in iter(lambda: response.read(8 * 1_048_576), b""):
+                out.write(block)
+                digest.update(block)
+                have += len(block)
+                percent = have * 100 // model["size"]
+                if percent != shown:
+                    shown = percent
+                    print(f"\r  {percent:3d}%  {gib(have)} of {gib(model['size'])}", end="", flush=True)
+        print(flush=True)
+    except (urllib.error.URLError, OSError) as error:
+        raise SetupError(f"The download stopped ({error}). Run setup again to continue it.") from None
+    if have != model["size"] or digest.hexdigest() != model["sha256"]:
+        part.unlink(missing_ok=True)
+        raise SetupError(f"The downloaded {model['title']} file did not match its checksum and was deleted. Run setup again.")
+    part.replace(target)
+    say(f"{model['title']} downloaded and checked.")
+    return target.name
+
+
+def add_model_file(source: Path) -> str:
+    """Puts a .gguf file into models/ as a hard link (no extra space) or a copy; returns its file name."""
+    source = source.expanduser().resolve()
+    if not source.is_file() or source.suffix.lower() != ".gguf":
+        raise SetupError("Give the path of a .gguf model file. Only GGUF model files work.")
+    target = ROOT / "models" / source.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        say(f"{target.name} is already in the model library.")
+        return target.name
+    try:
+        os.link(source, target)
+        say(f"Linked {source.name} into the model library (no copy).")
+    except OSError:
+        say(f"Copying {source.name} into the model library …")
+        shutil.copy2(source, target)
+    return target.name
+
+
+def acquire_model(plan: SetupPlan) -> None:
+    source = plan.model_source
+    if not source:
+        return
+    if source in SERVER_MODELS:
+        plan.model_file = download_model(source)
+    elif (ROOT / "models" / source).is_file():
+        plan.model_file = source
+    else:
+        plan.model_file = add_model_file(Path(source))
+
+
+def admin_session() -> dict[str, str]:
+    """Signs in to the owner API on this computer with the administrator key; returns the cookie header."""
+    key = (SECRETS / "finance_admin_key").read_text().strip()
+    request = urllib.request.Request(api_url("/v1/dashboard/admin/login"), data=json.dumps({"adminKey": key}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+    if not cookie:
+        raise SetupError("The server did not accept the administrator key.")
+    return {"Cookie": cookie}
+
+
+def apply_ai_settings(plan: SetupPlan) -> None:
+    """Saves the model, thinking and idle choices through the same API the owner dashboard uses."""
+    headers = admin_session()
+    last_error = ""
+    for _ in range(60):
+        try:
+            settings = http_json(api_url("/v1/dashboard/admin/inference?reload=1"), headers=headers, timeout=20)["settings"]
+            if plan.model_file:
+                settings["activeModel"] = model_id(plan.model_file)
+            if not plan.keep_ai_settings:
+                settings["reasoningEffort"] = "auto" if plan.thinking else "none"
+                settings["maxOutputTokens"] = ANSWER_TOKENS
+                settings["thinkingTokens"] = THINKING_TOKENS
+                settings["idleUnloadSeconds"] = plan.idle_minutes * 60
+            if plan.gpu == "all":
+                count = max(1, len(gpus()))
+                settings.update(splitMode="layer", mainGpu=0, tensorSplit=",".join(["1"] * count) if count > 1 else "")
+            elif plan.gpu.isdigit():
+                # split-mode none keeps the whole model on one GPU.
+                settings.update(splitMode="none", mainGpu=int(plan.gpu), tensorSplit="")
+            http_json(api_url("/v1/dashboard/admin/inference/settings"), "POST", settings, headers, timeout=30)
+            return
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
+            last_error = str(error)
+            time.sleep(2)
+    raise SetupError(f"The server started, but the AI settings could not be saved ({last_error}). "
+                     "Run setup again, or set them in the dashboard.")
+
+
 # ---------- commands ----------
 
 def cmd_setup(args: argparse.Namespace) -> None:
@@ -410,21 +848,41 @@ def cmd_setup(args: argparse.Namespace) -> None:
         os.environ["DOCKER_CONTEXT"] = args.docker_context
     else:
         use_docker_context()
-    if args.tailscale and args.host_tailscale:
-        raise SetupError("Choose --tailscale (Tailscale container) or --host-tailscale (this computer's Tailscale), not both.")
-    if args.host_tailscale:
+    if sum(bool(value) for value in (args.tailscale, args.host_tailscale, args.no_phone_access)) > 1:
+        raise SetupError("Choose one of --host-tailscale, --tailscale and --no-phone-access.")
+    if args.no_inference and (args.inference or args.model):
+        raise SetupError("Choose --inference or --no-inference, not both.")
+    plan = plan_from(args)
+    if not (plan.keep_ai_settings and sys.stdin.isatty() and not args.no_questions):
+        confirm(plan, args)  # An accepted dashboard plan was confirmed already.
+    if plan.access == "host":
         # Fail before the build when this computer's Tailscale cannot serve the API.
         host_tailscale_status()
-    check_docker(need_gpu=args.inference)
-    ensure_secrets(args.tailscale, args.replace_tailscale_key, args.tailscale_key)
+    check_docker(need_gpu=plan.inference)
+    if plan.inference:
+        acquire_model(plan)
+        if not plan.model_file and not local_models():
+            raise SetupError("Server AI needs a model. Run setup again and choose one, or give --model e4b, 12b, 26b or a .gguf path.")
+    ensure_secrets(plan.access == "container", args.replace_tailscale_key, args.tailscale_key)
     prepare_env(args.docker_context)
+    set_env_value("BACKUP_RETENTION_DAYS", str(plan.backup_days))
+    # The API shows these choices in the owner dashboard.
+    set_env_value("PHONE_ACCESS", plan.access)
+    set_env_value("SERVER_AI", "on" if plan.inference else "off")
+    if plan.access != "host":
+        set_env_value("HOST_TAILSCALE_HTTPS_PORT", "")
     prepare_folders()
     build_server(args.skip_tests)
 
-    profiles = (["tailscale"] if args.tailscale else []) + (["inference"] if args.inference else [])
+    # Only the chosen profiles start, so the Tailscale and inference images are not pulled unless chosen.
+    profiles = (["tailscale"] if plan.access == "container" else []) + (["inference"] if plan.inference else [])
     say("Starting the containers …")
     compose("up", "-d", "--build", profiles=profiles)
-    if args.tailscale:
+    # A choice turned off removes its container; images, models and Tailscale state stay on disk.
+    for service, profile, kept in (("venusta-inference", "inference", plan.inference), ("tailscale", "tailscale", plan.access == "container")):
+        if not kept:
+            compose("rm", "--stop", "--force", service, profiles=[profile], check=False, capture=True)
+    if plan.access == "container":
         # Restart so a newly enabled HTTPS certificate setting applies even when nothing else changed.
         compose("restart", "tailscale", profiles=profiles)
     if not wait_for_api():
@@ -433,7 +891,7 @@ def cmd_setup(args: argparse.Namespace) -> None:
     say("")
     say("Venusta server setup completed.")
     say(f"API on this computer: {api_url('')}")
-    if args.tailscale:
+    if plan.access == "container":
         address, reason = None, ""
         for _ in range(30):
             try:
@@ -458,7 +916,7 @@ def cmd_setup(args: argparse.Namespace) -> None:
             if not wait_for_api():
                 raise SetupError("The server address was found, but the API did not come back after the restart.")
         say(f"Phone server address: {address}")
-    elif args.host_tailscale:
+    elif plan.access == "host":
         port = args.https_port
         host_serve(port)
         set_env_value("HOST_TAILSCALE_HTTPS_PORT", str(port))
@@ -474,12 +932,18 @@ def cmd_setup(args: argparse.Namespace) -> None:
                 raise SetupError("The server address was found, but the API did not come back after the restart.")
         say(f"Phone server address: {address}")
     else:
-        say("For phone access, run: uv run scripts/venusta.py setup --host-tailscale (or --tailscale)")
-    say("Owner dashboard: uv run scripts/venusta.py dashboard")
-    if args.inference:
-        say("Server AI started. Choose a model in the dashboard (Models and inference); phone AI is ready once it loads.")
-    else:
-        say("For server AI (NVIDIA GPU), run setup again with --inference.")
+        say("The server is reachable only on this computer. Run setup again to add phone access.")
+    if plan.inference:
+        say("Saving the AI choices …")
+        apply_ai_settings(plan)
+        say("Server AI is ready. It loads the model on the first message, and unloads it when it is not used.")
+    say("")
+    for label, value in describe(plan):
+        say(f"  {label + ':':<20} {value}")
+    DASHBOARD_PLAN.unlink(missing_ok=True)
+    if plan.access in ("host", "container"):
+        say("If the phone access changed, sign in again on each phone with the new phone server address.")
+    say("To change a choice, run setup again. The owner dashboard (uv run scripts/venusta.py dashboard) shows the same settings.")
 
 
 def cmd_status(_: argparse.Namespace) -> None:
@@ -546,21 +1010,8 @@ def cmd_dashboard(_: argparse.Namespace) -> None:
 
 
 def cmd_add_model(args: argparse.Namespace) -> None:
-    source = Path(args.file).expanduser().resolve()
-    if not source.is_file() or source.suffix.lower() != ".gguf":
-        raise SetupError("Give the path of a .gguf model file.")
-    target = ROOT / "models" / source.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        say(f"{target.name} is already in the model library.")
-        return
-    try:
-        os.link(source, target)  # A hard link uses no extra disk space; the original file stays where it is.
-        say(f"Linked {source.name} into the model library (no copy).")
-    except OSError:
-        say(f"Copying {source.name} into the model library …")
-        shutil.copy2(source, target)
-    say("Select it in the dashboard: Models and inference.")
+    add_model_file(Path(args.file))
+    say("To use it, run setup again and choose it.")
 
 
 def cmd_backup(_: argparse.Namespace) -> None:
@@ -707,7 +1158,17 @@ def main() -> int:
                        help="serve the API through this computer's own Tailscale; it follows network changes")
     setup.add_argument("--https-port", type=int, default=DEFAULT_HOST_HTTPS_PORT,
                        help=f"HTTPS port on this computer's Tailscale for --host-tailscale (default {DEFAULT_HOST_HTTPS_PORT})")
+    setup.add_argument("--no-phone-access", action="store_true", help="reach the server only on this computer")
     setup.add_argument("--inference", action="store_true", help="start the server AI engine (NVIDIA GPU)")
+    setup.add_argument("--no-inference", action="store_true", help="run the server without AI")
+    setup.add_argument("--model", help="server model: e4b, 12b or 26b to download, or a .gguf file path or name in models/")
+    setup.add_argument("--gpu", help="server model GPU: 'all' to split evenly across every GPU, or one GPU index such as 0")
+    setup.add_argument("--thinking", choices=["on", "off"], help="let the server model think before it answers (default: on)")
+    setup.add_argument("--idle-minutes", type=int, choices=range(1, 1441), metavar="1-1440",
+                       help=f"unload an unused model from the GPU after this many minutes (default {DEFAULT_IDLE_MINUTES})")
+    setup.add_argument("--backup-days", type=int, choices=range(1, 3651), metavar="1-3650", help="days to keep daily backups (default 30)")
+    setup.add_argument("--no-questions", action="store_true", help="ask nothing; use the options given and the defaults")
+    setup.add_argument("--yes", action="store_true", help="skip the final confirmation")
     setup.add_argument("--replace-tailscale-key", action="store_true", help="ask for a new Tailscale auth key")
     setup.add_argument("--tailscale-key", default="", help=argparse.SUPPRESS)
     setup.add_argument("--docker-context", help="Docker engine to use and remember, for example 'default' for Docker Engine on Linux")

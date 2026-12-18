@@ -43,6 +43,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,6 +54,10 @@ private const val MAX_INFERENCE_REQUEST_BYTES = 64 * 1024
 private const val UPSTREAM_IDLE_MILLIS = 120_000L
 private const val MAX_SESSION_PROMPT_CHARS = 32_000
 private const val MAX_INPUT_CHARS = 20_000
+private const val MAX_RESPONSE_SCHEMA_CHARS = 32_000
+private const val MAX_TOOLS_CHARS = 32_000
+private const val MAX_TOOLS = 32
+private val TOOL_NAME = Regex("^[A-Za-z0-9_]{1,64}$")
 
 @Serializable
 internal data class InferenceSessionOpenRequest(
@@ -65,7 +70,16 @@ internal data class InferenceSessionOpenRequest(
     val topK: Int = 1,
     val topP: Double = 1.0,
     val seed: Int = 0,
-    val responseFormat: Boolean = true
+    val responseFormat: Boolean = true,
+    /** The JSON schema of one reply, as text. The engine then writes only replies of that shape. */
+    val responseSchema: String? = null,
+    /**
+     * ADR 0012: the chat's tools, as a JSON array of Responses function tools. They stay the same for the whole
+     * session; the engine's chat template writes them after the system prompt, and replies are native tool calls or text.
+     */
+    val tools: String? = null,
+    /** Background facts for the whole chat (the ledger overview), sent as the first user message and never trimmed. */
+    val contextMessage: String? = null
 )
 
 @Serializable
@@ -106,21 +120,37 @@ internal data class InferenceSession(
     val systemPrompt: String,
     val model: String,
     val contextTokens: Int,
+    /** The answer's limit. Thinking has its own budget on top of it. */
     val maxOutputTokens: Int,
     val reasoningEffort: String,
+    /** Thinking tokens for each reply; 0 with thinking off. Earlier thinking is never sent again. */
+    val thinkingTokens: Int = 0,
     val temperature: Double,
     val topK: Int,
     val topP: Double,
     val seed: Int,
     val responseFormat: Boolean,
+    /** Sent to the engine as a JSON schema; with none, the engine is only asked for a JSON object. */
+    val responseSchema: JsonObject? = null,
+    /** The chat's tools (ADR 0012); with tools, replies are native tool calls or text and no reply schema is sent. */
+    val tools: JsonArray? = null,
+    /** The first user message of every request: background facts that are never trimmed. */
+    val contextItem: JsonElement? = null,
     val createdAtMillis: Long,
     var lastAccessMillis: Long,
     /** One entry per exchange: the input item, then every output item of that reply. Trimmed whole. */
     val history: MutableList<List<JsonElement>> = mutableListOf(),
     /** Exchanges removed to fit the context since the session opened; the model is told about them. */
     var droppedExchanges: Int = 0,
+    /**
+     * Characters of prompt per engine token, measured from the engine's own count after each reply.
+     * Numbers and JSON use about 2, so a fixed 4 would let the history pass the context.
+     */
+    @Volatile var charactersPerToken: Double = INITIAL_CHARACTERS_PER_TOKEN,
     val generating: AtomicBoolean = AtomicBoolean(false),
-    var activeStream: Closeable? = null
+    var activeStream: Closeable? = null,
+    /** The prompt part that every request repeats: the system prompt, the tools and the context message. */
+    val fixedCharacters: Int = systemPrompt.length + (tools?.toString()?.length ?: 0) + (contextItem?.toString()?.length ?: 0)
 )
 
 internal class InferenceSessionRegistry(
@@ -142,11 +172,23 @@ internal class InferenceSessionRegistry(
         // reduce or alter the server profile.
         val contextTokens = runtime.contextTokens
         val maxOutputTokens = runtime.maxOutputTokens
-        require(contextTokens in 512..16_384) { "Context must be between 512 and 16384 tokens" }
-        require(maxOutputTokens in 64..1_024) { "Output must be between 64 and 1024 tokens" }
-        require(maxOutputTokens < contextTokens) { "Output token limit must be smaller than the context limit" }
-        require(request.systemPrompt.length <= (contextTokens - maxOutputTokens) * 4) {
+        val thinkingTokens = if (runtime.reasoningEffort == "none") 0 else runtime.thinkingTokens
+        require(contextTokens in 512..32_768) { "Context must be between 512 and 32768 tokens" }
+        require(maxOutputTokens in 64..4_096) { "Output must be between 64 and 4096 tokens" }
+        require(maxOutputTokens + thinkingTokens < contextTokens) { "The answer and thinking limits must be smaller than the context limit" }
+        require(request.systemPrompt.length <= ((contextTokens - maxOutputTokens - thinkingTokens) * INITIAL_CHARACTERS_PER_TOKEN).toInt()) {
             "System prompt is too large for the selected context and output limits"
+        }
+        val tools = request.tools?.takeIf { it.isNotBlank() }?.let(::parseSessionTools)
+        // With native tools the engine's tool-call format is the reply shape, so no reply schema is sent.
+        val responseSchema = request.responseSchema?.takeIf { request.responseFormat && tools == null }?.let(::parseResponseSchema)
+        val contextItem = request.contextMessage?.takeIf { it.isNotBlank() }?.let { text ->
+            require(text.length <= MAX_INPUT_CHARS) { "The context message must be at most $MAX_INPUT_CHARS characters" }
+            userInputItem(text)
+        }
+        require(request.systemPrompt.length + (tools?.toString()?.length ?: 0) + (contextItem?.toString()?.length ?: 0) <=
+            ((contextTokens - maxOutputTokens - thinkingTokens) * INITIAL_CHARACTERS_PER_TOKEN).toInt()) {
+            "The system prompt, tools and context message are too large for the selected context and output limits"
         }
         val existing = sessions[request.sessionId]
         require(existing == null || existing.ownerUserId == ownerUserId) { "Session belongs to another user" }
@@ -162,11 +204,15 @@ internal class InferenceSessionRegistry(
             contextTokens = contextTokens,
             maxOutputTokens = maxOutputTokens,
             reasoningEffort = runtime.reasoningEffort,
+            thinkingTokens = thinkingTokens,
             temperature = runtime.temperature,
             topK = runtime.topK,
             topP = runtime.topP,
             seed = runtime.seed,
             responseFormat = request.responseFormat,
+            responseSchema = responseSchema,
+            tools = tools,
+            contextItem = contextItem,
             createdAtMillis = nowMillis(),
             lastAccessMillis = nowMillis()
         ).also { sessions[request.sessionId] = it }
@@ -176,6 +222,7 @@ internal class InferenceSessionRegistry(
         cleanupExpired()
         val session = sessions[sessionId] ?: throw IllegalArgumentException("Inference session is missing or expired")
         require(session.ownerUserId == ownerUserId) { "Inference session belongs to another user" }
+        require(session.tools != null || !isToolOutputItem(input)) { "Tool results need a session opened with tools" }
         require(input.toString().length <= availableHistoryCharacters(session)) { "Input is too large for the remaining session context" }
         require(session.generating.compareAndSet(false, true)) { "Only one response may run in a session at a time" }
         session.lastAccessMillis = nowMillis()
@@ -188,7 +235,13 @@ internal class InferenceSessionRegistry(
 
     fun complete(session: InferenceSession, input: JsonElement, output: List<JsonElement>, usage: InferenceUsage) {
         synchronized(session) {
-            session.history += listOf(input) + output
+            // The engine counted the prompt it was sent: the system prompt, the tools, the context message, the history and this input.
+            if (usage.inputTokens > 0) {
+                val promptCharacters = session.fixedCharacters + historyCharacters(session) + input.toString().length
+                session.charactersPerToken = (promptCharacters.toDouble() / usage.inputTokens)
+                    .coerceIn(MIN_CHARACTERS_PER_TOKEN, MAX_CHARACTERS_PER_TOKEN)
+            }
+            session.history += listOf(input) + output.map(::historyOutputItem)
             trimHistory(session)
             session.activeStream = null
             session.lastAccessMillis = nowMillis()
@@ -247,7 +300,7 @@ internal class InferenceSessionRegistry(
             outputTokens = counters.output.get(),
             totalTokens = counters.input.get() + counters.output.get(),
             contextTokens = ownerSessions.maxOfOrNull { session ->
-                synchronized(session) { (session.systemPrompt.length + historyCharacters(session)) / 4 }
+                synchronized(session) { ((session.fixedCharacters + historyCharacters(session)) / session.charactersPerToken).toInt() }
             } ?: 0,
             contextLimit = contextLimit
         )
@@ -274,6 +327,11 @@ internal class InferenceSessionRegistry(
             session.history.removeAt(0)
             session.droppedExchanges++
         }
+        // A tool result must follow its tool call, so the history never starts with one.
+        while (session.history.size > 1 && isToolOutputItem(session.history.first().first())) {
+            session.history.removeAt(0)
+            session.droppedExchanges++
+        }
     }
 
     private fun historyCharacters(session: InferenceSession): Int = session.history.sumOf { exchange -> exchange.sumOf { it.toString().length } }
@@ -284,17 +342,27 @@ internal class InferenceSessionRegistry(
      * The note joins an existing user message: some chat templates refuse two user turns in a row.
      */
     private fun contextHistory(session: InferenceSession, input: JsonElement): List<JsonElement> {
-        val items = session.history.flatten() + input
+        val items = listOfNotNull(session.contextItem) + session.history.flatten() + input
         if (session.droppedExchanges == 0) return items
         return listOf(withContextNote(items.first(), contextNote(session.droppedExchanges))) + items.drop(1)
     }
 
+    /** Room for history and input: the context, less the answer and thinking reserve, in measured characters. */
     internal fun availableHistoryCharacters(session: InferenceSession): Int =
-        ((session.contextTokens - session.maxOutputTokens) * 4 - session.systemPrompt.length).coerceAtLeast(1_024)
+        ((session.contextTokens - session.maxOutputTokens - session.thinkingTokens) * session.charactersPerToken -
+            session.fixedCharacters).toInt().coerceAtLeast(1_024)
 }
 
-internal data class UpstreamStream(val statusCode: Int, val body: InputStream, val contentType: String?) : Closeable {
-    override fun close() = body.close()
+internal class UpstreamStream(
+    val statusCode: Int,
+    val body: InputStream,
+    val contentType: String?,
+    private val onClose: () -> Unit = {}
+) : Closeable {
+    private val closed = AtomicBoolean(false)
+    override fun close() {
+        try { body.close() } finally { if (closed.compareAndSet(false, true)) onClose() }
+    }
 }
 
 internal class OpenAiResponsesUpstream(
@@ -302,9 +370,12 @@ internal class OpenAiResponsesUpstream(
     private val http: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(2))
         .followRedirects(HttpClient.Redirect.NEVER)
-        .build()
+        .build(),
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val baseUrl = baseUrl.trimEnd('/')
+    private val openStreams = AtomicInteger(0)
+    @Volatile private var lastUseAt = clock()
     @Volatile private var lastHealthAt = 0L
     @Volatile private var lastHealth = false
 
@@ -345,8 +416,20 @@ internal class OpenAiResponsesUpstream(
     }.getOrDefault(false)
 
     fun loadIfNeeded(model: String, knownModels: List<InferenceAdminModel> = models()) {
+        lastUseAt = clock()
         val selected = knownModels.firstOrNull { it.id == model } ?: throw IllegalArgumentException("Selected model is not installed")
         if (selected.status !in setOf("loading", "loaded", "sleeping", "downloading")) post("/models/load", """{"model":${jsonString(model)}}""")
+    }
+
+    /**
+     * Stops every running model worker when nothing used the engine for [idleSeconds].
+     * A stopped worker holds no GPU memory; the next request starts it again. Returns the models it stopped.
+     */
+    fun unloadIdle(idleSeconds: Int): List<String> {
+        if (idleSeconds <= 0 || openStreams.get() > 0 || clock() - lastUseAt < idleSeconds * 1_000L) return emptyList()
+        val running = models().filter { it.status in RUNNING_WORKER_STATES }.map { it.id }
+        running.forEach(::unloadModel)
+        return running
     }
 
     fun unloadModel(model: String) {
@@ -370,14 +453,22 @@ internal class OpenAiResponsesUpstream(
             .header("Accept", "text/event-stream")
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build()
+        openStreams.incrementAndGet()
+        lastUseAt = clock()
+        val finished = { lastUseAt = clock(); openStreams.decrementAndGet(); Unit }
         // A pooled connection the engine has already closed fails at once. The engine keeps no state
         // between requests, so one retry on a fresh connection is safe.
         val response = try {
-            http.send(request, HttpResponse.BodyHandlers.ofInputStream())
-        } catch (first: IOException) {
-            http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+            try {
+                http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+            } catch (first: IOException) {
+                http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+            }
+        } catch (failure: Throwable) {
+            finished()
+            throw failure
         }
-        return UpstreamStream(response.statusCode(), response.body(), response.headers().firstValue("Content-Type").orElse(null))
+        return UpstreamStream(response.statusCode(), response.body(), response.headers().firstValue("Content-Type").orElse(null), finished)
     }
 
     private fun post(path: String, body: String): String = request("POST", path, body)
@@ -401,6 +492,10 @@ internal class OpenAiResponsesUpstream(
     private fun jsonString(value: String): String = buildJsonObject { put("value", value) }.toString()
         .removePrefix("{\"value\":")
         .removeSuffix("}")
+
+    private companion object {
+        val RUNNING_WORKER_STATES = setOf("loaded", "sleeping")
+    }
 }
 
 internal fun Route.inferenceRoutes(
@@ -473,13 +568,13 @@ call.noStoreHeader()
         val request = runCatching { inferenceJson.parseToJsonElement(raw).jsonObject }
             .getOrElse { throw IllegalArgumentException("Responses request must be a JSON object") }
         require(request["tools"] == null || request["tools"] == JsonArray(emptyList())) { "Server-side tools are disabled; Finance tools run only on the phone" }
-        val inputText = request["input"]?.let(::responsesInputText).orEmpty().trim()
-        require(inputText.isNotBlank() && inputText.length <= MAX_INPUT_CHARS) { "Input must contain 1-$MAX_INPUT_CHARS characters" }
         val sessionId = call.request.headers["X-Venusta-Session-Id"].orEmpty()
         require(sessionId.isNotBlank()) { "X-Venusta-Session-Id is required" }
-        val inputItem = buildJsonObject {
-            put("role", "user")
-            put("content", buildJsonArray { add(buildJsonObject { put("type", "input_text"); put("text", inputText) }) })
+        // A turn is the user's text, or the result of the model's native tool call (ADR 0012).
+        val inputItem = toolOutputInput(request["input"]) ?: run {
+            val inputText = request["input"]?.let(::responsesInputText).orEmpty().trim()
+            require(inputText.isNotBlank() && inputText.length <= MAX_INPUT_CHARS) { "Input must contain 1-$MAX_INPUT_CHARS characters" }
+            userInputItem(inputText)
         }
         val (session, combinedHistory) = sessions.begin(auth.userId, sessionId, inputItem)
         val upstreamBody = buildUpstreamResponsesRequest(session, combinedHistory).toString()
@@ -579,6 +674,11 @@ call.noStoreHeader()
 }
 
 internal const val MAX_HISTORY_EXCHANGES = 32
+/** Before the first reply is measured; finance text with numbers measured about 1.9. */
+internal const val INITIAL_CHARACTERS_PER_TOKEN = 2.0
+internal const val MIN_CHARACTERS_PER_TOKEN = 1.0
+internal const val MAX_CHARACTERS_PER_TOKEN = 4.0
+internal const val THINKING_BUDGET_MESSAGE = "\n\nThe thinking budget is used up. I write the final answer now.\n"
 internal const val CONTEXT_NOTE_RESERVE_CHARS = 400
 
 internal fun contextNote(dropped: Int): String =
@@ -601,6 +701,68 @@ private fun isReasoningOutputItem(item: JsonElement): Boolean =
 private fun isReasoningStreamEvent(type: String, event: JsonObject): Boolean =
     type.startsWith("response.reasoning_") || event["item"]?.let(::isReasoningOutputItem) == true
 
+/** A reply schema from the phone: one JSON object of at most [MAX_RESPONSE_SCHEMA_CHARS] characters. */
+internal fun parseResponseSchema(text: String): JsonObject {
+    require(text.length <= MAX_RESPONSE_SCHEMA_CHARS) { "The reply schema must be at most $MAX_RESPONSE_SCHEMA_CHARS characters" }
+    return runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+        ?: throw IllegalArgumentException("The reply schema must be one JSON object")
+}
+
+internal fun userInputItem(text: String): JsonObject = buildJsonObject {
+    put("role", "user")
+    put("content", buildJsonArray { add(buildJsonObject { put("type", "input_text"); put("text", text) }) })
+}
+
+internal fun isToolOutputItem(item: JsonElement): Boolean =
+    (item as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull == "function_call_output"
+
+/**
+ * The chat's tools from the phone: a JSON array of Responses function tools, each with a name, a description
+ * and a parameters schema. Only these fields reach the engine.
+ */
+internal fun parseSessionTools(text: String): JsonArray {
+    require(text.length <= MAX_TOOLS_CHARS) { "The tools must be at most $MAX_TOOLS_CHARS characters" }
+    val array = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonArray
+        ?: throw IllegalArgumentException("The tools must be one JSON array")
+    require(array.size in 1..MAX_TOOLS) { "Send 1-$MAX_TOOLS tools" }
+    val names = mutableSetOf<String>()
+    return JsonArray(array.map { element ->
+        val tool = element as? JsonObject ?: throw IllegalArgumentException("Each tool must be a JSON object")
+        require(tool["type"]?.jsonPrimitive?.contentOrNull == "function") { "Each tool must have type function" }
+        val name = tool["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        require(TOOL_NAME.matches(name) && names.add(name)) { "Each tool needs a unique name of letters, digits and _" }
+        val parameters = tool["parameters"] as? JsonObject ?: throw IllegalArgumentException("Tool $name needs a parameters schema")
+        buildJsonObject {
+            put("type", "function")
+            put("name", name)
+            put("description", tool["description"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            put("parameters", parameters)
+        }
+    })
+}
+
+/** A turn that returns a tool's result: one function_call_output item with the call's id. */
+internal fun toolOutputInput(input: JsonElement?): JsonObject? {
+    val item = ((input as? JsonArray)?.singleOrNull() as? JsonObject)?.takeIf(::isToolOutputItem) ?: return null
+    val callId = item["call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val output = item["output"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    require(callId.isNotBlank() && callId.length <= 128) { "A tool result needs the call_id of its tool call" }
+    require(output.isNotBlank() && output.length <= MAX_INPUT_CHARS) { "A tool result must contain 1-$MAX_INPUT_CHARS characters" }
+    return buildJsonObject { put("type", "function_call_output"); put("call_id", callId); put("output", output) }
+}
+
+/** A reply item as the history keeps it: a tool call keeps only what the engine needs to see it again. */
+internal fun historyOutputItem(item: JsonElement): JsonElement {
+    val objectItem = item as? JsonObject ?: return item
+    if (objectItem["type"]?.jsonPrimitive?.contentOrNull != "function_call") return item
+    return buildJsonObject {
+        put("type", "function_call")
+        objectItem["call_id"]?.let { put("call_id", it) }
+        objectItem["name"]?.let { put("name", it) }
+        objectItem["arguments"]?.let { put("arguments", it) }
+    }
+}
+
 internal fun buildUpstreamResponsesRequest(session: InferenceSession, history: List<JsonElement>): JsonObject = buildJsonObject {
     put("model", session.model)
     put("instructions", session.systemPrompt)
@@ -608,16 +770,33 @@ internal fun buildUpstreamResponsesRequest(session: InferenceSession, history: L
     put("stream", true)
     put("store", false)
     put("cache_prompt", true)
-    put("max_output_tokens", session.maxOutputTokens)
+    // The engine counts thinking as output, so the request limit is the answer plus the thinking budget.
+    put("max_output_tokens", session.maxOutputTokens + session.thinkingTokens)
     if (session.reasoningEffort == "none") put("reasoning", buildJsonObject { put("effort", "none") })
+    else {
+        put("reasoning_budget_tokens", session.thinkingTokens)
+        // Without this line, a model stopped mid-thought goes on thinking in the visible answer.
+        put("reasoning_budget_message", THINKING_BUDGET_MESSAGE)
+    }
     put("temperature", session.temperature)
     put("top_k", session.topK)
     put("top_p", session.topP)
     put("seed", session.seed)
     put("parallel_tool_calls", false)
-    if (session.responseFormat) put("text", buildJsonObject {
-        put("format", buildJsonObject { put("type", "json_object") })
-    })
+    // llama.cpp's Responses endpoint ignores text.format; it reads the Chat Completions field response_format.
+    if (session.tools != null) {
+        put("tools", session.tools)
+        put("tool_choice", "auto")
+    }
+    val schema = session.responseSchema
+    if (session.tools == null && schema != null) put("response_format", buildJsonObject {
+        put("type", "json_schema")
+        put("json_schema", buildJsonObject {
+            put("name", "reply")
+            put("schema", schema)
+            put("strict", true)
+        })
+    }) else if (session.tools == null && session.responseFormat) put("response_format", buildJsonObject { put("type", "json_object") })
     put("metadata", buildJsonObject { put("venusta_session_id", session.id) })
 }
 

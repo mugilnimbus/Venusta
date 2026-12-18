@@ -65,6 +65,10 @@ services:
       TRUSTED_PROXY_HOST: tailscale
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       OWNER_TAILSCALE_LOGIN: ${OWNER_TAILSCALE_LOGIN:-}
+      # Setup's choices, shown in the owner dashboard. Setup applies changes; the API cannot run Docker.
+      PHONE_ACCESS: ${PHONE_ACCESS:-none}
+      SERVER_AI: ${SERVER_AI:-off}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
     secrets:
       - postgres_password
       - finance_admin_key

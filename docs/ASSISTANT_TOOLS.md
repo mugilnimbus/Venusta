@@ -9,6 +9,15 @@ The Venusta assistant uses 15 tools to read the ledger and prepare changes. Venu
 | Read | `find_activity`, `get_details` | Venusta returns calculated values. The model copies them. |
 | Setting | `change_setting` | Venusta applies a basic setting at once. The chat offers Undo. |
 
+Each place where the model runs gets its own tool set:
+
+| Where | Tools | Why |
+|---|---|---|
+| This phone (Nimbus AI, 8,192-token context) | Add tools except `set_budget`, `find_activity`, `get_details` | A small model with a short context adds entries and looks things up |
+| Your server | All 15 tools | A larger model with a longer context also changes saved entries, budgets and settings |
+
+On the phone, the system prompt lists only the phone's tools, and it tells the model to say that the server assistant or the app can make other changes. A call to a server-only tool returns `NOT_ON_THIS_PHONE`.
+
 Source: `android/app/src/main/java/com/venusta/app/FinanceAssistantTools.kt` (tools and system prompt) and `AssistantTurnRunner.kt` (turn loop).
 
 ## One turn
@@ -19,13 +28,26 @@ user message ─▶ turn request ─▶ model ─┬─ tool_call ─▶ Venusta
                                        └─ clarification ▶ question in the chat
 ```
 
-The model replies with one JSON object in each step:
+On the server, the chat uses the model's native tool calling (ADR 0012):
+
+| Prompt part, from the top | Content |
+|---|---|
+| System prompt | Rules only. No tools and no ledger data |
+| Tools | Each tool's name, description and argument schema, in the engine's `tools` field. The model's chat template writes them |
+| First message | The ledger overview |
+| The chat | Turns, native tool calls, tool results (`function_call_output`) and answers |
+
+The model calls a tool natively, or replies in plain text. A text reply that ends with a question asks the user; any other text answers. The tools are fixed for the chat, so a switch between phone and server starts a new chat.
+
+On the phone, the model replies with one JSON object in each step:
 
 | Reply | Form | Use |
 |---|---|---|
 | Tool call | `{"type":"tool_call","id":"1","name":"TOOL","arguments":{}}` | Read the ledger or prepare a card |
 | Final | `{"type":"final","message":"TEXT"}` | Answer the user. At most 4,000 characters. |
 | Clarification | `{"type":"clarification","message":"QUESTION"}` | Ask for a missing required detail. At most 1,000 characters. |
+
+With **Structured response format** on (the default), the phone app sends a JSON schema of these three replies when the chat opens. A tool call in the schema can name only a tool of the chat's tool set. LiteRT-LM in Nimbus AI then writes only replies of this shape. The app still checks each reply and each tool's arguments.
 
 Each turn request is one JSON object:
 
@@ -70,6 +92,8 @@ Example of a turn after the user saved a card:
 ## Add tools
 
 Arguments with `?` are optional. If `account` is not sent, Venusta uses the first active account. If `date` is not sent, Venusta uses today.
+
+On the server, the tool declaration marks `category` of `add_expense` and `add_income` as optional and tells the model to pick the closest category itself. If the model leaves it out, the tool returns a retryable error with the list of categories, and the model calls again with one.
 
 | Tool | Arguments | Records |
 |---|---|---|
@@ -184,6 +208,7 @@ A refused call returns `status: ERROR` with a code, the mistake and the correcti
 | `UNKNOWN_TOOL` | The tool does not exist | Yes |
 | `NOT_FOUND` | The record or account does not exist | Some cases |
 | `NOT_ALLOWED` | The change is not permitted, such as a security setting | No |
+| `NOT_ON_THIS_PHONE` | The tool runs only on the server assistant | No |
 | `NO_CHANGE` | The value is already set | No |
 | `NOTHING_OWED` | The loan is already paid off | No |
 | `INTERNAL_TOOL_ERROR` | Venusta could not complete the read | No |

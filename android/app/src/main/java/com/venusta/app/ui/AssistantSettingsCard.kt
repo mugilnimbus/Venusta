@@ -105,7 +105,12 @@ internal fun AssistantSettingsCard(
             modifier = Modifier.fillMaxWidth()
         )
         HomePanelSwitch("Multi-token prediction", "Off by default, to use less memory during assistant sessions", settings.enableMtp) { onSave(settings.copy(enableMtp = it)) }
-        HomePanelSwitch("Structured response format", "Require one machine-readable directive per model turn", settings.enableResponseFormat) { onSave(settings.copy(enableResponseFormat = it)) }
+        HomePanelSwitch(
+            "Thinking on this phone",
+            "The phone's model reasons before it answers, within ${settings.thinkingTokens} tokens. More careful, but slower",
+            settings.onDeviceThinking
+        ) { onSave(settings.copy(onDeviceThinking = it)) }
+        HomePanelSwitch("Structured response format", "The model can only write replies in the assistant's JSON shape", settings.enableResponseFormat) { onSave(settings.copy(enableResponseFormat = it)) }
         HomePanelSwitch("Session telemetry", "Show a context-use ring in chat; tap it for token totals", settings.showTechnicalDetails, divider = false) { onSave(settings.copy(showTechnicalDetails = it)) }
         Spacer(Modifier.height(10.dp))
         Text("Lifetime usage on this phone", fontWeight = FontWeight.SemiBold)

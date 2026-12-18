@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -95,6 +96,9 @@ internal suspend fun openRemoteResponsesSession(credentials: RemoteCredentials, 
         .put("topP", config.topP ?: 1.0)
         .put("seed", config.seed ?: 0)
         .put("responseFormat", config.enableResponseFormat ?: true)
+        .apply { config.responseSchema?.let { put("responseSchema", it) } }
+        .apply { config.tools?.let { put("tools", it) } }
+        .apply { config.contextMessage?.let { put("contextMessage", it) } }
         .toString()
     val opened = JSONObject(credentials.call { token ->
         remoteJsonRequest("POST", "/v1/inference/sessions", credentials.baseUrl, token, body, 2_500, 8_000)
@@ -167,6 +171,8 @@ private class RemoteResponsesSession(
     override val sessionId: String = config.sessionId
     @Volatile private var closed = false
     @Volatile private var activeConnection: HttpURLConnection? = null
+    /** With tools, the model answers with native tool calls or plain text (ADR 0012). */
+    private val nativeTools = config.tools != null
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse {
         require(attachmentUri == null) { "Remote Finance chat currently accepts text only" }
@@ -174,6 +180,10 @@ private class RemoteResponsesSession(
     }
 
     override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse {
+        if (nativeTools) return send(
+            JSONArray().put(JSONObject().put("type", "function_call_output").put("call_id", toolCallId).put("output", resultJson)),
+            onDelta
+        )
         val result = runCatching { JSONObject(resultJson) }.getOrElse { resultJson }
         return send(
             JSONObject()
@@ -184,7 +194,7 @@ private class RemoteResponsesSession(
         )
     }
 
-    private suspend fun send(input: String, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
+    private suspend fun send(input: Any, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
         check(!closed) { "The private-server inference session is closed" }
         val requestBody = JSONObject()
             .put("model", config.modelId ?: "gemma-4-e2b-it")
@@ -232,7 +242,8 @@ private class RemoteResponsesSession(
                 }
             }
             val response = completed ?: error("The private model stream ended before completion")
-            val text = accumulated.toString().ifBlank { responsesOutputText(response) }
+            val toolCall = if (nativeTools) responsesFunctionCall(response) else null
+            val text = toolCall ?: accumulated.toString().ifBlank { responsesOutputText(response) }
                 .ifBlank {
                     val outputTokens = response.optJSONObject("usage")?.optInt("output_tokens") ?: 0
                     if (outputTokens > 0) {
@@ -240,6 +251,7 @@ private class RemoteResponsesSession(
                     }
                     error("The private model returned an empty response")
                 }
+                .let { if (nativeTools && toolCall == null) nativeTextDirective(it) else it }
             val usage = response.optJSONObject("usage") ?: JSONObject()
             val telemetry = response.optJSONObject("venusta_telemetry") ?: JSONObject()
             val inputTokens = usage.optInt("input_tokens", usage.optInt("prompt_tokens"))
@@ -333,6 +345,29 @@ private class RemoteResponsesSession(
             }
         }
     }
+}
+
+/**
+ * The model's native tool call in a finished response, as the assistant's tool_call directive, so the turn runner
+ * handles native and JSON replies the same way. Null when the reply is text.
+ */
+internal fun responsesFunctionCall(response: JSONObject): String? {
+    val output = response.optJSONArray("output") ?: return null
+    for (index in 0 until output.length()) {
+        val item = output.optJSONObject(index) ?: continue
+        if (item.optString("type") != "function_call") continue
+        val arguments = runCatching { JSONObject(item.optString("arguments").ifBlank { "{}" }) }.getOrElse { JSONObject() }
+        return JSONObject().put("type", "tool_call").put("id", item.optString("call_id")).put("name", item.optString("name"))
+            .put("arguments", arguments).toString()
+    }
+    return null
+}
+
+/** A native text reply as a directive: a reply that ends with a question asks the user; anything else answers. */
+internal fun nativeTextDirective(text: String): String {
+    val clean = text.trim()
+    val type = if (clean.endsWith("?")) "clarification" else "final"
+    return JSONObject().put("type", type).put("message", clean).toString()
 }
 
 internal fun responsesOutputText(response: JSONObject): String {

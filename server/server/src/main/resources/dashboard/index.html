@@ -134,6 +134,48 @@
           <div id="accountList" class="account-list"><p class="muted">No accounts yet.</p></div>
         </div>
 
+        <section class="inference-owner" aria-labelledby="setupTitle">
+          <div class="accounts-heading">
+            <div>
+              <p class="step">SERVER SETUP</p>
+              <h3 id="setupTitle">Phone access, server AI and backups</h3>
+              <p class="muted">These changes need Docker on the server computer. Save a plan here; setup applies it.</p>
+            </div>
+          </div>
+          <div id="setupPlanned" class="notice hidden" role="status"></div>
+          <form id="setupForm" class="inference-panel">
+            <div class="control-grid">
+              <label title="How phones reach this server. A change gives the server a new address, so each phone signs in again.">Phone access<select name="phoneAccess">
+                <option value="host">This computer's Tailscale</option>
+                <option value="container">Tailscale container</option>
+                <option value="none">No phone access</option>
+              </select></label>
+              <label title="Runs the assistant's AI on this computer's NVIDIA GPU. Off removes the AI container; model files stay.">Server AI<select name="serverAi">
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select></label>
+              <label title="Setup downloads the model from Hugging Face, checks its checksum and makes it the server model. Only GGUF model files work.">Download a model<select name="downloadModel" id="setupModel"><option value="">No download</option></select></label>
+              <label title="Setup keeps one encrypted backup a day for this many days.">Keep daily backups<select name="backupDays">
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+              </select></label>
+            </div>
+            <div class="button-row">
+              <button class="button primary" type="submit">Review changes</button>
+            </div>
+          </form>
+          <dialog id="changeDialog" class="change-dialog" aria-labelledby="changeTitle">
+            <h3 id="changeTitle">What this change does</h3>
+            <ul id="changeList"></ul>
+            <p id="changeCommand" class="muted"></p>
+            <div class="button-row">
+              <button id="changeNow" class="button primary" type="button">Do it now</button>
+              <button id="changeLater" class="button secondary" type="button">Do it later</button>
+              <button id="changeCancel" class="text-button" type="button">Cancel</button>
+            </div>
+          </dialog>
+        </section>
         <section class="inference-owner" aria-labelledby="inferenceTitle">
           <div class="accounts-heading">
             <div>
@@ -146,23 +188,17 @@
           <div id="inferenceUnavailable" class="notice error hidden">The inference service is not available. Start the inference profile, then refresh.</div>
           <div class="inference-grid">
             <div class="inference-panel">
-              <div class="card-heading compact-heading"><div><h3>Model library</h3><p class="muted">Activate one model for Finance. Loading and downloads continue inside the isolated model service.</p></div></div>
-              <form id="downloadModel" class="download-form">
-                <label>Hugging Face model
-                  <input name="model" autocomplete="off" maxlength="256" value="google/gemma-4-E4B-it-qat-q4_0-gguf:Q4_0" placeholder="owner/repository:quant" required>
-                  <span class="field-hint">Repository or repository plus quantization. No token or URL is sent to phones.</span>
-                </label>
-                <button class="button primary" type="submit">Download model</button>
-              </form>
+              <div class="card-heading compact-heading"><div><h3>Model library</h3><p class="muted">Activate one model for the assistant. To get another model, plan a download in Server setup.</p></div></div>
               <div id="modelList" class="model-list"><p class="muted">Checking installed models…</p></div>
             </div>
 
             <form id="inferenceSettings" class="inference-panel">
               <div class="card-heading compact-heading"><div><h3>Runtime profile</h3><p class="muted">Saved settings apply when a model is next loaded. Saving safely closes retained server chat sessions.</p></div></div>
               <div class="control-grid">
-                <label>Context tokens<input name="contextTokens" type="number" min="512" max="16384" step="128" required></label>
-                <label>Maximum output<input name="maxOutputTokens" type="number" min="64" max="1024" step="32" required></label>
-                <label>Reasoning<select name="reasoningEffort"><option value="none">Off — fast structured replies</option><option value="auto">Automatic — model decides</option></select></label>
+                <label title="Tokens the model sees at once: the instructions, the chat, the thinking and the answer. More context uses more GPU memory.">Context tokens<input name="contextTokens" type="number" min="512" max="32768" step="128" required></label>
+                <label title="The longest answer, without thinking.">Maximum answer<input name="maxOutputTokens" type="number" min="64" max="4096" step="32" required></label>
+                <label title="With thinking on, the model reasons before it answers. Its thinking is not sent again with later messages.">Thinking<select name="reasoningEffort"><option value="none">Off — faster answers</option><option value="auto">On — reasons before it answers</option></select></label>
+                <label title="The most tokens the model thinks before each answer. When it runs out, the model writes the answer at once. It must leave a quarter of the context for the chat.">Thinking budget<input name="thinkingTokens" type="number" min="128" max="8192" step="128" required></label>
                 <label>Temperature<input name="temperature" type="number" min="0" max="2" step="0.01" required></label>
                 <label>Top P<input name="topP" type="number" min="0.01" max="1" step="0.01" required></label>
                 <label>Top K<input name="topK" type="number" min="1" max="128" required></label>

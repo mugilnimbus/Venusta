@@ -28,7 +28,7 @@ Each version lists what was added, changed, fixed and removed.
 - `docs/ARCHITECTURE.md` (main parts, runtime, test strategy) and `docs/API.md` (every server operation and who may call it).
 - The self-hosting guide shows how to share expenses in a group.
 - `server/scripts/venusta.py` sets up and runs the server on Windows and Linux: `setup`, `status`, `address`, `dashboard`, `add-model`, `backup`, `copy-backup`, `restore-drill`. It builds the server in a JDK 17 container when the computer has no JDK 17.
-- The server AI model unloads after 5 idle minutes and frees GPU memory; the next request loads it again. The dashboard setting **Unload after idle** changes the time, and 0 keeps it loaded.
+- The server AI model leaves the GPU after 2 idle minutes: the server stops the model worker, so the engine holds no GPU memory. The next request loads it again. Setup or the dashboard setting **Unload after idle** changes the time, and 0 keeps it loaded.
 - `venusta.py restore` replaces the live server database with a backup. It asks you to type RESTORE, saves a safety backup first, and restores in one transaction, so a failed restore changes nothing.
 - `scripts/setup.py` prepares a new computer for development: it checks git and JDK 17, finds the Android SDK, and publishes the Nimbus AI contract.
 - CI on Linux and Windows that you start from the GitHub Actions tab, and monthly Dependabot updates for Gradle, Docker and GitHub Actions.
@@ -49,6 +49,18 @@ Each version lists what was added, changed, fixed and removed.
 - An image eval reads 12 made-up receipts and screenshots with the phone's own transcription prompt, parser and category match, and checks the card and its warnings.
 - `venusta.py setup --host-tailscale` serves the API through the computer's own Tailscale on HTTPS port 8599 (`--https-port` to change it). It follows network changes; the Tailscale container can go offline for minutes after the computer changes from cable to Wi-Fi.
 - The self-hosting guide explains that Android Private DNS blocks Tailscale names, and how to keep a filtering DNS provider.
+- Guided server setup. `setup` asks each choice: phone access, server AI, GPU, model, thinking, idle time and backup days. It shows a summary before it changes anything. An option gives each choice for scripts.
+- Setup downloads Gemma 4 E4B, 12B or 26B A4B and checks each file against its SHA-256 checksum. A stopped download continues. Only GGUF model files work.
+- Setup pulls and starts only the containers that you choose. Without server AI, no inference image is pulled. Without the Tailscale container, no Tailscale image is pulled.
+- With two or more GPUs, setup asks whether the server model splits across all GPUs or uses one.
+- The owner dashboard's **Server setup** plans changes that need Docker, and says what each change does. Setup applies the plan.
+- The dashboard asks before it changes the model or the engine settings, and says what the change does.
+- Thinking for the server model: on or off, in setup or the dashboard. It is on by default. A separate thinking budget (2048 tokens) limits the thinking; the answer limit stays 384 tokens.
+- Thinking for the phone model: **Thinking on this phone** in the assistant settings.
+- Server chats use the model's native tool calling. The system prompt holds rules only; the tools go to the model engine, which writes them in the model's own format; the ledger overview is the chat's first message.
+- Phone chats send a JSON schema of the assistant's three replies (tool call, final, clarification). Nimbus AI writes only replies of that shape. A tool call can name only a tool of the chat's tool set.
+- Switch between **This phone** and **Your server** from the assistant chat header. A switch starts a new, empty chat. If the chat has messages, the app asks first: the messages and any unsaved cards are cleared.
+- The phone model gets a smaller tool set: add entries, find activity and get details. To change or delete a saved entry, a budget or a setting, it says that the server assistant or the app can do it.
 
 ### Changed
 
@@ -84,7 +96,11 @@ Each version lists what was added, changed, fixed and removed.
 - A new shared entry no longer saves as Food by default. Until you pick a category, it follows the title: "Electricity" becomes Bills.
 - A correction such as "No, make it 15" made the assistant look for a saved entry. The assistant now learns what happens to each card: the add tool says the card is proposed and not saved, and the next message says when the user saved, cancelled or undid it, or when a photo made a card. The system prompt no longer lists unsaved cards.
 - Scanning a server QR while signed in said "This QR is for a new account" even when the QR had no invite. The message now says whether the phone is already on that server or must sign out to switch.
-- The tool list says that `edit_entry` and `delete_entry` change saved entries only. On Gemma 4 E4B on the phone, a correction of a proposed card still calls `edit_entry`; this is not fixed yet.
+- On the phone, a correction of a card ("No, make it 15", "That was yesterday") changes the card. Before, Gemma 4 E4B called `edit_entry` and looked for a saved entry.
+- The server measured the chat in characters, 4 for each token. Text with many numbers uses about 2, so a long chat could pass the context: the engine refused it, or cut the answer without a warning. The server now uses the engine's own token count.
+- The server asked llama.cpp for JSON replies with `text.format`, which llama.cpp's Responses endpoint ignores. No reply format was enforced. The server now sends the reply schema as `response_format`, which works with thinking on and off.
+- A server chat with an answer limit over 1024 tokens could not open, so thinking with setup's 2048-token limit failed.
+- After setup chose the Tailscale container in its questions, it did not wait for the phone server address. It now does, as with `--tailscale`.
 - A payment or bank screenshot reads the one amount on its own line ("€45.00", "-€18.20"). A masked card number ("Visa ***** 4821") and the year in a date are no longer read as the amount.
 - A screenshot with a "+" amount or "Payment received" is an income card. The model can no longer change it to an expense.
 - The merchant is the payee shown after "to" or "from", not a screen heading such as "Payment successful" or a date line.

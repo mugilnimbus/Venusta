@@ -66,12 +66,13 @@ class AssistantEvalTest {
                 OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
             } else {
                 // The server trims history by its own context, so a case's contextTokens has no effect here.
-                ServerEvalSession.open(serverLogin, AiRuntimeSessionConfig(
+                // Like the app: native tool calling, with the ledger overview as the chat's first message.
+                ServerEvalSession.open(serverLogin, assistantServerSessionConfig(AiRuntimeSessionConfig(
                     clientName = "Venusta eval", systemPrompt = context.systemPrompt, capabilities = setOf("TEXT"),
                     enableResponseFormat = settings.enableResponseFormat, maxOutputTokens = settings.maxOutputTokens,
                     contextTokens = settings.contextTokens, temperature = settings.temperature, topK = settings.topK,
                     topP = settings.topP, seed = settings.seed
-                ))
+                ), settings, FinanceAssistantTools.ledgerOverview(context.state, today)))
             }
             // A conversation can save cards, so each case works on its own copy of the ledger.
             var state = context.state

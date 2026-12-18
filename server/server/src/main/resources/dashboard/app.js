@@ -113,11 +113,115 @@ async function loadOwnerSummary() {
     state.accounts = summary.accounts;
     renderAccounts();
     await loadHealth();
+    await loadSetupState();
     await loadInferenceState();
   } catch (error) {
     renderOwner(false);
     if (!String(error.message).includes("owner dashboard")) showNotice(error.message, true);
   }
+}
+
+// ---------- server setup: the dashboard plans, setup on the server computer applies ----------
+
+async function loadSetupState() {
+  if (!state.owner) return;
+  try {
+    state.setup = await request("/v1/dashboard/admin/setup");
+    renderSetup();
+  } catch (error) { showNotice(error.message, true); }
+}
+
+function renderSetup() {
+  const setup = state.setup;
+  if (!setup) return;
+  const choices = setup.planned || setup.current;
+  const form = byId("setupForm");
+  form.elements.namedItem("phoneAccess").value = choices.phoneAccess;
+  form.elements.namedItem("serverAi").value = choices.serverAi ? "on" : "off";
+  const days = form.elements.namedItem("backupDays");
+  if (![...days.options].some((option) => option.value === String(choices.backupDays))) days.add(new Option(`${choices.backupDays} days`, String(choices.backupDays)));
+  days.value = String(choices.backupDays);
+  byId("setupModel").innerHTML = '<option value="">No download</option>' + setup.catalog.map((model) =>
+    `<option value="${escapeHtml(model.key)}">${escapeHtml(model.title)} · ${(model.size / 1e9).toFixed(1)} GB · ${escapeHtml(model.note)}</option>`).join("");
+  byId("setupModel").value = choices.downloadModel || "";
+  const banner = byId("setupPlanned");
+  banner.classList.toggle("hidden", !setup.planned);
+  if (setup.planned) {
+    banner.innerHTML = `<strong>Planned changes wait for setup.</strong> On the server computer, in the server folder, run <code class="command">${escapeHtml(setup.command)}</code>
+      <ul>${setup.changes.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
+      <button id="discardPlan" class="text-button" type="button">Discard the plan</button>`;
+    byId("discardPlan").addEventListener("click", async () => {
+      try { state.setup = await request("/v1/dashboard/admin/setup/plan", { method: "DELETE" }); renderSetup(); showNotice("Plan discarded"); }
+      catch (error) { showNotice(error.message, true); }
+    });
+  }
+}
+
+function setupChoicesFromForm() {
+  const form = new FormData(byId("setupForm"));
+  return {
+    phoneAccess: form.get("phoneAccess"),
+    serverAi: form.get("serverAi") === "on",
+    backupDays: Number(form.get("backupDays")),
+    downloadModel: form.get("downloadModel") || null
+  };
+}
+
+/** Shows what the changes do and asks now or later. Resolves "now", "later" or null (cancel). */
+function askChange(changes, command, { later = true } = {}) {
+  const dialog = byId("changeDialog");
+  byId("changeList").innerHTML = changes.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+  byId("changeCommand").innerHTML = command ? `To apply it, run on the server computer, in the server folder: <code class="command">${escapeHtml(command)}</code>` : "";
+  byId("changeNow").textContent = command ? "Do it now" : "Apply now";
+  byId("changeLater").classList.toggle("hidden", !later);
+  return new Promise((resolve) => {
+    const finish = (value) => { dialog.close(); resolve(value); };
+    byId("changeNow").onclick = () => finish("now");
+    byId("changeLater").onclick = () => finish("later");
+    byId("changeCancel").onclick = () => finish(null);
+    dialog.oncancel = () => resolve(null);
+    dialog.showModal();
+  });
+}
+
+byId("setupForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const choices = setupChoicesFromForm();
+  try {
+    const preview = await request("/v1/dashboard/admin/setup/plan", { method: "POST", body: JSON.stringify({ choices, save: false }) });
+    if (!preview.changes.length) {
+      state.setup = await request("/v1/dashboard/admin/setup/plan", { method: "DELETE" });
+      renderSetup(); showNotice("Nothing to change"); return;
+    }
+    const answer = await askChange(preview.changes, preview.command);
+    if (!answer) return;
+    state.setup = await request("/v1/dashboard/admin/setup/plan", { method: "POST", body: JSON.stringify({ choices, save: true }) });
+    renderSetup();
+    showNotice(answer === "now"
+      ? `Plan saved. Run ${preview.command} on the server computer now; it applies the plan.`
+      : "Plan saved. It waits until you run setup on the server computer.");
+  } catch (error) { showNotice(error.message, true); }
+});
+
+/** One line for each runtime setting that changes, saying what it does. */
+function runtimeChanges(before, after) {
+  const lines = [];
+  if (before.reasoningEffort !== after.reasoningEffort) lines.push(after.reasoningEffort === "none"
+    ? "Thinking turns off: faster answers."
+    : `Thinking turns on: the model reasons for up to ${after.thinkingTokens} tokens before it answers, so answers are slower.`);
+  if (before.thinkingTokens !== after.thinkingTokens && after.reasoningEffort !== "none") lines.push(
+    `The model thinks for up to ${after.thinkingTokens} tokens. This room is kept free in the context, so less chat history fits.`);
+  if (before.idleUnloadSeconds !== after.idleUnloadSeconds) lines.push(after.idleUnloadSeconds === 0
+    ? "The model stays on the GPU and keeps its GPU memory."
+    : `The model leaves the GPU after ${after.idleUnloadSeconds} seconds without a message, which frees its GPU memory.`);
+  if (before.splitMode !== after.splitMode || before.mainGpu !== after.mainGpu || before.tensorSplit !== after.tensorSplit) lines.push(after.splitMode === "none"
+    ? `The model moves to GPU ${after.mainGpu} only.`
+    : "The model is split across the GPUs.");
+  if (before.contextTokens !== after.contextTokens || before.maxOutputTokens !== after.maxOutputTokens) lines.push("The context or answer limit changes. A larger context uses more GPU memory.");
+  const tuned = ["temperature", "topP", "topK", "seed", "parallelSlots", "threads", "batchThreads", "batchSize", "microBatchSize", "gpuLayers", "fitToMemory", "fitTargetMiB", "flashAttention", "cacheTypeK", "cacheTypeV"];
+  if (tuned.some((name) => before[name] !== after[name])) lines.push("Engine tuning values change.");
+  if (lines.length) lines.push("Open server chats start again, and the model loads again on the next message.");
+  return lines;
 }
 
 async function loadInferenceState(reload = false) {
@@ -163,11 +267,15 @@ function renderInference() {
       <button class="account-action" type="button" data-model-action="${running ? "UNLOAD" : "LOAD"}" data-model="${escapeHtml(model.id)}" ${busy ? "disabled" : ""}>${running ? "Unload" : "Load"}</button>
       ${model.removable && !active ? `<button class="account-action delete" type="button" data-model-action="REMOVE" data-model="${escapeHtml(model.id)}" ${busy ? "disabled" : ""}>Remove</button>` : ""}
     </div>`;
-  }).join("") : '<p class="muted">No model is installed. Download one to begin.</p>';
+  }).join("") : '<p class="muted">No model is installed. Plan a download in Server setup.</p>';
 }
 
 async function runModelAction(model, action) {
   if (action === "REMOVE" && !window.confirm(`Remove ${model} from server storage?`)) return;
+  if (action === "ACTIVATE" && !await askChange([
+    `${model} becomes the server model. The current model leaves the GPU, and ${model} loads now.`,
+    "Open server chats start again."
+  ], "", { later: false })) return;
   try {
     state.inference = await request("/v1/dashboard/admin/inference/model-action", { method: "POST", body: JSON.stringify({ model, action }) });
     renderInference();
@@ -248,22 +356,13 @@ byId("modelList").addEventListener("click", (event) => {
   if (button) runModelAction(button.dataset.model, button.dataset.modelAction);
 });
 
-byId("downloadModel").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const model = String(new FormData(event.currentTarget).get("model")).trim();
-  try {
-    state.inference = await request("/v1/dashboard/admin/inference/download", { method: "POST", body: JSON.stringify({ model }) });
-    renderInference(); scheduleInferenceRefresh(); showNotice("Model download started");
-  } catch (error) { showNotice(error.message, true); }
-});
-
 byId("inferenceSettings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   const previous = state.inference?.settings || {};
   const payload = {
     ...previous,
-    contextTokens: Number(form.get("contextTokens")), maxOutputTokens: Number(form.get("maxOutputTokens")), reasoningEffort: form.get("reasoningEffort"),
+    contextTokens: Number(form.get("contextTokens")), maxOutputTokens: Number(form.get("maxOutputTokens")), reasoningEffort: form.get("reasoningEffort"), thinkingTokens: Number(form.get("thinkingTokens")),
     temperature: Number(form.get("temperature")), topP: Number(form.get("topP")), topK: Number(form.get("topK")), seed: Number(form.get("seed")),
     parallelSlots: Number(form.get("parallelSlots")), threads: Number(form.get("threads")), batchThreads: Number(form.get("batchThreads")),
     batchSize: Number(form.get("batchSize")), microBatchSize: Number(form.get("microBatchSize")), gpuLayers: String(form.get("gpuLayers")).trim().toLowerCase(),
@@ -271,6 +370,9 @@ byId("inferenceSettings").addEventListener("submit", async (event) => {
     fitToMemory: form.has("fitToMemory"), fitTargetMiB: Number(form.get("fitTargetMiB")), flashAttention: form.get("flashAttention"),
     cacheTypeK: form.get("cacheTypeK"), cacheTypeV: form.get("cacheTypeV"), idleUnloadSeconds: Number(form.get("idleUnloadSeconds"))
   };
+  const changes = runtimeChanges(previous, payload);
+  if (!changes.length) { showNotice("Nothing to change"); return; }
+  if (!await askChange(changes, "", { later: false })) return;
   try {
     state.inference = await request("/v1/dashboard/admin/inference/settings", { method: "POST", body: JSON.stringify(payload) });
     renderInference(); scheduleInferenceRefresh(); showNotice("Runtime profile saved; active model is reloading");

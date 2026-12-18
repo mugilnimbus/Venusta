@@ -229,6 +229,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun resetAssistantTelemetry() = assistant.resetLifetimeTelemetry()
     fun openAssistantRuntime(): Boolean = assistant.openRuntimeApp()
     fun updateAssistantSettings(value: FinanceAssistantSettings) = assistant.updateSettings(value)
+
+    fun switchAssistantLocation(location: FinanceAssistantInferenceLocation) = assistant.switchLocation(location)
     fun restoreAssistantSettings() = assistant.restoreSettings()
 
     fun saveTransaction(
