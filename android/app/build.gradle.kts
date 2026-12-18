@@ -13,15 +13,28 @@ android {
         applicationId = "com.venusta.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60
-        versionName = "1.0.0"
+        versionCode = 120
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
+    // Release signing comes from the environment, so the key never enters git. The release workflow
+    // sets these from GitHub secrets; on this computer, set them in the shell to build a signed APK.
+    val releaseKeystore = System.getenv("VENUSTA_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("VENUSTA_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("VENUSTA_KEY_ALIAS")
+            keyPassword = System.getenv("VENUSTA_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

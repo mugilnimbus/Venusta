@@ -52,7 +52,22 @@ The Venusta app owns the phone ledger and calculates every financial answer. Nim
 
 ## Install the app
 
-No GitHub Release is published yet, so build the APK from source. The Nimbus AI contract package the app builds against is included in `android/third_party/`.
+### Download
+
+Download `venusta-<version>.apk` from the latest [GitHub Release](https://github.com/mugilnimbus/Venusta/releases/latest) on your phone and open it. Android asks you to allow installs from your browser or file app once. The phone needs Android 8.0 or later.
+
+| File | What it is |
+|---|---|
+| `venusta-<version>.apk` | The app, signed with the Venusta release key |
+| `venusta-<version>.apk.sha256` | Its SHA-256 checksum, to check that the download is complete and unchanged |
+
+To check the checksum on a computer, put both files in one folder and run `sha256sum -c venusta-<version>.apk.sha256`.
+
+If your phone has a Venusta you built yourself, it is signed with a different key, so the release cannot update it. Save an encrypted backup in **Settings → Sync & backup**, uninstall the old app, install the release, and restore the backup.
+
+### Build from source
+
+The Nimbus AI contract package the app builds against is included in `android/third_party/`.
 
 Requirements: Git, JDK 17 or newer, and the Android SDK Platform 36 (from [Android Studio](https://developer.android.com/studio) or its command-line tools). Set `ANDROID_HOME` to the SDK folder. The phone needs Android 8.0 or later.
 
@@ -80,6 +95,20 @@ Requirements: Git, JDK 17 or newer, and the Android SDK Platform 36 (from [Andro
 On Windows, use `gradlew.bat` in place of `./gradlew`, or run `android\scripts\build-apk.ps1 -NoVersionBump`. It writes the APK and its checksum to `var\dist\`.
 
 Before an update, save an encrypted backup. Install the update over the existing app. Do not uninstall an app that holds your only records. An APK signed with a different key cannot update the existing app.
+
+### Publish a release
+
+Pushing a version tag runs the [release workflow](.github/workflows/release.yml). It runs the Android tests, builds the APK signed with the release key, and creates the GitHub Release with the APK, its checksum, and that version's section of `CHANGELOG.md`.
+
+1. Set `versionName` and a higher `versionCode` in `android/app/build.gradle.kts`, and name the version's section in `CHANGELOG.md`. Commit and push.
+2. Tag the commit and push the tag:
+
+   ```bash
+   git tag -a v1.2.0 -m "Venusta 1.2.0"
+   git push origin v1.2.0
+   ```
+
+The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`, `VENUSTA_KEYSTORE_PASSWORD`, `VENUSTA_KEY_ALIAS` and `VENUSTA_KEY_PASSWORD`. Keep the keystore and its passwords in a password manager: an app signed with a lost key can never be updated.
 
 ## On-device AI
 
