@@ -276,9 +276,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         syncManager.schedule()
     }
 
-    fun addTransaction(amountMinor: Long, type: TransactionType, category: String, account: String, date: LocalDate, note: String) =
-        saveTransaction(amountMinor = amountMinor, type = type, category = category, account = account, date = date, note = note)
-
     /** Saves one real payment. Item rows allocate that payment for detail, budgets, and reports. */
     fun saveScannedInvoice(
         merchant: String,

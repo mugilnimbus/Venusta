@@ -80,9 +80,6 @@ class FinanceRepository private constructor(context: Context) {
     val refusedChange: StateFlow<String?> = _refusedChange.asStateFlow()
     fun clearRefusedChange() { _refusedChange.value = null }
 
-    /** Monthly totals that match the current state, or null while they are not ready. Read-only. */
-    internal fun ledgerTotals(): LedgerTotals? = totals
-
     /**
      * Applies one local change. Returns false, and changes nothing, while local data is locked for recovery;
      * the app then shows the recovery screen instead of crashing in a save.
@@ -103,77 +100,6 @@ class FinanceRepository private constructor(context: Context) {
         _state.value = next
         _syncState.value = nextSync
         return true
-    }
-
-    /**
-     * Commits an assistant-originated command as one durable unit. The finance
-     * snapshot, sync outbox, immutable receipt, balanced journal, and consumed
-     * confirmation can never be partially applied.
-     */
-    @Synchronized
-    fun executeAssistantCommand(
-        spec: AssistantCommandSpec,
-        operations: List<PendingOperation>,
-        transform: (FinanceState) -> FinanceState
-    ): AssistantCommandReceipt {
-        ensureWritable()
-        val assistant = database.assistant()
-        fun existingReceipt(): AssistantCommandReceipt? = assistant.receipt(spec.commandId)?.let {
-            AssistantCommandReceipt(
-                commandId = it.commandId,
-                resultJson = localCipher.decrypt(it.resultCiphertext),
-                affectedEntityIds = it.affectedEntityIds.split(',').filter(String::isNotBlank),
-                duplicate = true
-            )
-        }
-        existingReceipt()?.let { return it }
-        require(spec.commandId.isNotBlank() && spec.argumentsHash.isNotBlank()) { "Assistant command identity is required" }
-        validateAssistantJournal(spec.postings)
-
-        val next = normalizeFinanceState(transform(_state.value))
-        require(lockedMonthChange(_state.value, LedgerRecords.diff(_state.value, next)) == null) { "That month is locked. Unlock it before changing its entries." }
-        val nextSync = queueOperations(_syncState.value, operations)
-        val now = System.currentTimeMillis()
-        val journalId = UUID.randomUUID().toString()
-        val receipt = AssistantActionReceiptEntity(
-            commandId = spec.commandId,
-            conversationId = spec.conversationId,
-            toolName = spec.toolName,
-            argumentsHash = spec.argumentsHash,
-            previewCiphertext = localCipher.encrypt(spec.preview),
-            state = "COMMITTED_LOCALLY",
-            resultCiphertext = localCipher.encrypt(spec.resultJson),
-            affectedEntityIds = spec.affectedEntityIds.joinToString(","),
-            createdAtMillis = now,
-            updatedAtMillis = now
-        )
-        var nextTotals: LedgerTotals? = null
-        val completed = runBlocking {
-            withContext(Dispatchers.IO) {
-                ledgerStore.inTransaction<AssistantCommandReceipt> {
-                    existingReceipt()?.let { return@inTransaction it }
-                    nextTotals = writeLedger(next, nextSync)
-                    if (spec.postings.isNotEmpty()) {
-                        assistant.insertJournalEntry(
-                            JournalEntryEntity(journalId, spec.commandId, localCipher.encrypt(spec.journalDescription), spec.journalEpochDay, now)
-                        )
-                        assistant.insertJournalPostings(spec.postings.map {
-                            JournalPostingEntity(UUID.randomUUID().toString(), journalId, it.accountRef, it.direction, it.amountMinor)
-                        })
-                    }
-                    assistant.insertReceipt(receipt)
-                    assistant.updatePendingState(spec.pendingConfirmationId, "COMMITTED")
-                    AssistantCommandReceipt(spec.commandId, spec.resultJson, spec.affectedEntityIds, duplicate = false)
-                }
-            }
-        }
-        if (!completed.duplicate) {
-            rememberSaved(next, nextSync, nextTotals)
-            _state.value = next
-            _syncState.value = nextSync
-            _localDataError.value = null
-        }
-        return completed
     }
 
     fun exportJson(): String = json.encodeToString(_state.value)

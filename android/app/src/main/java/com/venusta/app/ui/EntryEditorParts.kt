@@ -33,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.venusta.app.EntryDraft
 import com.venusta.app.ui.theme.VenustaVisuals
 import java.time.Instant
 import java.time.LocalDate
@@ -91,19 +90,6 @@ internal fun friendlyDate(date: LocalDate, today: LocalDate = LocalDate.now()): 
     today.minusDays(1) -> "Yesterday"
     today.plusDays(1) -> "Tomorrow"
     else -> date.format(DateTimeFormatter.ofPattern(if (date.year == today.year) "d MMM" else "d MMM yyyy"))
-}
-
-/** A small chip for the date; tapping it opens the calendar. */
-@Composable
-internal fun DateChip(date: LocalDate, onDateChange: (LocalDate) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    AssistChip(
-        onClick = { open = true },
-        label = { Text(friendlyDate(date)) },
-        leadingIcon = { Icon(Icons.Default.CalendarToday, null, Modifier.size(16.dp)) },
-        modifier = Modifier.heightIn(min = 48.dp)
-    )
-    if (open) DatePickerPopup(date, onDateChange) { open = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

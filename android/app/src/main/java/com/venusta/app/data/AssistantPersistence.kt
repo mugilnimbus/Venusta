@@ -114,18 +114,6 @@ interface AssistantDao {
     @Query("UPDATE assistant_pending_confirmations SET state = :state WHERE id = :id")
     fun updatePendingState(id: String, state: String)
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    fun insertReceipt(value: AssistantActionReceiptEntity)
-
-    @Query("SELECT * FROM assistant_action_receipts WHERE commandId = :commandId LIMIT 1")
-    fun receipt(commandId: String): AssistantActionReceiptEntity?
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    fun insertJournalEntry(value: JournalEntryEntity)
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    fun insertJournalPostings(values: List<JournalPostingEntity>)
-
     @Query("UPDATE assistant_conversations SET closedAtMillis = :closedAt, updatedAtMillis = :closedAt WHERE id = :conversationId")
     fun closeConversation(conversationId: String, closedAt: Long)
 
@@ -144,36 +132,6 @@ data class AssistantJournalPostingDraft(
     val direction: String,
     val amountMinor: Long
 )
-
-data class AssistantCommandSpec(
-    val commandId: String,
-    val conversationId: String,
-    val pendingConfirmationId: String,
-    val toolName: String,
-    val argumentsHash: String,
-    val preview: String,
-    val resultJson: String,
-    val affectedEntityIds: List<String>,
-    val journalDescription: String,
-    val journalEpochDay: Long,
-    val postings: List<AssistantJournalPostingDraft>
-)
-
-data class AssistantCommandReceipt(
-    val commandId: String,
-    val resultJson: String,
-    val affectedEntityIds: List<String>,
-    val duplicate: Boolean
-)
-
-internal fun validateAssistantJournal(postings: List<AssistantJournalPostingDraft>) {
-    require(postings.all { it.amountMinor > 0L && it.direction in setOf("DEBIT", "CREDIT") }) {
-        "Journal postings must use positive minor-unit amounts and valid directions"
-    }
-    val debits = postings.filter { it.direction == "DEBIT" }.sumOf { it.amountMinor }
-    val credits = postings.filter { it.direction == "CREDIT" }.sumOf { it.amountMinor }
-    require(debits == credits) { "Journal is unbalanced" }
-}
 
 class AssistantLocalStore(context: Context) {
     private val database = FinanceDatabase.get(context)

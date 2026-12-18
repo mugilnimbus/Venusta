@@ -120,9 +120,6 @@ fun investmentSummary(state: FinanceState, investment: Investment, asOf: LocalDa
 fun investmentSummaries(state: FinanceState, asOf: LocalDate = LocalDate.now()): List<InvestmentSummary> =
     state.investments.map { investmentSummary(state, it, asOf) }
 
-fun totalInvestmentUnrealizedGain(state: FinanceState, asOf: LocalDate = LocalDate.now()): Long =
-    investmentSummaries(state, asOf).sumOf { it.unrealizedGainMinor }
-
 fun investmentCategoryTotals(state: FinanceState, investmentId: String, start: LocalDate, end: LocalDate): Map<String, Long> =
     state.investmentEntries.filter {
         it.investmentId == investmentId && it.type == InvestmentEntryType.OPERATING_EXPENSE &&

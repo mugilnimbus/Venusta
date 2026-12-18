@@ -509,15 +509,9 @@ const val DEFAULT_CASH_ACCOUNT_ID = "00000000-0000-4000-8000-000000000002"
 const val DEFAULT_CREDIT_CARD_ACCOUNT_ID = "00000000-0000-4000-8000-000000000003"
 const val DEFAULT_SAVINGS_ACCOUNT_ID = "00000000-0000-4000-8000-000000000004"
 
-/** Kept for source compatibility; new editors use [FinanceState.activeFinancialAccounts]. */
-val accountNames = listOf("Bank", "Cash", "Credit card", "Savings")
-
 fun FinanceState.activeFinancialAccounts(): List<FinancialAccount> =
     financialAccounts.filter { it.active }.sortedWith(compareBy<FinancialAccount> { it.type.ordinal }.thenBy { it.name.lowercase() })
 
 fun FinanceState.accountName(reference: String): String =
     financialAccounts.firstOrNull { it.id == reference }?.name
         ?: if (reference.length == 36 && reference.count { it == '-' } == 4) "Member account" else reference
-
-fun FinanceState.accountType(reference: String): FinancialAccountType? =
-    financialAccounts.firstOrNull { it.id == reference }?.type

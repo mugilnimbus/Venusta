@@ -43,20 +43,6 @@ fun personalLedgerBalance(state: FinanceState): Long = state.transactions.sumOf 
     if (it.type == TransactionType.INCOME) it.amountMinor else -it.amountMinor
 }
 
-/** Cash actually paid or received by this profile through shared groups. */
-fun groupCashBalance(state: FinanceState): Long = state.groups.sumOf { group ->
-    group.expenses.sumOf { entry ->
-        if (entry.paidBy != state.ownerName) 0L
-        else if (entry.type == TransactionType.INCOME) entry.amountMinor else -entry.amountMinor
-    } + group.settlements.sumOf { settlement ->
-        when (state.ownerName) {
-            settlement.from -> -settlement.amountMinor
-            settlement.to -> settlement.amountMinor
-            else -> 0L
-        }
-    }
-}
-
 fun totalGroupPosition(state: FinanceState): Long = state.groups.sumOf { group ->
     groupBalances(group)[state.ownerName] ?: 0L
 }
@@ -75,16 +61,6 @@ fun totalGroupPayables(state: FinanceState): Long = state.groups.sumOf { group -
  */
 fun settlementAccountId(state: FinanceState, settlement: Settlement): String =
     settlement.account?.takeIf { id -> state.financialAccounts.any { it.id == id } } ?: DEFAULT_BANK_ACCOUNT_ID
-
-/** Available money is the current balance of liquid asset accounts only. */
-fun loanCashBalance(state: FinanceState): Long {
-    val receivedOrGiven = state.loans.sumOf { it.initialAccountChangeMinor }
-    val repayments = state.loanPayments.filter { it.affectsCashBalance }.sumOf { payment ->
-        val loan = state.loans.firstOrNull { it.id == payment.loanId } ?: return@sumOf 0L
-        if (loan.direction == LoanDirection.BORROWED) -payment.amountMinor else payment.amountMinor
-    }
-    return receivedOrGiven + repayments
-}
 
 fun loanOutstanding(loan: Loan, state: FinanceState): Long = loanOutstandingPrincipal(loan, state)
 

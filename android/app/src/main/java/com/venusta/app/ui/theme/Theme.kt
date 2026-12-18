@@ -56,10 +56,7 @@ data class VenustaAccentPalette(
     val glow get() = glowA
     val heroContent get() = onGradient
     val heroMuted get() = onGradient.copy(alpha = .78f)
-    val navigationGlass get() = glassStrong
-    val navigationBorder get() = glassEdge
     val navigationIndicator get() = gradientStart
-    val navigationUnselected get() = muted
 }
 
 /** The three glow colours and the accent tones for one colour choice. */

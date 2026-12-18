@@ -78,8 +78,6 @@ data class Money(
 
     operator fun unaryMinus(): Money = copy(minor = Math.negateExact(minor))
 
-    fun absolute(): Money = if (minor >= 0L) this else -this
-
     override fun compareTo(other: Money): Int {
         requireSameCurrency(other)
         return minor.compareTo(other.minor)

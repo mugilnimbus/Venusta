@@ -25,10 +25,6 @@ fun balanceCheckResult(state: FinanceState, check: BalanceCheck): BalanceCheckRe
     return BalanceCheckResult(check, app, Math.subtractExact(check.statedMinor, app))
 }
 
-/** Every check, newest first. */
-fun balanceCheckResults(state: FinanceState): List<BalanceCheckResult> =
-    state.balanceChecks.sortedByDescending { it.epochDay }.map { balanceCheckResult(state, it) }
-
 /**
  * Moves an account's tracking start to [newStart] (M-06, section 8 "Adding older history later"). The balance on the
  * old start is kept as a balance check, so the user can enter the older entries and then take the opening from it

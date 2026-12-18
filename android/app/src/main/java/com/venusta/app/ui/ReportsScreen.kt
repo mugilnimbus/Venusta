@@ -379,8 +379,3 @@ internal fun expenseCategories(transactions: List<Transaction>, period: ReportPe
     }
     return reportLines(FinanceState(transactions = transactions), query).filter { it.expenseImpactMinor > 0 }.groupBy { it.category }.map { (key, value) -> CategorySpend(key, value.sumOf { it.expenseImpactMinor }) }.sortedByDescending { it.amount }
 }
-
-internal fun inCurrentPeriod(item: Transaction, period: ReportPeriod, now: LocalDate = LocalDate.now()): Boolean {
-    val date = LocalDate.ofEpochDay(item.epochDay)
-    return when (period) { ReportPeriod.DAILY -> !date.isBefore(now.minusDays(6)) && !date.isAfter(now); ReportPeriod.MONTHLY -> YearMonth.from(date) == YearMonth.from(now); ReportPeriod.YEARLY -> date.year == now.year }
-}
