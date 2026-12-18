@@ -2,6 +2,17 @@
 
 Each version lists what was added, changed, fixed and removed.
 
+## Unreleased
+
+### Added
+
+- Voice input can use your server: a Whisper large-v3-turbo speech service runs beside the server AI on your GPU, and the assistant's microphone uses it whenever the assistant uses your server. Audio goes only to your server and is never stored. Setup downloads the speech model with server AI.
+- **Edit** on every change card except deletes: it opens the record's normal editor with the proposed values.
+
+### Fixed
+
+- During long dictation on the phone, earlier words could disappear from the message bar when Android's recognizer restarted its preview. They are now kept, and the text above the waveform scrolls to the newest words.
+
 ## 1.2.1
 
 The first version published as a GitHub Release. It holds every 1.2.0 change.

@@ -47,6 +47,9 @@ data class AssistantRecordChange(
     val rows: List<AssistantChangeRow>,
     val command: LedgerCommand
 ) {
+    /** Every proposed record opens in its normal editor from the card; a delete has nothing to edit. */
+    val editableInApp: Boolean get() = action != AssistantChangeAction.DELETE && command !is LedgerCommand.Delete
+
     val title: String get() = when (action) {
         AssistantChangeAction.ADD -> "New ${what.lowercase()}"
         AssistantChangeAction.EDIT -> "Edit ${what.lowercase()}"

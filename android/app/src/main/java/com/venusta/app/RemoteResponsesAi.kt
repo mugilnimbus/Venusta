@@ -66,12 +66,7 @@ class RemoteResponsesClient(context: Context) {
 
     suspend fun openSession(config: AiRuntimeSessionConfig): AiInferenceSession = openRemoteResponsesSession(credentials(), config)
 
-    private fun credentials(): RemoteCredentials {
-        val session = sessions.load() ?: error("Sign in to your private Venusta server before using server inference")
-        val baseUrl = normalizeServerBaseUrl(sessions.serverUrl, BuildConfig.DEBUG)
-        // Sync and chat share one refresh, because the server replaces the refresh token on each use.
-        return RemoteCredentials(baseUrl, session.accessToken) { rejected -> SyncManager.get(appContext).refreshAccessToken(rejected) }
-    }
+    private fun credentials(): RemoteCredentials = remoteCredentials(appContext, sessions)
 
     private suspend fun request(
         method: String,
@@ -81,6 +76,13 @@ class RemoteResponsesClient(context: Context) {
         connectTimeout: Int,
         readTimeout: Int
     ): String = credentials.call { token -> remoteJsonRequest(method, path, credentials.baseUrl, token, body, connectTimeout, readTimeout) }
+}
+
+/** The signed-in server's address and token. Sync, chat and speech share one refresh, because the server replaces the refresh token on each use. */
+internal fun remoteCredentials(appContext: Context, sessions: SessionStore = SessionStore(appContext)): RemoteCredentials {
+    val session = sessions.load() ?: error("Sign in to your private Venusta server before using server inference")
+    val baseUrl = normalizeServerBaseUrl(sessions.serverUrl, BuildConfig.DEBUG)
+    return RemoteCredentials(baseUrl, session.accessToken) { rejected -> SyncManager.get(appContext).refreshAccessToken(rejected) }
 }
 
 /**

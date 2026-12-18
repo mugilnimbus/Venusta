@@ -133,6 +133,47 @@ services:
       finance-api:
         condition: service_healthy
 
+  # Speech to text for the assistant's microphone (Whisper large-v3-turbo). Only the API can reach it.
+  venusta-speech:
+    image: ${SPEECH_IMAGE:-ghcr.io/ggml-org/whisper.cpp:main-cuda@sha256:bc505d9b0fd7c202d97ab792dd2609749294385c13666daac505196090b715ae}
+    profiles: ["inference"]
+    restart: unless-stopped
+    gpus: all
+    read_only: true
+    user: "65532:65532"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${SPEECH_MEMORY_LIMIT:-3g}
+    cpus: ${SPEECH_CPUS:-4.0}
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=64m
+    environment:
+      CUDA_VISIBLE_DEVICES: ${SPEECH_GPU:-1}
+    entrypoint: ["/app/build/bin/whisper-server"]
+    command:
+      - -m
+      - /models/speech/${SPEECH_MODEL:-ggml-large-v3-turbo-q8_0.bin}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -t
+      - "4"
+      - -l
+      - auto
+      - -sns
+    volumes:
+      - ./models/speech:/models/speech:ro
+    networks:
+      - inference-internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   finance-backup:
     build:
       context: .

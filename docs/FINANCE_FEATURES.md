@@ -101,16 +101,26 @@ Tap the microphone in the message bar. Your words appear in the bar as you speak
 | Step | What happens |
 |---|---|
 | Tap the microphone | The app asks for the microphone the first time. Listening starts; a waveform and a light around the bar follow your voice |
-| Speak | The words appear live, in your phone's language |
+| Speak | The words appear as you speak, in your phone's language. With your server they come every second or two, and earlier words can still be corrected |
 | Pause to think | Listening goes on. It ends after about 8 seconds with no new words |
 | Tap stop | Listening ends. The text stays in the bar for you to change |
 | Tap ↑ while listening | Listening ends and the message is sent |
 | Tap **Send** | The message goes to the assistant. Nothing else sends by itself |
 | Tap ✕ while listening | The words are discarded; the bar shows what it held before |
 
-- Speech is recognised by Android's on-device recognizer. No audio leaves the phone, and no audio is stored.
-- A phone without on-device speech recognition says so; the microphone then does nothing else.
+| Where speech is recognised | When | Where the audio goes |
+|---|---|---|
+| Your server (Whisper large-v3-turbo) | The assistant uses your server: **Automatic** or **Your server**, and the server answers | Only to your own server, over Tailscale. It is held in memory for the request and never stored or logged; neither is the text |
+| This phone (Android's on-device recognizer) | The assistant uses **This phone**, or the server does not answer | Nowhere: it stays on the phone and is not stored |
+
+- The bar says where your speech goes while it listens.
+- If your server's speech fails during a chat, the next tap uses the phone until you close the chat.
+- A phone without on-device speech recognition says so when it needs it.
 - If your language pack is missing, Android downloads it; try again after a minute.
+
+### Changing a proposed change
+
+Every card for a new or changed record has **Edit**: entries, transfers, loans, loan payments, scheduled payments, investment entries, shared expenses, settlements and budgets. It opens the record's normal editor with the values the assistant proposed. Save there to save your version instead; the card closes and the chat offers Undo. A delete card has only **Delete** and **Cancel**.
 
 ## Borrowing, lending, and repayment
 

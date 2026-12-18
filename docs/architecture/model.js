@@ -40,6 +40,8 @@ window.ARCH_MODEL = {
     { id: 'invite', name: 'Invitation', fields: { code_hash: 'string', kind: 'enum', group_id: 'uuid', expires_at: 'timestamp', uses_left: 'integer' } },
     { id: 'api_error', name: 'API error', fields: { status: 'integer', code: 'string', message: 'text' } },
     { id: 'chat_turn', name: 'Chat turn', fields: { text: 'text', photo: 'bytes' } },
+    { id: 'speech_audio', name: 'Speech audio', fields: { pcm: 'bytes', language: 'string' } },
+    { id: 'speech_text', name: 'Speech text', fields: { text: 'text' } },
     { id: 'model_request', name: 'Model request', fields: { system_prompt: 'text', messages: 'json', tools: 'json', context: 'json' } },
     { id: 'model_reply', name: 'Model reply', fields: { type: 'enum', tool: 'string', arguments: 'json', text: 'text' } },
     { id: 'tool_call', name: 'Tool call', fields: { tool: 'string', arguments: 'json' } },
@@ -79,6 +81,7 @@ window.ARCH_MODEL = {
         { id: 'chat', kind: 'group', name: 'Assistant chat', does: 'Talk to the assistant and confirm its changes.', code: 'android/app/src/main/java/com/venusta/app/ui/AssistantSheet.kt',
           children: [
             { id: 'ask', kind: 'event', name: 'Ask', trigger: 'The user sends a message or an invoice photo to the assistant' },
+            { id: 'speak', kind: 'event', name: 'Speak', trigger: 'The user taps the microphone and speaks' },
             { id: 'confirm', kind: 'event', name: 'Tap the card', trigger: 'The user taps Save, Change or Delete on a change card' },
             { id: 'undo', kind: 'event', name: 'Undo', trigger: 'The user taps Undo under a change' },
             { id: 'messages', kind: 'step', name: 'Messages', in: 'chat_message', out: 'none', does: 'Shows answers and what changed.' },
@@ -194,6 +197,19 @@ window.ARCH_MODEL = {
           does: 'Answers questions from Finance tools and prepares changes for the user to confirm.',
           code: 'android/app/src/main/java/com/venusta/app/FinanceAssistantController.kt',
           children: [
+            { id: 'voice', kind: 'group', name: 'Voice input', does: 'Turns speech into text in the message bar; the user edits and sends it.',
+              code: 'android/app/src/main/java/com/venusta/app/ui/VoiceInput.kt',
+              children: [
+                { id: 'where', kind: 'decision', name: 'Server speech?', test: 'the assistant uses the server and its speech service answers',
+                  branches: { server: 'phone.assistant.voice.record', otherwise: 'phone.assistant.voice.device' } },
+                { id: 'record', kind: 'step', name: 'Record', in: 'none', out: 'speech_audio',
+                  does: 'Records 16 kHz mono PCM and sends the whole recording about every 1.5 s while the user speaks.',
+                  rules: ['Stops after 8 s without voice, at 115 s, or when the user stops'] },
+                { id: 'device', kind: 'step', name: 'On-device recognizer', in: 'none', out: 'speech_text',
+                  does: "Android's on-device recognizer; the audio stays on the phone.", rules: ['Keeps the words shown when its preview restarts'] },
+                { id: 'fill', kind: 'step', name: 'Fill message bar', in: 'speech_text', out: 'chat_turn',
+                  does: 'Puts the words in the message bar for the user to edit.', stops: 'The user edits and sends the text, which starts the Ask journey.' }
+              ] },
             { id: 'turn', kind: 'group', name: 'Turn runner', does: 'Runs one turn: model, tools, model, answer.',
               code: 'android/app/src/main/java/com/venusta/app/AssistantTurnRunner.kt',
               children: [
@@ -460,6 +476,15 @@ window.ARCH_MODEL = {
                   does: 'Streams the answer back to the phone.', rules: ['A stream that stalls for 2 minutes ends with an error'] },
                 { id: 'unavailable', kind: 'step', name: 'Say unavailable', in: 'model_request', out: 'api_error', does: 'Answers 503 INFERENCE_UNAVAILABLE.' }
               ] },
+            { id: 'speech', kind: 'group', name: 'Speech relay', does: 'Passes recorded speech to the speech engine. Keeps neither the audio nor the text.',
+              code: 'server/server/src/main/kotlin/com/venusta/server/SpeechRoutes.kt',
+              children: [
+                { id: 'size', kind: 'decision', name: 'Audio size OK?', test: 'the body is 16-bit PCM from 1/3 s to 120 s',
+                  branches: { ok: 'server.api.speech.relay', otherwise: 'server.api.speech.refuse' } },
+                { id: 'relay', kind: 'step', name: 'Relay audio', in: 'speech_audio', out: 'speech_audio',
+                  does: 'Wraps the PCM as WAV and sends it to the engine; drops stock silence phrases from the text.', rules: ['120 requests a minute per session'] },
+                { id: 'refuse', kind: 'step', name: 'Refuse', in: 'speech_audio', out: 'api_error', does: 'Answers why the audio was refused, or 503 SPEECH_UNAVAILABLE.' }
+              ] },
             { id: 'watch', kind: 'group', name: 'Health', does: 'Counts key journeys and checks the backup age.',
               code: 'server/server/src/main/kotlin/com/venusta/server/Observability.kt',
               rules: ['Every response has an X-Request-ID; the logs carry it as request_id', '/metrics answers only the server computer or the owner\'s Tailscale login'],
@@ -531,6 +556,15 @@ window.ARCH_MODEL = {
           children: [
             { id: 'engine', kind: 'step', name: 'Generate', in: 'model_request', out: 'model_reply', does: 'Runs the model and streams tokens.' },
             { id: 'models', kind: 'store', name: 'Model files', keeps: 'model_file', does: 'Keeps downloaded model files in server/models.' }
+          ] },
+
+        { id: 'speech', kind: 'group', name: 'Speech engine', headline: 'whisper.cpp, NVIDIA GPU',
+          does: 'Turns speech into text on the internal network.', code: 'server/docker-compose.yml',
+          choice: 'Whisper large-v3-turbo on the own server', why: 'Much better recognition than the on-device recognizer, and the audio stays on hardware the user owns.',
+          rejected: ['Google online recognizer: sends audio to Google', 'Whisper on the phone: a 0.2 to 0.5 GB download, slower and weaker'],
+          children: [
+            { id: 'whisper', kind: 'step', name: 'Transcribe', in: 'speech_audio', out: 'speech_text', does: 'Runs Whisper large-v3-turbo on one GPU.', rules: ['About 0.2 s for 11 s of speech on an RTX 3080 Ti'] },
+            { id: 'model', kind: 'store', name: 'Speech model', keeps: 'model_file', does: 'Keeps the Whisper model in server/models/speech.' }
           ] }
       ] }
   ],
@@ -599,6 +633,15 @@ window.ARCH_MODEL = {
     'server.edge.proxy -> server.api.ai.ready : model_request',
     { from: 'server.api.ai.relay', to: 'server.inference.engine', label: 'model_request', contract: { mode: 'HTTP on the internal network', timeout: '2 min without tokens ends the stream', retry: 'none' } },
     'server.inference.models -> server.inference.engine : model_file (store)',
+    // Speaking instead of typing
+    { from: 'app.chat.speak', to: 'phone.assistant.voice.where', label: 'starts listening', kind: 'control', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
+    { from: 'phone.assistant.voice.record', to: 'server.edge.tls', label: 'speech_audio', contract: { mode: 'HTTPS POST of raw PCM', timeout: '15 s', retry: 'none; the next send carries all the audio' } },
+    'server.edge.proxy -> server.api.speech.size : speech_audio',
+    { from: 'server.api.speech.relay', to: 'server.speech.whisper', label: 'speech_audio', contract: { mode: 'HTTP multipart on the internal network', timeout: '30 s', retry: 'none' } },
+    'server.speech.model -> server.speech.whisper : model_file (store)',
+    { from: 'server.speech.whisper', to: 'phone.assistant.voice.fill', label: 'speech_text', kind: 'result', contract: { mode: 'JSON answer through the API', timeout: '15 s', retry: 'none' } },
+    { from: 'server.api.speech.refuse', to: 'phone.assistant.voice.device', label: 'api_error', kind: 'error', contract: { mode: 'JSON error; the chat uses the phone from the next tap', timeout: 'none', retry: 'none' } },
+    'phone.assistant.voice.device -> phone.assistant.voice.fill : speech_text',
     { from: 'server.inference.engine', to: 'server.api.ai.stream', label: 'model_reply', kind: 'result', contract: { mode: 'HTTP stream', timeout: '2 min without tokens', retry: 'none' } },
     { from: 'server.api.ai.stream', to: 'phone.assistant.turn.check', label: 'model_reply', kind: 'result', contract: { mode: 'HTTPS stream', timeout: 'read 180 s', retry: 'none' } },
     { from: 'server.api.ai.unavailable', to: 'phone.assistant.turn.answer', label: 'api_error', kind: 'error', contract: { mode: 'HTTPS 503 JSON', timeout: 'read 180 s', retry: 'none; the user tries again or switches to On device' } },
@@ -753,6 +796,13 @@ window.ARCH_MODEL = {
       'phone.assistant.turn.answer -> phone.assistant.turn.trace',
       'phone.assistant.turn.check -> phone.assistant.turn.context'
     ], notes: { 'phone.assistant.tools.read': 'The app calculates the facts; the model only words the answer.', 'phone.assistant.turn.check': 'A wrong tool call goes back to the model with the exact mistake.' } },
+
+    { id: 'dictate', name: 'The user dictates a message', type: 'user', paths: [
+      'app.chat.speak -> phone.assistant.voice.where -> phone.assistant.voice.record -> server.edge.tls -> server.edge.proxy -> server.api.speech.size -> server.api.speech.relay -> server.speech.whisper -> phone.assistant.voice.fill',
+      'server.speech.model -> server.speech.whisper',
+      'server.api.speech.size -> server.api.speech.refuse -> phone.assistant.voice.device -> phone.assistant.voice.fill',
+      'phone.assistant.voice.where -> phone.assistant.voice.device'
+    ], notes: { 'phone.assistant.voice.record': 'Each send holds the whole recording, so the server can still correct earlier words.' } },
 
     { id: 'ask_server', name: 'The user asks a question, answered by the server AI', type: 'user', requirements: ['US-019'], paths: [
       'app.chat.ask -> phone.assistant.turn.context -> phone.assistant.turn.route -> phone.assistant.turn.remote -> server.edge.tls -> server.edge.proxy -> server.api.ai.ready -> server.api.ai.relay -> server.inference.engine -> server.api.ai.stream -> phone.assistant.turn.check -> phone.assistant.turn.answer -> app.chat.messages',

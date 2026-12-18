@@ -219,6 +219,8 @@ Setup (step 4) chooses and downloads the model. Model licenses and provider acce
 | Gemma 4 12B | 7.0 GB | About 8.5 GB |
 | Gemma 4 26B A4B | 14.4 GB | About 15.9 GB; the engine splits it across GPUs |
 
+**Speech:** with server AI, setup also downloads the speech model, Whisper large-v3-turbo (0.9 GB, about 1.5 GB of GPU memory), into `models/speech/`. It runs as its own service, `venusta-speech`, on the GPU named by `SPEECH_GPU` in `.env` (default `1`; use `0` on a computer with one GPU). Only the API can reach it. The assistant's microphone uses it when the assistant uses your server.
+
 To add a `.gguf` file you already have without a copy, run `uv run scripts/venusta.py add-model /path/to/model.gguf`, then run setup again and choose it.
 
 On Linux, setup stops with the fix-it steps when Docker cannot reach the GPU. The model loads on the first message, not when the service starts.

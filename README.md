@@ -236,7 +236,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 - Version 1.2.1; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
-- Voice input needs Android 12 or later with Android's on-device speech recognition. On Android 12 the waveform moves less closely with the voice.
+- Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
 - After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.
 - Server setup is tested on Linux with Docker Engine. Windows with Docker Desktop is supported by the script but not yet tested with it.
 - Server AI needs a compatible NVIDIA GPU.

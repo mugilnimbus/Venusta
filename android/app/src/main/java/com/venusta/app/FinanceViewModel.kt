@@ -213,9 +213,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun scanAssistantPhoto(uri: android.net.Uri) = assistant.scanPhoto(uri, state.value, state.value.invoiceScanMode)
 
     /** The user corrected the entry on the full review screen and saved it there. */
-    fun assistantDraftReviewed(draftId: String, detail: String? = null) {
+    /** [before] is the ledger before the save, so the chat can offer Undo. */
+    fun assistantDraftReviewed(draftId: String, detail: String? = null, before: FinanceState? = null) {
         val draft = assistant.state.value.entryDrafts.firstOrNull { it.id == draftId } ?: return
-        assistant.entrySaved(null, draft, true, listOfNotNull("Saved after your review.", detail).joinToString(" "))
+        assistant.entrySaved(before, draft, true, listOfNotNull("Saved after your review.", detail).joinToString(" "))
     }
 
     fun changeAssistantDraftAccount(draftId: String, accountId: String) {

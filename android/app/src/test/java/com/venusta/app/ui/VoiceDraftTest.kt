@@ -124,4 +124,48 @@ class VoiceDraftTest {
     fun lateWordsAfterStoppingAreIgnored() {
         assertEquals("", VoiceDraft().heard("late words", 0).fieldText)
     }
+
+    @Test
+    fun aRestartedPreviewKeepsTheWordsAlreadyShown() {
+        var draft = VoiceDraft().start("", 0)
+        draft = draft.heard("I paid twelve euros for lunch at the station", 500)
+        // Android's preview starts again with only the newest words.
+        draft = draft.heard("with my card", 900)
+        assertEquals("I paid twelve euros for lunch at the station with my card", draft.fieldText)
+    }
+
+    @Test
+    fun aFinalResultWithTheWholePieceIsNotRepeated() {
+        val draft = VoiceDraft().start("", 0)
+            .heard("I paid twelve euros for lunch at the station", 500)
+            .heard("with my card", 900)
+        val (_, field) = draft.stop().finish("I paid 12 euros for lunch at the station with my card")
+        assertEquals("I paid 12 euros for lunch at the station with my card", field)
+    }
+
+    @Test
+    fun aFinalResultWithOnlyTheNewestWordsFollowsTheKeptOnes() {
+        val draft = VoiceDraft().start("", 0)
+            .heard("I paid twelve euros for lunch at the station", 500)
+            .heard("with my", 900)
+        val next = draft.pieceEnded("with my card", 1_000)!!
+        assertEquals("I paid twelve euros for lunch at the station with my card", next.fieldText)
+    }
+
+    @Test
+    fun correctionsAndGrowthAreNotRestarts() {
+        assertFalse(previewRestarted("spent twelve on", "spent 12 on lunch"))
+        assertFalse(previewRestarted("paid for lunch today", "paid for lunch"))
+        assertFalse(previewRestarted("hi", "with"))
+        assertTrue(previewRestarted("I paid twelve euros for lunch", "with cash"))
+    }
+
+    @Test
+    fun serverTextReplacesTheWholePreview() {
+        // The server's text covers the whole recording, so a shorter correction is never a restart.
+        var draft = VoiceDraft().start("", 0)
+        draft = draft.heard("pay twelve euros for the lunch today", 500, restarts = false)
+        draft = draft.heard("Paid €12 for lunch", 900, restarts = false)
+        assertEquals("Paid €12 for lunch", draft.fieldText)
+    }
 }

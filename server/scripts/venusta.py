@@ -56,6 +56,7 @@ PINNED_IMAGES = {
     "SERVER_BASE_IMAGE": "eclipse-temurin:17-jre-jammy@sha256:e17d77fb030dd4b642dc078d048a5fb9efcb3676ee20305d905949105a6ccd5a",
     "TAILSCALE_IMAGE": "tailscale/tailscale:stable@sha256:8c42c4574ab066384fcb72f69e086a2ff1dd3652eb6f56856cee34bcf0d2f680",
     "INFERENCE_IMAGE": "ghcr.io/ggml-org/llama.cpp:server-cuda-b10666@sha256:a2d04d1d1c2b2abe287fef9a22a3700a7fa20aec4c4ab56135e0099f38119848",
+    "SPEECH_IMAGE": "ghcr.io/ggml-org/whisper.cpp:main-cuda@sha256:bc505d9b0fd7c202d97ab792dd2609749294385c13666daac505196090b715ae",
 }
 # Builds the server when this computer has no JDK 17.
 BUILD_IMAGE = "eclipse-temurin:17-jdk-jammy@sha256:8fa8154a51eb54bcc7d2579576ed1003beeb81e1efd6b9b2e2bee92d3e42ece3"
@@ -409,6 +410,15 @@ def server_address() -> str:
 # A pinned revision and SHA-256 make each file the one that was tested.
 SERVER_MODELS = {model["key"]: model for model in json.loads(
     (ROOT / "server" / "src" / "main" / "resources" / "model-catalog.json").read_text(encoding="utf-8"))}
+# Speech to text for the assistant's microphone. Setup downloads it with server AI; it needs about 1.5 GB of GPU memory.
+SPEECH_MODEL = {
+    "title": "Whisper large-v3-turbo (speech)",
+    "repo": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "file": "ggml-large-v3-turbo-q8_0.bin",
+    "size": 874_188_075,
+    "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+}
 # GPU memory for the context and working buffers, on top of the model file.
 MODEL_OVERHEAD_BYTES = 1_500_000_000
 ACCESS_CHOICES = ("host", "container", "none")
@@ -723,9 +733,18 @@ def confirm(plan: SetupPlan, args: argparse.Namespace) -> None:
 
 
 def download_model(key: str) -> str:
-    """Downloads a catalog model into models/, resumes a partial download, and checks its SHA-256."""
+    """Downloads a catalog model into models/."""
     model = SERVER_MODELS[key]
-    target = ROOT / "models" / model["file"]
+    return download_checked(model, ROOT / "models" / model["file"])
+
+
+def download_speech_model() -> str:
+    """Downloads the speech model into models/speech/, which only the speech service reads."""
+    return download_checked(SPEECH_MODEL, ROOT / "models" / "speech" / SPEECH_MODEL["file"])
+
+
+def download_checked(model: dict, target: Path) -> str:
+    """Downloads a pinned Hugging Face file, resumes a partial download, and checks its SHA-256."""
     if target.exists() and target.stat().st_size == model["size"]:
         return target.name
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -861,6 +880,7 @@ def cmd_setup(args: argparse.Namespace) -> None:
     check_docker(need_gpu=plan.inference)
     if plan.inference:
         acquire_model(plan)
+        download_speech_model()
         if not plan.model_file and not local_models():
             raise SetupError("Server AI needs a model. Run setup again and choose one, or give --model e4b, 12b, 26b or a .gguf path.")
     ensure_secrets(plan.access == "container", args.replace_tailscale_key, args.tailscale_key)

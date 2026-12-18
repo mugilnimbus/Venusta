@@ -146,6 +146,8 @@ fun FinanceAssistantSheet(
     accounts: List<FinancialAccount> = emptyList(),
     onPhoto: (Uri) -> Unit = {},
     onReview: (AssistantEntryDraft) -> Unit = {},
+    /** Opens the normal editor on a change card's proposed entry or transfer. */
+    onEditChange: (AssistantEntryDraft) -> Unit = {},
     onDraftAccount: (draftId: String, accountId: String) -> Unit = { _, _ -> },
     onEditSaved: (SavedRecordRef) -> Unit = {},
     /** Puts back what an assistant change did, named by the chat message that reported it. */
@@ -182,18 +184,27 @@ fun FinanceAssistantSheet(
             onSend(value)
         }
     }
-    // Voice input: on-device speech fills the message field; the user edits and sends it.
+    // Voice input: speech fills the message field; the user edits and sends it. When the assistant uses the
+    // user's server, the server's Whisper model hears it; otherwise, or when the server does not answer,
+    // Android's on-device recognizer does.
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var voice by remember { mutableStateOf(VoiceDraft()) }
-    /** ↑ while listening: send as soon as the recognizer returns the words. */
+    /** ↑ while listening: send as soon as the engine returns the words. */
     var sendWhenDone by remember { mutableStateOf(false) }
-    val speech = remember {
-        OnDeviceSpeech(context, object : OnDeviceSpeech.Events {
+    var voiceOnServer by remember { mutableStateOf(false) }
+    /** The server's speech failed in this chat; use the phone until the chat closes. */
+    var serverSpeechDown by remember { mutableStateOf(false) }
+    val serverSpeechClient = remember { com.venusta.app.ServerSpeechClient(context) }
+    val useServerSpeech = state.remoteConfigured && state.settings.inferenceLocation != com.venusta.app.FinanceAssistantInferenceLocation.ON_DEVICE
+    val voiceEvents = remember {
+        object : VoiceEngine.Events {
             override fun onReady() = Unit
             override fun onLevel(level: Float) { voice = voice.level(level) }
-            override fun onHeard(text: String) { voice = voice.heard(text, SystemClock.uptimeMillis()) }
-            override fun onFinished(text: String?): Boolean {
+            override fun onHeard(text: String) { voice = voice.heard(text, SystemClock.uptimeMillis(), restarts = !voiceOnServer) }
+            override fun onFinished(text: String?, last: Boolean): Boolean {
                 if (!voice.listening) return false
+                if (last) voice = voice.stop()
                 // Android ends each piece of speech after a short pause; keep listening until the user stops or goes quiet.
                 voice.pieceEnded(text, SystemClock.uptimeMillis())?.let { next -> voice = next; return true }
                 val (next, text) = voice.finish(text)
@@ -204,6 +215,7 @@ fun FinanceAssistantSheet(
                 return false
             }
             override fun onError(code: Int): Boolean {
+                if (code == ERROR_SERVER_SPEECH) serverSpeechDown = true
                 if (!voice.listening && code != ERROR_NO_ON_DEVICE) return false
                 if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     voice.pieceEnded(null, SystemClock.uptimeMillis())?.let { next -> voice = next; return true }
@@ -214,13 +226,32 @@ fun FinanceAssistantSheet(
                 sendWhenDone = false
                 return false
             }
-        })
+        }
     }
+    val phoneSpeech = remember { OnDeviceSpeech(context, voiceEvents) }
+    val serverSpeech = remember { ServerSpeech(serverSpeechClient, scope, voiceEvents) }
+    var speech: VoiceEngine by remember { mutableStateOf(phoneSpeech) }
     fun startVoice() {
         sendWhenDone = false
         voice = voice.start(input, SystemClock.uptimeMillis())
         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        speech.start()
+        if (!useServerSpeech || serverSpeechDown) {
+            voiceOnServer = false
+            speech = phoneSpeech
+            speech.start()
+            return
+        }
+        scope.launch {
+            val onServer = serverSpeechClient.available()
+            if (!onServer) serverSpeechDown = true
+            if (!voice.listening) return@launch
+            // Stop was tapped while the server was checked: nothing was recorded yet.
+            if (voice.stopping) { val (next, text) = voice.finish(null); voice = next; input = text; return@launch }
+            voiceOnServer = onServer
+            val engine: VoiceEngine = if (onServer) serverSpeech else phoneSpeech
+            speech = engine
+            engine.start()
+        }
     }
     fun stopVoice() {
         voice = voice.stop()
@@ -247,7 +278,8 @@ fun FinanceAssistantSheet(
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            speech.destroy()
+            phoneSpeech.destroy()
+            serverSpeech.destroy()
         }
     }
     LaunchedEffect(state.messages.size, state.partial) {
@@ -256,7 +288,6 @@ fun FinanceAssistantSheet(
     // Opening: the page fades in over Home while the message bar stays where the Home bar was;
     // the header drops in and the messages rise towards the bar. Closing plays it backwards.
     val appear = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     // The bar's edge light runs once as the assistant wakes up.
     var waking by remember { mutableStateOf(true) }
@@ -366,7 +397,10 @@ fun FinanceAssistantSheet(
                 items(state.entryDrafts, key = { "draft-${it.id}" }) { draft ->
                     val change = draft.change
                     if (change != null) {
-                        ChangeCard(draft, change, currencyCode, state.busy, onSave = { onConfirm(draft.id) }, onCancel = { onCancel(draft.id) })
+                        ChangeCard(
+                            draft, change, currencyCode, state.busy, onSave = { onConfirm(draft.id) }, onCancel = { onCancel(draft.id) },
+                            onEdit = if (change.editableInApp) ({ onEditChange(draft) }) else null
+                        )
                         return@items
                     }
                     EntryDraftCard(
@@ -431,6 +465,7 @@ fun FinanceAssistantSheet(
                 ) { listening ->
                 if (listening) VoiceBar(
                     voice = voice,
+                    onServer = voiceOnServer,
                     onCancel = ::cancelVoice,
                     onStop = ::stopVoice,
                     onSend = { sendWhenDone = true; stopVoice() }
@@ -507,7 +542,8 @@ private fun ChangeCard(
     @Suppress("UNUSED_PARAMETER") currencyCode: String,
     busy: Boolean,
     onSave: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onEdit: (() -> Unit)? = null
 ) {
     val delete = change.action == com.venusta.app.AssistantChangeAction.DELETE
     val edge = if (delete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -550,6 +586,7 @@ private fun ChangeCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                 ) { Text("Delete") }
                 else GradientButton(if (change.action == com.venusta.app.AssistantChangeAction.ADD) "Save" else "Save change", onClick = onSave, enabled = !busy)
+                if (onEdit != null) OutlinedButton(onClick = onEdit, enabled = !busy) { Text("Edit") }
                 TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
             }
             Text("You can undo this from the chat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -823,14 +860,17 @@ private fun EngineSwitch(state: AssistantUiState, onSwitch: (FinanceAssistantInf
 
 /** The message bar while listening: the words so far, a live waveform, and ✕, stop and send. */
 @Composable
-private fun VoiceBar(voice: VoiceDraft, onCancel: () -> Unit, onStop: () -> Unit, onSend: () -> Unit) {
+private fun VoiceBar(voice: VoiceDraft, onServer: Boolean, onCancel: () -> Unit, onStop: () -> Unit, onSend: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
+        // Up to four lines show; longer speech scrolls so the newest words stay in view.
+        val scroll = rememberScrollState()
+        LaunchedEffect(voice.fieldText) { scroll.animateScrollTo(scroll.maxValue) }
         Text(
-            voice.fieldText.ifBlank { "Listening… speech stays on this phone" },
+            voice.fieldText.ifBlank { if (onServer) "Listening… speech goes only to your server" else "Listening… speech stays on this phone" },
             color = if (voice.fieldText.isBlank()) VenustaVisuals.accents.muted else MaterialTheme.colorScheme.onSurface,
             style = if (voice.fieldText.isBlank()) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-            maxLines = 4,
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)
+                .heightIn(max = 104.dp).verticalScroll(scroll)
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             ComposerCircle(Icons.Default.Close, "Discard what was heard", onClick = onCancel)

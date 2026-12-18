@@ -84,6 +84,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
         }
         var editingTransaction by remember { mutableStateOf<com.venusta.app.data.Transaction?>(null) }
         var assistantReview by remember { mutableStateOf<AssistantEntryDraft?>(null) }
+        var assistantChangeEdit by remember { mutableStateOf<AssistantEntryDraft?>(null) }
         var addTransactionSetId by remember { mutableStateOf<String?>(null) }
         var sharedGroup by remember { mutableStateOf<com.venusta.app.data.FriendGroup?>(null) }
         var addTransfer by remember { mutableStateOf(false) }
@@ -273,6 +274,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 accounts = state.financialAccounts,
                 onPhoto = viewModel::scanAssistantPhoto,
                 onReview = { assistantReview = it },
+                onEditChange = { assistantChangeEdit = it },
                 onDraftAccount = viewModel::changeAssistantDraftAccount,
                 onUndo = viewModel::undoAssistantChange,
                 ledger = state,
@@ -393,6 +395,122 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                     if (viewModel.state.value.transactions.size > before) viewModel.assistantDraftReviewed(draft.id)
                 }
             )
+        }
+        // Edit on a change card: the normal editor, filled with what the assistant proposed. Saving there saves
+        // the edited version instead, and the card closes.
+        assistantChangeEdit?.let { draft ->
+            val change = draft.change
+            val adding = change?.action == com.venusta.app.AssistantChangeAction.ADD
+            when (val command = change?.command) {
+                is com.venusta.app.LedgerCommand.SaveTransaction -> TransactionEditorSheet(
+                    recentCategories = recentCategories,
+                    recentAccounts = recentAccounts,
+                    currencyCode = state.currencyCode,
+                    customExpenseCategories = (state.budgets.map { it.category } + state.categories.filter { it.type == com.venusta.app.data.TransactionType.EXPENSE && it.active }.map { it.name }).distinct(),
+                    customIncomeCategories = state.categories.filter { it.type == com.venusta.app.data.TransactionType.INCOME && it.active }.map { it.name },
+                    expenseSets = state.expenseSets,
+                    accounts = state.financialAccounts,
+                    existing = command.item,
+                    initialExpenseSetId = null,
+                    onDismiss = { assistantChangeEdit = null },
+                    onSave = { edited ->
+                        val before = viewModel.state.value
+                        viewModel.saveTransaction(
+                            if (adding) null else command.item.id, edited.amountMinor, edited.type, edited.category, edited.account,
+                            edited.date, edited.note, edited.expenseSetId, edited.attachments, edited.lineItems,
+                            edited.minuteOfDay, edited.paymentMethod
+                        )
+                        assistantChangeEdit = null
+                        viewModel.assistantDraftReviewed(draft.id, before = before)
+                    }
+                )
+                is com.venusta.app.LedgerCommand.SaveTransfer -> TransferDialog(
+                    accounts = state.financialAccounts,
+                    currencyCode = state.currencyCode,
+                    existing = command.item,
+                    onDismiss = { assistantChangeEdit = null }
+                ) { amount, from, to, date, note, received ->
+                    val before = viewModel.state.value
+                    viewModel.saveTransfer(if (adding) null else command.item.id, amount, from, to, date, note, received)
+                    assistantChangeEdit = null
+                    viewModel.assistantDraftReviewed(draft.id, before = before)
+                }
+                is com.venusta.app.LedgerCommand.SaveSchedule -> ScheduledPaymentEditorSheet(
+                    currencyCode = state.currencyCode,
+                    customExpenseCategories = (state.budgets.map { it.category } + state.categories.filter { it.type == com.venusta.app.data.TransactionType.EXPENSE && it.active }.map { it.name }).distinct(),
+                    accounts = state.financialAccounts,
+                    existing = command.item,
+                    onDismiss = { assistantChangeEdit = null }
+                ) { edited ->
+                    val before = viewModel.state.value
+                    viewModel.saveScheduledPayment(
+                        if (adding) null else command.item.id, edited.title, edited.amountMinor, edited.category, edited.account,
+                        edited.startDate, edited.intervalCount, edited.intervalUnit, edited.reminderDaysBefore, edited.note, edited.active
+                    )
+                    assistantChangeEdit = null
+                    viewModel.assistantDraftReviewed(draft.id, before = before)
+                }
+                is com.venusta.app.LedgerCommand.SaveLoanPayment -> state.loans.firstOrNull { it.id == command.item.loanId }?.let { loan ->
+                    val payment = command.item
+                    val scheduledDue = payment.scheduledDueEpochDay?.let(java.time.LocalDate::ofEpochDay) ?: com.venusta.app.nextLoanDue(loan, state)
+                    val expected = scheduledDue?.let { com.venusta.app.expectedLoanPayment(loan, state, it) }
+                    val expectedInterest = scheduledDue?.let { due -> com.venusta.app.loanAccruedInterest(loan, state, due).coerceAtMost(expected ?: Long.MAX_VALUE) }
+                    LoanPaymentEditorSheet(loan, com.venusta.app.loanOutstanding(loan, state), state.currencyCode, state.financialAccounts, payment, scheduledDue, expected, expectedInterest, onDismiss = { assistantChangeEdit = null }) { edited ->
+                        val before = viewModel.state.value
+                        viewModel.saveLoanPayment(loan.id, if (adding) null else payment.id, edited.amountMinor, edited.principalMinor, edited.interestMinor, edited.account, edited.date, edited.note, edited.scheduledDueEpochDay)
+                        assistantChangeEdit = null
+                        viewModel.assistantDraftReviewed(draft.id, before = before)
+                    }
+                } ?: run { assistantChangeEdit = null }
+                is com.venusta.app.LedgerCommand.SaveLoanDetails -> LoanEditorSheet(state.currencyCode, state.financialAccounts, command.item, onDismiss = { assistantChangeEdit = null }) { edited ->
+                    val before = viewModel.state.value
+                    viewModel.saveLoan(
+                        command.item.id, edited.counterparty, edited.direction, edited.principalMinor, edited.account,
+                        edited.startDate, edited.planType, edited.annualInterestBps, edited.termMonths, edited.dueDay,
+                        edited.monthlyPaymentMinor, edited.note, edited.firstDueDate, edited.reminderDaysBefore,
+                        edited.customRepayments, edited.paidInstallments, edited.cashTreatment,
+                        edited.currentlyAvailableCashMinor, edited.reconciledBalanceMinor, edited.purpose, edited.downPaymentMinor,
+                        edited.interestMode
+                    )
+                    assistantChangeEdit = null
+                    viewModel.assistantDraftReviewed(draft.id, before = before)
+                }
+                is com.venusta.app.LedgerCommand.SaveInvestmentEntry -> state.investments.firstOrNull { it.id == command.item.investmentId }?.let { investment ->
+                    InvestmentEntryEditorSheet(state, investment, command.item, onDismiss = { assistantChangeEdit = null }) { edited ->
+                        val before = viewModel.state.value
+                        viewModel.saveInvestmentEntry(
+                            if (adding) null else command.item.id, investment.id, edited.type, edited.amountMinor, edited.category, edited.personalAccountId,
+                            edited.investmentAccountId, edited.toInvestmentAccountId, edited.basisMinor, edited.principalMinor,
+                            edited.counterparty, edited.date, edited.note, edited.attachments
+                        )
+                        assistantChangeEdit = null
+                        viewModel.assistantDraftReviewed(draft.id, before = before)
+                    }
+                } ?: run { assistantChangeEdit = null }
+                is com.venusta.app.LedgerCommand.SaveSharedEntry -> state.groups.firstOrNull { it.id == command.groupId }?.let { group ->
+                    SharedEntryEditorSheet(group = group, accounts = state.financialAccounts, currencyCode = state.currencyCode, selfName = state.ownerName, customExpenseCategories = state.categories.filter { it.type == com.venusta.app.data.TransactionType.EXPENSE && it.active }.map { it.name }, customIncomeCategories = state.categories.filter { it.type == com.venusta.app.data.TransactionType.INCOME && it.active }.map { it.name }, existing = command.item, onDismiss = { assistantChangeEdit = null }) { edited ->
+                        val before = viewModel.state.value
+                        viewModel.saveSharedEntry(group.id, if (adding) null else command.item.id, edited.title, edited.amountMinor, edited.type, edited.category, edited.account, edited.paidBy, edited.participants, edited.date, edited.note, edited.attachments)
+                        assistantChangeEdit = null
+                        viewModel.assistantDraftReviewed(draft.id, before = before)
+                    }
+                } ?: run { assistantChangeEdit = null }
+                is com.venusta.app.LedgerCommand.SaveSettlement -> state.groups.firstOrNull { it.id == command.groupId }?.let { group ->
+                    SettlementEditorDialog(group, command.item, state.currencyCode, state.ownerName, state.financialAccounts, onDismiss = { assistantChangeEdit = null }) { from, to, amount, date, account ->
+                        val before = viewModel.state.value
+                        viewModel.saveSettlement(group.id, if (adding) null else command.item.id, from, to, amount, date, account)
+                        assistantChangeEdit = null
+                        viewModel.assistantDraftReviewed(draft.id, before = before)
+                    }
+                } ?: run { assistantChangeEdit = null }
+                is com.venusta.app.LedgerCommand.SaveBudget -> BudgetDialog(command.item.category, command.item.monthlyLimitMinor, { assistantChangeEdit = null }) { category, amount ->
+                    val before = viewModel.state.value
+                    viewModel.saveBudget(command.originalCategory, category, amount)
+                    assistantChangeEdit = null
+                    viewModel.assistantDraftReviewed(draft.id, before = before)
+                }
+                else -> assistantChangeEdit = null
+            }
         }
         // Transfers, loan payments and investments review in their normal editors, filled with the prepared values.
         assistantReview?.takeIf { it.kind == AssistantEntryKind.TRANSFER }?.let { draft ->

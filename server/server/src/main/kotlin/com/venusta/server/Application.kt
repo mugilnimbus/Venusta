@@ -138,6 +138,7 @@ fun Application.module(config: ServerConfig) {
         inferenceAdminRoutes(dashboardAccess, abuseLimiter, inferenceAdmin)
         serverSetupRoutes(dashboardAccess, abuseLimiter, ServerSetupService(Path.of(config.inferenceConfigDirectory)))
         inferenceRoutes(config, database, abuseLimiter, inferenceSessions, inferenceUpstream, inferenceAdmin)
+        speechRoutes(database, abuseLimiter, SpeechUpstream(config.speechBaseUrl))
         get("/health/live") { call.respond(config.health("live")) }
         // On the server computer only: through Tailscale this answers 404 like any unknown path.
         get("/metrics") {
@@ -1264,9 +1265,12 @@ private const val MAX_SMALL_REQUEST_BYTES = 64L * 1024L
 internal const val MAX_PAGE_PAYLOAD_CHARS = 32L * 1024L * 1024L
 private const val CHANGE_LOG_LOCK = 0x4E494D4255534C4FL
 
-/** Only sync push carries large bodies (attachments); every other route, inference included, is small. */
-internal fun requestBodyLimit(uri: String): Long =
-    if (uri.substringBefore('?') == "/v1/sync/push") MAX_SYNC_REQUEST_BYTES else MAX_SMALL_REQUEST_BYTES
+/** Only sync push (attachments) and speech (audio) carry large bodies; every other route, inference included, is small. */
+internal fun requestBodyLimit(uri: String): Long = when (uri.substringBefore('?')) {
+    "/v1/sync/push" -> MAX_SYNC_REQUEST_BYTES
+    "/v1/speech/transcribe" -> MAX_SPEECH_BYTES
+    else -> MAX_SMALL_REQUEST_BYTES
+}
 
 /** Keeps at least one record so a page always advances, then stops before the payload total passes the cap. */
 internal fun withinPageBytes(records: List<SyncChange>, maxChars: Long = MAX_PAGE_PAYLOAD_CHARS): List<SyncChange> {

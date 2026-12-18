@@ -59,6 +59,13 @@ Every response has an `X-Request-ID` header. A caller can send its own (8 to 64 
 | `DELETE /v1/inference/sessions/{sessionId}` | Session owner | Closes the session |
 | `POST /v1/responses` | Session owner | Sends a turn to the model and streams the answer |
 
+## Server speech
+
+| Operation | Caller | Purpose |
+|---|---|---|
+| `GET /v1/speech/status` | Signed-in user, not a group guest | Whether the speech service answers now |
+| `POST /v1/speech/transcribe?language=en` | Signed-in user, not a group guest | Returns `{"text": …}` for a body of 16 kHz, 16-bit mono PCM, from 1/3 s to 120 s. Not stored or logged. `503 SPEECH_UNAVAILABLE` when the service is down |
+
 Assistant turns pass through the API to the inference engine. They are not stored in PostgreSQL.
 
 ## Owner dashboard
