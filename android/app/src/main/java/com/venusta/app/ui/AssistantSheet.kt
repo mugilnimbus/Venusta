@@ -209,7 +209,8 @@ fun FinanceAssistantSheet(
                                 .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                                Text(message.text, color = if (user) Color.White else MaterialTheme.colorScheme.onSurface)
+                                if (user) Text(message.text, color = Color.White)
+                                else Text(chatMarkdown(message.text), color = MaterialTheme.colorScheme.onSurface)
                                 if (message.authoritative) Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(6.dp).background(auroraGradient(), CircleShape))
                                     Text("  Numbers checked against your records", style = MaterialTheme.typography.labelSmall, color = VenustaVisuals.accents.muted)

@@ -101,6 +101,7 @@ Each version lists what was added, changed, fixed and removed.
 - The server asked llama.cpp for JSON replies with `text.format`, which llama.cpp's Responses endpoint ignores. No reply format was enforced. The server now sends the reply schema as `response_format`, which works with thinking on and off.
 - A server chat with an answer limit over 1024 tokens could not open, so thinking with setup's 2048-token limit failed.
 - After setup chose the Tailscale container in its questions, it did not wait for the phone server address. It now does, as with `--tailscale`.
+- Assistant replies showed Markdown as raw symbols, such as "* **Bank:**". The chat now shows bold, italic, code, headings and bullet lists; a link shows only its text.
 - A payment or bank screenshot reads the one amount on its own line ("€45.00", "-€18.20"). A masked card number ("Visa ***** 4821") and the year in a date are no longer read as the amount.
 - A screenshot with a "+" amount or "Payment received" is an income card. The model can no longer change it to an expense.
 - The merchant is the payee shown after "to" or "from", not a screen heading such as "Payment successful" or a date line.
