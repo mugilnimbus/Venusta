@@ -4,7 +4,7 @@
 
 Venusta is an offline-first Android finance app. Your ledger stays on your phone, sync runs on a server you own, and AI runs on your phone or your own computer.
 
-How it works: the app calculates every amount itself with exact integer money. The optional AI assistant reads those results through Finance tools, so it can explain your finances but never invent them. It can add, edit or delete entries from chat or an invoice photo: each change waits on a card for your tap, and every change has Undo.
+How it works: the app calculates every amount itself with exact integer money. The optional AI assistant reads those results through the app's own tools, so it can explain your finances but never invent them. It can add, edit or delete entries from chat or an invoice photo: each change waits on a card for your tap, and every change has Undo.
 
 ```bash
 git clone https://github.com/mugilnimbus/Venusta.git
@@ -16,8 +16,8 @@ git clone https://github.com/mugilnimbus/Venusta.git
 |---|---|
 | App | Venusta (`com.venusta.app`) |
 | On-device AI app | Nimbus AI (`com.nimbus.ai.runtime`), from [Nimbus_Mobile_AI_Runtime](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime) |
-| This repository | [mugilnimbus/Venusta](https://github.com/mugilnimbus/Venusta). Old `Nimbus_Finance` links lead here |
-| Backup files | `.venustabackup`; older `.nimbusbackup` files still restore |
+| This repository | [mugilnimbus/Venusta](https://github.com/mugilnimbus/Venusta) |
+| Backup files | `.venustabackup` |
 
 ## Choose how to use Venusta
 
