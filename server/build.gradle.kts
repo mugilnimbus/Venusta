@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.venusta.app"
-version = "1.2.0"
+version = "1.2.1"
 
 allprojects {
     dependencyLocking { lockAllConfigurations() }

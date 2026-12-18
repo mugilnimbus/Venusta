@@ -2,6 +2,19 @@
 
 Each version lists what was added, changed, fixed and removed.
 
+## 1.2.1
+
+The first version published as a GitHub Release. It holds every 1.2.0 change.
+
+### Added
+
+- A signed APK on GitHub Releases, with its SHA-256 checksum. Pushing a version tag builds, tests, signs and publishes it.
+- The README shows the server benchmark (llama.cpp, native tool calling, Gemma 4 26B, 12B and E4B) beside the LM Studio one.
+
+### Fixed
+
+- A build on a new computer stopped at dependency verification: four library metadata files had no recorded checksum.
+
 ## 1.2.0
 
 ### Added
