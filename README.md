@@ -39,6 +39,7 @@ Each level adds only devices you trust.
 - Read reports in cash-flow and economic views, and export CSV.
 - Save encrypted backups to the phone, or share them to OneDrive, Google Drive or another app.
 - Ask the assistant about your records, or tell it to add, change or delete an entry. Nothing changes until you tap the card.
+- Speak instead of typing: tap the microphone and your words appear live in the message bar, recognised on the phone.
 - Move around with one glass dock: swipe it to change section, swipe up to ask the assistant.
 - Choose Night or Pearl, and a glow colour: Venus (default), Aurora, Purple, Emerald, Ocean or Sunset.
 
@@ -215,8 +216,10 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 ## Status and limitations
 
-- Version 1.0.0 plus the Unreleased changes in the [changelog](CHANGELOG.md). The APKs are debug-signed test builds, not production builds.
-- No GitHub Release is published yet.
+- Version 1.2.0; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
+- The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
+- Voice input needs Android 12 or later with Android's on-device speech recognition. On Android 12 the waveform moves less closely with the voice.
+- After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.
 - Server setup is tested on Linux with Docker Engine. Windows with Docker Desktop is supported by the script but not yet tested with it.
 - Server AI needs a compatible NVIDIA GPU.
 - Open work is tracked in [GitHub Issues](https://github.com/mugilnimbus/Venusta/issues).

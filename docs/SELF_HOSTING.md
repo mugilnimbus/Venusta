@@ -163,11 +163,11 @@ A friend's phone uses the friend's own Tailscale account. [Share your server](ht
 
 **Checkpoint:** open your actual server address followed by `/health/ready` in the phone browser. It should respond without a connection or certificate error. Never bypass a certificate warning. [Android instructions](https://tailscale.com/docs/install/android)
 
-## 6. Install Finance and create an account
+## 6. Install Venusta and create an account
 
-1. Install Venusta on the phone. The [README](../README.md#install-the-app) has the build and install commands.
+1. Install Venusta on the phone: download the APK from the [latest release](https://github.com/mugilnimbus/Venusta/releases/latest), or build it as the [README](../README.md#install-the-app) shows.
 2. On the computer dashboard, open **Create an enrollment QR**, choose an expiry and click **Create invitation**. The dashboard makes invitations only for the private HTTPS address from step 4.
-3. On the phone, keep Tailscale connected. Open Finance → settings gear → **Sync & backup**.
+3. On the phone, keep Tailscale connected. Open Venusta → settings gear → **Sync & backup**.
 4. Choose **Scan Venusta QR** and scan the invitation. Alternatively choose **Create account**, enter the **Server address** and **Registration invite code**.
 5. Choose a **Username**, enter your **Name** and a **Password** of at least 12 characters, then tap **Create**.
 6. Wait for **Account created and synced**. Existing users choose **Sign in**, not another new account.
@@ -199,7 +199,7 @@ A group lives on the server of the person who created it. Members on other serve
 4. Either person taps **Add entry** in the group. **Paid by** starts as the person who adds it.
 5. **Who owes whom** shows each balance. Tap **Settle** to record a repayment.
 
-**Give a friend a full account.** Open **Settings → Sync & backup → Invite a new user**. The friend scans the QR with **Scan Venusta QR** and creates an account, as in [step 6](#6-install-finance-and-create-an-account).
+**Give a friend a full account.** Open **Settings → Sync & backup → Invite a new user**. The friend scans the QR with **Scan Venusta QR** and creates an account, as in [step 6](#6-install-venusta-and-create-an-account).
 
 **Leave a group server.** **Settings → Sync & backup → Group servers → Leave** signs out of that server and removes its groups from the phone. The groups stay on that server.
 
