@@ -3,6 +3,7 @@
 | Page | Holds |
 |---|---|
 | [Self-hosting guide](SELF_HOSTING.md) | Server setup, phone login, server AI, backups, troubleshooting |
+| [Building and development](DEVELOPMENT.md) | Build the apps from source, checks, benchmark, releases |
 | [Finance features](FINANCE_FEATURES.md) | Features, how to use them, metric definitions |
 | [Requirements](REQUIREMENTS.md) | What the product must do, with requirement IDs |
 | [Money model](MONEY_MODEL.md) | Planned: accounts, postings, currencies and balances, defined once |

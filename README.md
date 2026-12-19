@@ -6,9 +6,22 @@ Venusta is an offline-first Android finance app. Your ledger stays on your phone
 
 How it works: the app calculates every amount itself with exact integer money. The optional AI assistant reads those results through the app's own tools, so it can explain your finances but never invent them. It can add, edit or delete entries from chat or an invoice photo: each change waits on a card for your tap, and every change has Undo.
 
+
+## Get started
+
+Clone the repository:
+
 ```bash
 git clone https://github.com/mugilnimbus/Venusta.git
 ```
+
+Go into it:
+
+```bash
+cd Venusta
+```
+
+Every command in this README runs from this `Venusta` folder.
 
 ## Names
 
@@ -27,7 +40,7 @@ Each level adds only devices you trust.
 |---|---|---|---|---|
 | Ledger only | An Android phone | Full finance tracking, offline | Your phone | [Install the app](#install-the-app) |
 | + On-device AI | The phone and Nimbus AI | An AI assistant that runs on the phone | Your phone | [On-device AI](#on-device-ai) |
-| + Personal server | The phone and your own computer | Sync across phones, shared groups, server AI | Your phone and your computer | [Self-hosting guide](docs/SELF_HOSTING.md) |
+| + Personal server | The phone and your own computer | Sync across phones, shared groups, server AI | Your phone and your computer | [Personal server](#personal-server) |
 
 ## What it does
 
@@ -53,7 +66,7 @@ The Venusta app owns the phone ledger and calculates every financial answer. Nim
 
 ## Install the app
 
-### Download
+### On the phone
 
 Download `venusta-<version>.apk` from the latest [GitHub Release](https://github.com/mugilnimbus/Venusta/releases/latest) on your phone and open it. Android asks you to allow installs from your browser or file app once. The phone needs Android 8.0 or later.
 
@@ -62,91 +75,129 @@ Download `venusta-<version>.apk` from the latest [GitHub Release](https://github
 | `venusta-<version>.apk` | The app, signed with the Venusta release key |
 | `venusta-<version>.apk.sha256` | Its SHA-256 checksum, to check that the download is complete and unchanged |
 
-To check the checksum on a computer, put both files in one folder and run `sha256sum -c venusta-<version>.apk.sha256`.
-
 If your phone has a Venusta you built yourself, it is signed with a different key, so the release cannot update it. Save an encrypted backup in **Settings → Sync & backup**, uninstall the old app, install the release, and restore the backup.
 
-### Build from source
+To check the checksum on a computer, put both files in one folder and run:
 
-The Nimbus AI contract package the app builds against is included in `android/third_party/`.
+```bash
+sha256sum -c venusta-<version>.apk.sha256
+```
 
-Requirements: Git, JDK 17 or newer, and the Android SDK Platform 36 (from [Android Studio](https://developer.android.com/studio) or its command-line tools). Set `ANDROID_HOME` to the SDK folder. The phone needs Android 8.0 or later.
-
-1. Clone the repository:
-
-   ```bash
-   git clone https://github.com/mugilnimbus/Venusta.git
-   ```
-
-2. Build the Venusta APK:
-
-   ```bash
-   cd Venusta/android
-   ./gradlew :app:assembleDebug
-   ```
-
-3. Turn on **USB debugging** on the phone, connect it, and install the APK:
-
-   ```bash
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   ```
-
-4. Open Venusta. In **Settings → Profile & accounts**, set your name, currency and accounts. In **Settings → Cycle & reminders**, set the day your month starts.
-
-On Windows, use `gradlew.bat` in place of `./gradlew`, or run `android\scripts\build-apk.ps1 -NoVersionBump`. It writes the APK and its checksum to `var\dist\`.
-
-Before an update, save an encrypted backup. Install the update over the existing app. Do not uninstall an app that holds your only records. An APK signed with a different key cannot update the existing app.
-
-### Publish a release
-
-Pushing a version tag runs the [release workflow](.github/workflows/release.yml). It runs the Android tests, builds the APK signed with the release key, and creates the GitHub Release with the APK, its checksum, and that version's section of `CHANGELOG.md`.
-
-1. Set `versionName` and a higher `versionCode` in `android/app/build.gradle.kts`, and name the version's section in `CHANGELOG.md`. Commit and push.
-2. Tag the commit and push the tag:
-
-   ```bash
-   git tag -a v1.2.3 -m "Venusta 1.2.3"
-   git push origin v1.2.3
-   ```
-
-The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`, `VENUSTA_KEYSTORE_PASSWORD`, `VENUSTA_KEY_ALIAS` and `VENUSTA_KEY_PASSWORD`. Keep the keystore and its passwords in a password manager: an app signed with a lost key can never be updated.
-
-## On-device AI
-
-1. Build and install Nimbus AI on the same computer that built Venusta. The assistant connects only to a Nimbus AI that is signed with the same key:
-
-   ```bash
-   cd Nimbus_Mobile_AI_Runtime
-   ./gradlew :ai-runtime:assembleDebug
-   adb install -r ai-runtime/build/outputs/apk/debug/ai-runtime-debug.apk
-   ```
-
-2. In Nimbus AI, download a supported model that fits the phone's memory and storage.
-3. In Venusta, open **Settings → Advanced options → AI assistant** and select **On device**.
-4. Ask a question, and compare the answer with Home or Reports.
-
-Model downloads need the internet. Inference stays on the phone.
+To build the app yourself instead, see [Building and development](docs/DEVELOPMENT.md).
 
 ## Personal server
 
-The server adds sync, shared groups, encrypted server backups and optional server AI. It runs in Docker on your own computer and connects to phones through Tailscale. The short version, from the `server` folder:
+The server adds sync across phones, shared groups, encrypted server backups and optional server AI. It runs in Docker on your own computer. Phones reach it over Tailscale, a private network between your own devices.
+
+### 1. Install the tools on the computer
+
+| Tool | Windows | Linux |
+|---|---|---|
+| Docker | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with WSL2 and Linux containers | [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin; add your user to the `docker` group |
+| Git | [Git for Windows](https://git-scm.com/downloads/win) | Your package manager, for example `sudo apt install git` |
+| uv | [uv installer](https://docs.astral.sh/uv/getting-started/installation/) | [uv installer](https://docs.astral.sh/uv/getting-started/installation/) |
+| Server AI (optional) | An NVIDIA GPU and its driver | An NVIDIA GPU, its driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) |
+
+The server needs no Android SDK and no Java: setup builds it in a container when the computer has no JDK 17.
+
+### 2. Set up Tailscale on the computer
+
+1. Create a Tailscale account at the [Tailscale admin console](https://login.tailscale.com/admin/). Remember the sign-in provider: every phone signs in with the same one.
+2. Install [Tailscale](https://tailscale.com/download) on the computer and sign in. On Linux:
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   ```
+
+   ```bash
+   sudo tailscale up
+   ```
+
+3. On Linux, let setup publish the server without `sudo`:
+
+   ```bash
+   sudo tailscale set --operator=$USER
+   ```
+
+4. In the admin console, under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**. The computer's name appears in its certificate, so choose a name that reveals nothing private.
+
+### 3. Set up and start the server
+
+Setup asks each choice, shows a summary and changes nothing until you confirm. Run it once, and again only to change a choice:
 
 ```bash
-uv run scripts/venusta.py setup --host-tailscale
-uv run scripts/venusta.py status
-uv run scripts/venusta.py dashboard
+uv run server/scripts/venusta.py setup --host-tailscale
 ```
 
-Then create an invitation in the dashboard, and choose **Settings → Sync & backup → Scan Venusta QR** on the phone. The [self-hosting guide](docs/SELF_HOSTING.md) has every step, the prerequisites, server AI, backups and troubleshooting.
+Check that everything runs, and see the phone address:
+
+```bash
+uv run server/scripts/venusta.py status
+```
+
+### 4. Set up Tailscale on the phone
+
+1. Install [Tailscale for Android](https://tailscale.com/download/android), accept Android's VPN request, and sign in with the same account as the computer.
+2. Keep Tailscale connected while you use sync or server AI. No exit node is needed.
+3. If **Private DNS** in Android settings names a provider, set it to **Off** or **Automatic**. Otherwise the phone cannot find the server's name.
+
+### 5. Connect the phone
+
+1. Open the owner dashboard on the computer:
+
+   ```bash
+   uv run server/scripts/venusta.py dashboard
+   ```
+
+2. Open **Create an enrollment QR**, choose an expiry and click **Create invitation**.
+3. On the phone, open Venusta → **Settings → Sync & backup → Scan Venusta QR**, scan it and create your account.
+4. On each other phone of yours, connect Tailscale and **Sign in** with the same account.
+
+### Everyday server commands
+
+Stop the server. Data, models and settings stay on disk:
+
+```bash
+uv run server/scripts/venusta.py stop
+```
+
+Start it again:
+
+```bash
+uv run server/scripts/venusta.py start
+```
+
+Show containers, API, server AI, address and backups:
+
+```bash
+uv run server/scripts/venusta.py status
+```
+
+Make a verified encrypted backup now:
+
+```bash
+uv run server/scripts/venusta.py backup
+```
+
+### Friends
 
 | Who | How they join |
 |---|---|
-| You, on all your phones | The dashboard invitation QR, then **Sign in** on each other phone |
 | A friend who only shares groups with you | Share your server in Tailscale, then show a group invitation QR. The friend gets a group account |
 | A friend who wants a full account on your server | Share your server in Tailscale, then **Settings → Sync & backup → Invite a new user** |
 | A friend with their own Venusta server | Share your server in Tailscale, then show a group invitation QR. Their phone stays on their own server and adds a group account on yours |
 
-[Invite friends and share groups](docs/SELF_HOSTING.md#6a-invite-friends-and-share-groups) has the steps.
+The [self-hosting guide](docs/SELF_HOSTING.md) has every option: server AI and models, the Tailscale container, backups and restore, [inviting friends](docs/SELF_HOSTING.md#6a-invite-friends-and-share-groups) and troubleshooting.
+
+## On-device AI
+
+The assistant can also run on the phone through the separate Nimbus AI app. Android lets Venusta use Nimbus AI only when both apps are signed with the same key. No signed Nimbus AI release exists yet, so on-device AI needs both apps built on one computer: [Building and development](docs/DEVELOPMENT.md#on-device-ai-app). The server assistant works with the released app.
+
+1. Install both apps from the same build computer.
+2. In Nimbus AI, download a supported model that fits the phone's memory and storage.
+3. In Venusta, open **Settings → Advanced options → AI assistant** and select **On device**.
+
+Model downloads need the internet. Inference stays on the phone.
 
 ## Need to know
 
@@ -158,7 +209,6 @@ Then create an invitation in the dashboard, and choose **Settings → Sync & bac
 - A Venusta password needs 12 to 128 characters. It goes only to your own server.
 - Signing in with another account replaces the ledger on that phone with the other account's records. Save a backup first if the phone holds records that exist nowhere else.
 - The assistant can be wrong. Check important answers against Home and Reports. Every assistant change has Undo until you clear the chat.
-- On Xiaomi phones, `adb install` needs **Install via USB** in Developer options, and a tap on **Install** on the phone.
 
 ## Security and privacy
 
@@ -168,35 +218,6 @@ Then create an invitation in the dashboard, and choose **Settings → Sync & bac
 - Do not post financial data, backups, credentials, invitation codes or private addresses in GitHub issues.
 
 Report a vulnerability as described in [SECURITY.md](docs/SECURITY.md).
-
-## Development
-
-| Folder | Holds |
-|---|---|
-| `android/` | Venusta Android app (`com.venusta.app`), unit and device tests, Room schemas |
-| `server/` | Ktor sync and inference API, PostgreSQL migrations, Docker and Tailscale files, `venusta.py` |
-| `scripts/` | `setup.py`, which prepares a new computer, and `check.py`, which runs every check |
-| `.github/` | Manual-start CI (Linux and Windows) and Dependabot updates |
-| `docs/` | Requirements, architecture, API, decisions, security, guides, sync format fixtures |
-| `bench/` | Assistant benchmark: runs the eval on each model and keeps the results |
-
-Requirements: JDK 17 and Android SDK Platform 36 for `android/`; Docker and [uv](https://docs.astral.sh/uv/) for `server/`. The server checks use a JDK 17 container when the computer has no JDK 17.
-
-| Task | Command |
-|---|---|
-| Prepare a new computer (tools, Android SDK) | `uv run scripts/setup.py` |
-| Run every check | `uv run scripts/check.py` |
-| Android unit tests, lint, debug APK and device test build | `uv run scripts/check.py --android` |
-| Server tests and jar | `uv run scripts/check.py --server` |
-| Documentation links | `uv run scripts/check.py --docs` |
-| Android unit tests only | `cd android && ./gradlew :app:testDebugUnitTest --dependency-verification=strict` |
-| Server setup (Windows or Linux) | `cd server && uv run scripts/venusta.py setup --host-tailscale` |
-| Architecture model check | `node docs/architecture/check.mjs` |
-| Assistant eval on one model, with thresholds | `cd android && VENUSTA_EVAL_MODEL=gemma-4-e4b-it ./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*' --rerun` |
-| Assistant benchmark on every model | `uv run bench/run.py` (LM Studio at `127.0.0.1:1234`) |
-| Run CI on GitHub | Actions tab, **CI**, **Run workflow** |
-
-[Requirements](docs/REQUIREMENTS.md) · [Architecture and test strategy](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Decision records](docs/adr/README.md) · [Changelog](CHANGELOG.md)
 
 ## Assistant results
 
@@ -235,6 +256,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 ## Status and limitations
 
 - Version 1.2.3; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
+- On-device AI needs Nimbus AI signed with the same key as Venusta. No signed Nimbus AI release exists yet.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
 - Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
 - After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.
@@ -246,11 +268,21 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 | Problem | What to check |
 |---|---|
-| Gradle cannot find `com.nimbus.mobile:nimbus-ai-contract` | Check that `android/third_party/maven/` is complete (`git status`); [third_party/README.md](android/third_party/README.md) explains how to update it |
-| `SDK location not found` | Set `ANDROID_HOME` to the Android SDK folder |
-| `INSTALL_FAILED_USER_RESTRICTED` | Allow installs over USB on the phone, then tap **Install** on its prompt |
-| The assistant says Nimbus AI is not installed or not authorized | Build both apps on the same computer, so they share a signing key |
+| Android blocks the APK install | Allow installs from your browser or file app when Android asks |
+| The release does not update the app | The installed app was built from source with another key: save a backup, uninstall, install the release, restore |
+| The assistant says Nimbus AI is not installed or not authorized | Both apps must be signed with the same key: [On-device AI](#on-device-ai) |
+| Building the app | [Building and development, troubleshooting](docs/DEVELOPMENT.md#troubleshooting) |
 | Server and phone problems | [Self-hosting guide, troubleshooting](docs/SELF_HOSTING.md#troubleshooting) |
+
+## More
+
+| Page | Covers |
+|---|---|
+| [Self-hosting guide](docs/SELF_HOSTING.md) | Every server option, backups, restore, server AI |
+| [Feature guide](docs/FINANCE_FEATURES.md) | Every screen and metric |
+| [Building and development](docs/DEVELOPMENT.md) | Build from source, checks, benchmark, releases |
+| [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](docs/SECURITY.md) | How it is built |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Credits
 

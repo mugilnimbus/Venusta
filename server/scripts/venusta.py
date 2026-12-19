@@ -966,6 +966,41 @@ def cmd_setup(args: argparse.Namespace) -> None:
     say("To change a choice, run setup again. The owner dashboard (uv run scripts/venusta.py dashboard) shows the same settings.")
 
 
+def script_command(command: str) -> str:
+    """How to run a venusta.py command from the folder the user is in."""
+    script = Path(__file__).resolve()
+    try:
+        shown = script.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        shown = str(script)
+    return f"uv run {shown} {command}"
+
+
+def saved_profiles() -> list[str]:
+    """The optional parts that setup turned on, read from .env."""
+    env = read_env()
+    return (["tailscale"] if env.get("PHONE_ACCESS") == "container" else []) + (["inference"] if env.get("SERVER_AI") == "on" else [])
+
+
+def cmd_start(_: argparse.Namespace) -> None:
+    use_docker_context()
+    if not ENV_PATH.exists():
+        raise SetupError(f"The server is not set up yet. Run: {script_command('setup')}")
+    say("Starting the containers …")
+    compose("up", "-d", profiles=saved_profiles())
+    if not wait_for_api(120):
+        raise SetupError("The containers started, but the API did not become ready. See: docker compose logs finance-api")
+    say("The server is up. Your data, models and settings were kept.")
+
+
+def cmd_stop(_: argparse.Namespace) -> None:
+    use_docker_context()
+    say("Stopping the containers …")
+    # Every profile, so the server AI, speech and Tailscale containers stop too.
+    compose("stop", profiles=["tailscale", "inference"])
+    say(f"The server is down. Data, models and settings stay on disk. Start it with: {script_command('start')}")
+
+
 def cmd_status(_: argparse.Namespace) -> None:
     use_docker_context()
     say("Venusta server containers")
@@ -1195,6 +1230,8 @@ def main() -> int:
     setup.add_argument("--skip-tests", action="store_true", help="build without running the server tests")
     setup.set_defaults(handler=cmd_setup)
 
+    commands.add_parser("start", help="start the server with the parts setup chose").set_defaults(handler=cmd_start)
+    commands.add_parser("stop", help="stop every server container; data stays on disk").set_defaults(handler=cmd_stop)
     commands.add_parser("status", help="show containers, API, server AI, address and backups").set_defaults(handler=cmd_status)
     commands.add_parser("address", help="print the phone server address").set_defaults(handler=cmd_address)
     commands.add_parser("dashboard", help="open the owner dashboard").set_defaults(handler=cmd_dashboard)

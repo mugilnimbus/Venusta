@@ -2,6 +2,20 @@
 
 Each version lists what was added, changed, fixed and removed.
 
+## Unreleased
+
+### Added
+
+- `venusta.py start` and `venusta.py stop` bring the server up and down. Stop includes the server AI, speech and Tailscale containers, which `docker compose stop` left running.
+
+### Fixed
+
+- Every command in the README and the self-hosting guide runs from the repository folder, one command per copyable block.
+
+### Changed
+
+- The README covers installing the app, the server and Tailscale. Building from source, checks and releases moved to [Building and development](docs/DEVELOPMENT.md).
+
 ## 1.2.3
 
 Version 1.2.2 was skipped; 1.2.3 follows 1.2.1.

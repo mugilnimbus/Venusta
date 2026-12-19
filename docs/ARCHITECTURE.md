@@ -19,7 +19,7 @@ The phone owns the ledger and works offline. Nimbus AI and the personal server a
 | Backup service | `server/infrastructure/backup/` | Daily encrypted, verified database dumps | `server/data/backups/` |
 | Tailscale sidecar | `server/infrastructure/tailscale/` | Private HTTPS address for phones | Docker volume `tailscale-state` |
 | Inference engine | `venusta-inference` service (llama.cpp) | Server AI on an NVIDIA GPU | `server/models/` |
-| Setup script | `server/scripts/venusta.py` | Setup, status, backups, restore drill, dashboard login | `server/.env`, `server/.secrets/` |
+| Setup script | `server/scripts/venusta.py` | Setup, start, stop, status, backups, restore drill, dashboard login | `server/.env`, `server/.secrets/` |
 
 ## How an entry moves between phones
 

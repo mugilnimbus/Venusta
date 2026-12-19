@@ -14,7 +14,7 @@ The backend uses Kotlin/JVM, Java 17 and Ktor/Netty. Gradle builds the server; D
 
 ## 1. Prepare your computer
 
-One script, `scripts/venusta.py`, sets up and runs the server on Windows and Linux.
+One script, `server/scripts/venusta.py`, sets up and runs the server on Windows and Linux.
 
 | System | Status |
 |---|---|
@@ -36,8 +36,17 @@ Open a new terminal after installation and check:
 
 ```bash
 git --version
+```
+
+```bash
 uv --version
+```
+
+```bash
 docker compose version
+```
+
+```bash
 docker info --format '{{.OSType}}'
 ```
 
@@ -51,10 +60,13 @@ In a terminal, go to a folder where you want to keep the server, then run:
 
 ```bash
 git clone https://github.com/mugilnimbus/Venusta.git
-cd Venusta/server
 ```
 
-The folder holds `docker-compose.yml`, `gradlew`, `server` and `scripts`. Run the following commands from this `server` folder.
+```bash
+cd Venusta
+```
+
+Run every command in this guide from this `Venusta` folder. The server's files are in its `server` folder.
 
 You do not need to edit the source. Keep this folder: it will hold your local configuration, models and backups.
 
@@ -85,7 +97,7 @@ Each phone connecting to the server needs the Android Tailscale app. [Tailscale 
 On Windows, keep Docker Desktop running. From the `server` folder:
 
 ```bash
-uv run scripts/venusta.py setup
+uv run server/scripts/venusta.py setup
 ```
 
 Setup asks each choice with a short description, shows a summary, and asks you to confirm. Nothing is changed before you confirm.
@@ -95,7 +107,7 @@ Setup asks each choice with a short description, shows a summary, and asks you t
 | How should your phone reach the server? | This computer's Tailscale (recommended) · Tailscale container · No phone access now |
 | Run the assistant's AI on this server? | Yes · No. Shown only when the computer has an NVIDIA GPU. With No, setup starts only the database, API and backup containers, and pulls no inference image |
 | Which GPU should the server model use? | Split across all GPUs evenly · Only one GPU. Shown only with two or more GPUs |
-| Which model should the server use? | A `.gguf` file already in `models/` · Download Gemma 4 E4B, 12B or 26B A4B · Another `.gguf` file on this computer |
+| Which model should the server use? | A `.gguf` file already in `server/models/` · Download Gemma 4 E4B, 12B or 26B A4B · Another `.gguf` file on this computer |
 | Should the server model think before it answers? | Off · On |
 | When should an unused model leave the GPU? | After 2 minutes · After 5 minutes |
 | How long should daily backups be kept? | 30 days · 90 days · 7 days |
@@ -116,7 +128,7 @@ To change a choice, run setup again at any time. A choice that you turn off remo
 For scripts, give each choice as an option, and add `--no-questions`:
 
 ```bash
-uv run scripts/venusta.py setup --host-tailscale --model e4b --thinking off --idle-minutes 2 --no-questions
+uv run server/scripts/venusta.py setup --host-tailscale --model e4b --thinking off --idle-minutes 2 --no-questions
 ```
 
 | Option | Meaning |
@@ -137,9 +149,15 @@ On Linux with more than one Docker engine, add `--docker-context default` once; 
 When setup finishes:
 
 ```bash
-uv run scripts/venusta.py status
-uv run scripts/venusta.py address
-uv run scripts/venusta.py dashboard
+uv run server/scripts/venusta.py status
+```
+
+```bash
+uv run server/scripts/venusta.py address
+```
+
+```bash
+uv run server/scripts/venusta.py dashboard
 ```
 
 The dashboard opens on your computer. Save your actual **Phone server address**, such as `https://my-pc.example.ts.net:8599`. Do not use this example, `localhost` or `127.0.0.1` on your phone.
@@ -148,7 +166,7 @@ The dashboard opens on your computer. Save your actual **Phone server address**,
 
 The normal local API/dashboard port is 8080. If it is occupied, stop the conflicting program or set `FINANCE_API_PORT` in `.env`.
 
-Keep `.env`, `.secrets/`, `data/` and `models/` private. They are not included in Git. The dashboard helper obtains a short-lived login link without printing it. Never send your admin key to phone users.
+Keep `server/.env`, `server/.secrets/`, `server/data/` and `server/models/` private. They are not included in Git. The dashboard helper obtains a short-lived login link without printing it. Never send your admin key to phone users.
 
 ## 5. Connect Tailscale on the phone
 
@@ -165,7 +183,7 @@ A friend's phone uses the friend's own Tailscale account. [Share your server](ht
 
 ## 6. Install Venusta and create an account
 
-1. Install Venusta on the phone: download the APK from the [latest release](https://github.com/mugilnimbus/Venusta/releases/latest), or build it as the [README](../README.md#install-the-app) shows.
+1. Install Venusta on the phone: download the APK from the [latest release](https://github.com/mugilnimbus/Venusta/releases/latest), or build it as [Building and development](DEVELOPMENT.md) shows.
 2. On the computer dashboard, open **Create an enrollment QR**, choose an expiry and click **Create invitation**. The dashboard makes invitations only for the private HTTPS address from step 4.
 3. On the phone, keep Tailscale connected. Open Venusta → settings gear → **Sync & backup**.
 4. Choose **Scan Venusta QR** and scan the invitation. Alternatively choose **Create account**, enter the **Server address** and **Registration invite code**.
@@ -219,9 +237,9 @@ Setup (step 4) chooses and downloads the model. Model licenses and provider acce
 | Gemma 4 12B | 7.0 GB | About 8.5 GB |
 | Gemma 4 26B A4B | 14.4 GB | About 15.9 GB; the engine splits it across GPUs |
 
-**Speech:** with server AI, setup also downloads the speech model, Whisper large-v3-turbo (0.9 GB, about 1.5 GB of GPU memory), into `models/speech/`. It runs as its own service, `venusta-speech`, on the GPU named by `SPEECH_GPU` in `.env` (default `1`; use `0` on a computer with one GPU). Only the API can reach it. The assistant's microphone uses it when the assistant uses your server.
+**Speech:** with server AI, setup also downloads the speech model, Whisper large-v3-turbo (0.9 GB, about 1.5 GB of GPU memory), into `server/models/speech/`. It runs as its own service, `venusta-speech`, on the GPU named by `SPEECH_GPU` in `server/.env` (default `1`; use `0` on a computer with one GPU). Only the API can reach it. The assistant's microphone uses it when the assistant uses your server.
 
-To add a `.gguf` file you already have without a copy, run `uv run scripts/venusta.py add-model /path/to/model.gguf`, then run setup again and choose it.
+To add a `.gguf` file you already have without a copy, run `uv run server/scripts/venusta.py add-model /path/to/model.gguf`, then run setup again and choose it.
 
 On Linux, setup stops with the fix-it steps when Docker cannot reach the GPU. The model loads on the first message, not when the service starts.
 
@@ -256,32 +274,33 @@ The owner dashboard shows the same settings. **Models and inference** changes th
 1. In **Server setup**, select the new choices and click **Review changes**.
 2. Read what each change does. For example, a move to the Tailscale container pulls an image, and each phone signs in again.
 3. Click **Do it now** or **Do it later**. Both save the plan.
-4. On the server computer, in the `server` folder, run `uv run scripts/venusta.py setup`.
+4. On the server computer, in the `server` folder, run `uv run server/scripts/venusta.py setup`.
 5. Answer **Y** to apply the plan. Setup removes the plan when it finishes.
 
 No model file is in Git. The server path does not need the Nimbus AI app. To use AI only on the phone, install Nimbus AI and skip server AI.
 
 ## Everyday commands
 
-Run from the `server` folder:
+Run from the `Venusta` folder:
 
 | Task | Command |
 |---|---|
-| Containers, API, server AI, address, backups | `uv run scripts/venusta.py status` |
-| Open the owner dashboard | `uv run scripts/venusta.py dashboard` |
-| Print the phone server address | `uv run scripts/venusta.py address` |
-| Make a verified encrypted backup now | `uv run scripts/venusta.py backup` |
-| Copy the latest backup off this computer | `uv run scripts/venusta.py copy-backup --to /path/to/private/folder` |
-| Test the latest backup in a throwaway database | `uv run scripts/venusta.py restore-drill` |
-| Replace the live database with a backup | `uv run scripts/venusta.py restore --from data/backups/venusta-….dump.gpg` |
-| Stop or start the containers | `docker compose stop` · `docker compose start` |
-| Read logs | `docker compose logs --tail 100 finance-api` |
+| Containers, API, server AI, address, backups | `uv run server/scripts/venusta.py status` |
+| Open the owner dashboard | `uv run server/scripts/venusta.py dashboard` |
+| Print the phone server address | `uv run server/scripts/venusta.py address` |
+| Make a verified encrypted backup now | `uv run server/scripts/venusta.py backup` |
+| Copy the latest backup off this computer | `uv run server/scripts/venusta.py copy-backup --to /path/to/private/folder` |
+| Test the latest backup in a throwaway database | `uv run server/scripts/venusta.py restore-drill` |
+| Replace the live database with a backup | `uv run server/scripts/venusta.py restore --from server/data/backups/venusta-….dump.gpg` |
+| Stop the server; data stays on disk | `uv run server/scripts/venusta.py stop` |
+| Start it again with the parts setup chose | `uv run server/scripts/venusta.py start` |
+| Read logs | `docker compose -f server/docker-compose.yml logs --tail 100 finance-api` |
 
 Use your own private destination for copied backups. `stop` and `start` act on existing containers; use setup to create or rebuild them. Do not post unredacted logs.
 
 ## Backups and updates
 
-Backups run daily by default and keep 30 days under `data/backups/`. Export copies to separate private storage and keep the backup passphrase separately. Losing the passphrase makes encrypted backups unusable. Save encrypted backups from Finance too: server backups do not cover phone-only records, local chat, models or Tailscale identity.
+Backups run daily by default and keep 30 days under `server/data/backups/`. Export copies to separate private storage and keep the backup passphrase separately. Losing the passphrase makes encrypted backups unusable. Save encrypted backups from Finance too: server backups do not cover phone-only records, local chat, models or Tailscale identity.
 
 `restore-drill` tests a backup in an isolated temporary database. It does not change the live database.
 
@@ -291,22 +310,25 @@ Use this only when the live server data is lost or damaged. Phones keep their ow
 
 | Step | What happens |
 |---|---|
-| 1. Run `uv run scripts/venusta.py restore --from <file>` | Checks the file and its `.sha256` checksum. Without `--from`, uses the latest verified backup |
+| 1. Run `uv run server/scripts/venusta.py restore --from <file>` | Checks the file and its `.sha256` checksum. Without `--from`, uses the latest verified backup |
 | 2. Type `RESTORE` | Any other answer stops, and nothing changes |
 | 3. Safety backup | Saves a verified backup of the live database first. If it fails, nothing is restored |
 | 4. Restore | Stops the API, then replaces the database in one transaction. If the restore fails, the database stays as it was |
 | 5. Start | Starts the API and prints the number of users, groups and changes |
 
-The backup passphrase in `.secrets/` must be the one that encrypted the file. Keep the safety backup until the phones have synced and you have checked the data.
+The backup passphrase in `server/.secrets/` must be the one that encrypted the file. Keep the safety backup until the phones have synced and you have checked the data.
 
 Before an update, read version changes, create/export a backup, then from a clean source checkout:
 
 ```bash
 git pull --ff-only
-uv run scripts/venusta.py setup
 ```
 
-Setup asks the same questions again; press Enter to keep the recommended choice. If Git reports local changes, stop and resolve them without overwriting local configuration. Keep `.env`, `.secrets/`, `data/`, `models/` and Docker volumes. Do not blindly downgrade after a schema migration.
+```bash
+uv run server/scripts/venusta.py setup
+```
+
+Setup asks the same questions again; press Enter to keep the recommended choice. If Git reports local changes, stop and resolve them without overwriting local configuration. Keep `server/.env`, `server/.secrets/`, `server/data/`, `server/models/` and Docker volumes. Do not blindly downgrade after a schema migration.
 
 Never use `docker compose down -v` or volume pruning for routine cleanup: these can erase your database and Tailscale identity.
 
@@ -339,12 +361,12 @@ Never use `docker compose down -v` or volume pruning for routine cleanup: these 
 
 ## Local development
 
-From the `server` folder: source is in `server/`; Docker configuration is in `infrastructure/` and `docker-compose.yml`. `Application.kt` handles HTTP routes and database operations, `ServerConfig.kt` loads validated configuration, and `Protocol.kt` defines request/response payloads. Inference and owner model controls remain separate modules. Session settings accept 5–240 idle minutes and 1–8 sessions per user; invalid numbers or empty secret files stop startup with a configuration error.
+Inside `server/`: source is in `server/`; Docker configuration is in `infrastructure/` and `docker-compose.yml`. `Application.kt` handles HTTP routes and database operations, `ServerConfig.kt` loads validated configuration, and `Protocol.kt` defines request/response payloads. Inference and owner model controls remain separate modules. Session settings accept 5–240 idle minutes and 1–8 sessions per user; invalid numbers or empty secret files stop startup with a configuration error.
 
 To test and build without starting containers:
 
 ```bash
-./gradlew :server:test :server:buildFatJar --dependency-verification=strict
+server/gradlew -p server :server:test :server:buildFatJar --dependency-verification=strict
 ```
 
 This needs JDK 17. On Windows use `gradlew.bat`.
