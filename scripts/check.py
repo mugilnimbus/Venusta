@@ -30,10 +30,6 @@ GRADLEW = str(ROOT / "android" / ("gradlew.bat" if WINDOWS else "gradlew"))
 
 
 def android() -> list[tuple[str, bool]]:
-    contract = Path(os.environ.get("NIMBUS_CONTRACT_REPOSITORY") or ROOT / "android" / "third_party" / "maven")
-    if not (contract / "com" / "nimbus" / "mobile" / "nimbus-ai-contract").is_dir():
-        print(f"The Nimbus AI contract is not in {contract}. Publish it first (README, Development).")
-        return [("Android", False)]
     command = [GRADLEW, ":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug",
                # Device tests only compile here: running them uninstalls the app (Issue #11).
                ":app:compileDebugAndroidTestKotlin", "--dependency-verification=strict"]

@@ -27,16 +27,7 @@ class FinanceAssistantEndToEndDeviceTest {
         val conversationId = UUID.randomUUID().toString()
         store.openConversation(conversationId, "Read-only device acceptance", System.currentTimeMillis())
         val runtime = AiRuntimeClient(context)
-        val session = runtime.openOrSkip(
-            AiRuntimeSessionConfig(
-                clientName = "Venusta read-only acceptance",
-                systemPrompt = FinanceAssistantTools.systemPrompt(),
-                modelId = "gemma-4-e2b-it", capabilities = setOf("TEXT"), enableMtp = false,
-                enableResponseFormat = true,
-                maxOutputTokens = 384, contextTokens = 4_096, temperature = 0.0,
-                sessionId = conversationId
-            )
-        )
+        val session = runtime.openOrSkip(nativeConfig("Venusta read-only acceptance", conversationId))
         try {
             val state = repository.state.value
             val today = LocalDate.now()
@@ -67,16 +58,7 @@ class FinanceAssistantEndToEndDeviceTest {
         val tools = FinanceAssistantTools(repository)
         val conversationId = UUID.randomUUID().toString()
         val runtime = AiRuntimeClient(context)
-        val session = runtime.openOrSkip(
-            AiRuntimeSessionConfig(
-                clientName = "Venusta screenshot regression",
-                systemPrompt = FinanceAssistantTools.systemPrompt() + "\nResponse style: " +
-                    FinanceAssistantResponseStyle.NATURAL.instruction,
-                modelId = "gemma-4-e2b-it", capabilities = setOf("TEXT"), enableMtp = false,
-                enableResponseFormat = true, maxOutputTokens = 384, contextTokens = 4_096,
-                temperature = 0.0, topK = 1, topP = 1.0, seed = 0, sessionId = conversationId
-            )
-        )
+        val session = runtime.openOrSkip(nativeConfig("Venusta screenshot regression", conversationId))
         try {
             val expectedAvailable = JSONObject(
                 tools.execute(conversationId, "current_financial_status", JSONObject()).resultJson
@@ -101,24 +83,17 @@ class FinanceAssistantEndToEndDeviceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val conversationId = UUID.randomUUID().toString()
         val runtime = AiRuntimeClient(context)
-        val session = runtime.openOrSkip(
-            AiRuntimeSessionConfig(
-                clientName = "Venusta retained context probe",
-                systemPrompt = FinanceAssistantTools.systemPrompt(), modelId = "gemma-4-e2b-it",
-                capabilities = setOf("TEXT"), enableMtp = false, enableResponseFormat = true,
-                maxOutputTokens = 384, contextTokens = 4_096, temperature = 0.0,
-                topK = 1, topP = 1.0, seed = 0, sessionId = conversationId
-            )
-        )
+        val session = runtime.openOrSkip(nativeConfig("Venusta retained context probe", conversationId))
         try {
             val first = AssistantDirectiveParser.parse(session.sendUserMessage(
                 "{\"session_context\":{\"today\":\"2026-08-26\"},\"user_message\":\"Remember the codeword ORANGE and reply briefly.\"}"
             ))
-            assertTrue(first is AssistantModelDirective.Final)
+            assertFalse(first is AssistantModelDirective.ToolCall)
             val second = AssistantDirectiveParser.parse(session.sendUserMessage(
                 "{\"session_context\":{\"today\":\"2026-08-26\"},\"user_message\":\"What codeword did I give you?\"}"
-            )) as AssistantModelDirective.Final
-            assertTrue("Retained response was: ${second.message}", second.message.contains("ORANGE", ignoreCase = true))
+            ))
+            val answer = (second as? AssistantModelDirective.Final)?.message ?: (second as? AssistantModelDirective.Clarification)?.message.orEmpty()
+            assertTrue("Retained response was: $answer", answer.contains("ORANGE", ignoreCase = true))
         } finally {
             session.close()
         }
@@ -142,7 +117,7 @@ class FinanceAssistantEndToEndDeviceTest {
     }
 
     private suspend fun runTurn(
-        session: AiRuntimeSession,
+        session: AiInferenceSession,
         tools: FinanceAssistantTools,
         conversationId: String,
         state: com.venusta.app.data.FinanceState,
@@ -175,7 +150,7 @@ class FinanceAssistantEndToEndDeviceTest {
                         usedFinance = true
                         awaitingCorrection = false
                     } else awaitingCorrection = resultObject.optBoolean("retryable", false)
-                    raw = session.sendToolResult(directive.id, compactAssistantToolResult(result.resultJson))
+                    raw = session.sendToolResultDetailed(directive.id, compactAssistantToolResult(result.resultJson)).text
                 }
                 is AssistantModelDirective.Clarification -> return TurnResult(names, directive.message, usedFinance)
                 is AssistantModelDirective.Final -> {
@@ -198,8 +173,18 @@ class FinanceAssistantEndToEndDeviceTest {
     }
 }
 
-/** Issue #11: a phone without Nimbus AI or its model skips these tests, with the reason, instead of failing. */
-private suspend fun AiRuntimeClient.openOrSkip(config: AiRuntimeSessionConfig): AiRuntimeSession {
+/** The app's phone chat (ADR 0013): native tools, the core tool set, the default prompt. */
+private fun nativeConfig(clientName: String, sessionId: String): AiRuntimeSessionConfig =
+    assistantNativeSessionConfig(
+        AiRuntimeSessionConfig(clientName = clientName, systemPrompt = "", sessionId = sessionId),
+        FinanceAssistantSettings(), overview = null, toolSet = AssistantToolSet.CORE
+    )
+
+/**
+ * Issue #11: a phone without Nimbus AI, its model, or access for this app skips these tests, with the reason,
+ * instead of failing. Access needs the app's own screen once (ADR 0013), so allow Venusta in Nimbus AI first.
+ */
+private suspend fun AiRuntimeClient.openOrSkip(config: AiRuntimeSessionConfig): AiInferenceSession {
     assumeTrue("Nimbus AI must be installed for this device test", isInstalled())
     return try {
         openSession(config)

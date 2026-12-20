@@ -19,9 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 PROJECT = "Venusta"
-RUNTIME_REPO = "https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime.git"
-RUNTIME = ROOT.parent / "Nimbus_Mobile_AI_Runtime"
-CONTRACT = Path(os.environ.get("NIMBUS_CONTRACT_REPOSITORY") or ROOT / "android" / "third_party" / "maven") / "com" / "nimbus" / "mobile" / "nimbus-ai-contract"
 
 # The tools a new developer must have: (command, minimum version or None, where to get it).
 REQUIREMENTS = [
@@ -88,30 +85,10 @@ def check_android_sdk() -> None:
     say(f"   ok  Android SDK at {sdk}")
 
 
-def ensure_contract(ask: bool) -> None:
-    say("\n3. Checking the Nimbus AI contract the Android build needs")
-    if CONTRACT.is_dir():
-        say(f"   ok  found in {CONTRACT.parent.parent.parent.parent}")
-        return
-    if not RUNTIME.is_dir():
-        say(f"   The contract comes from {RUNTIME_REPO}, which is cloned next to this repository.")
-        if ask and input(f"   Clone it into {RUNTIME}? [Y/n] ").strip().lower() not in ("", "y", "yes"):
-            stop("the contract is missing.", f"clone {RUNTIME_REPO} next to this repository")
-        if subprocess.run(["git", "clone", RUNTIME_REPO, str(RUNTIME)]).returncode != 0:
-            stop("git could not clone Nimbus_Mobile_AI_Runtime.", "check the network, then run setup again")
-    gradlew = RUNTIME / ("gradlew.bat" if WINDOWS else "gradlew")
-    result = subprocess.run([str(gradlew), ":ai-contract:publishReleasePublicationToNimbusContractRepository"], cwd=RUNTIME)
-    if result.returncode != 0 or not CONTRACT.is_dir():
-        stop("the contract was not published.", "read the Gradle error above; the README Troubleshooting table lists the usual causes")
-    say("   ok  contract published")
-
-
 def main() -> None:
-    ask = "--yes" not in sys.argv and not os.environ.get("CI") and sys.stdin.isatty()
     say(f"Setting up {PROJECT} for development. Each step says what it does.\n")
     check_tools()
     check_android_sdk()
-    ensure_contract(ask)
     say(f"\nDone. {PROJECT} is set up.")
     for line in NEXT:
         say(f"   {line}")

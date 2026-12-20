@@ -103,16 +103,21 @@ private fun ledgerOverviewMessage(overview: String?): String =
     overview?.let { "Ledger overview (background facts, not a request):\n$it" }.orEmpty()
 
 /**
- * A server session with native tool calling (ADR 0012), in this order: a short system prompt with no tools, the
+ * A session with native tool calling (ADR 0012, ADR 0013), on this phone or the server, in this order: a short system prompt with no tools, the
  * tools (the engine writes them in the model's own format), the ledger overview as the first message, then the chat.
  * The app and the server eval both use it.
  */
-fun assistantServerSessionConfig(base: AiRuntimeSessionConfig, settings: FinanceAssistantSettings, overview: String?): AiRuntimeSessionConfig =
+fun assistantNativeSessionConfig(
+    base: AiRuntimeSessionConfig,
+    settings: FinanceAssistantSettings,
+    overview: String?,
+    toolSet: AssistantToolSet = AssistantToolSet.FULL
+): AiRuntimeSessionConfig =
     base.copy(
         // An edited prompt is the user's own and stays as it is.
-        systemPrompt = (if (settings.systemPrompt == FinanceAssistantTools.systemPrompt()) FinanceAssistantTools.NATIVE_SYSTEM_PROMPT
+        systemPrompt = (if (settings.systemPrompt == FinanceAssistantTools.systemPrompt()) FinanceAssistantTools.nativeSystemPrompt(toolSet)
             else settings.systemPrompt) + "\nResponse style: " + settings.responseStyle.instruction,
-        tools = AssistantToolServer.responsesTools(AssistantToolServer.definitions(AssistantToolSet.FULL)),
+        tools = AssistantToolServer.responsesTools(AssistantToolServer.definitions(toolSet)),
         contextMessage = ledgerOverviewMessage(overview).ifEmpty { null },
         responseSchema = null
     )

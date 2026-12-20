@@ -54,10 +54,13 @@ Every response has an `X-Request-ID` header. A caller can send its own (8 to 64 
 | Operation | Caller | Purpose |
 |---|---|---|
 | `GET /v1/inference/status` | Signed-in user | Whether a model is ready; starts loading the selected model when it is not |
-| `POST /v1/inference/sessions` | Signed-in user | Opens an assistant session |
+| `POST /v1/responses` | Signed-in user | OpenAI Responses API. Without `previous_response_id` it opens a chat from `instructions`, `tools` and the earlier user messages in `input`. With it, it continues that chat. Streams the answer |
+| `DELETE /v1/responses/{responseId}` | Chat owner | Closes the chat of its newest response |
+| `POST /v1/inference/sessions` | Signed-in user | Opens an assistant session for app version 1.2.3 and earlier |
 | `POST /v1/inference/sessions/{sessionId}/cancel` | Session owner | Stops the running answer |
 | `DELETE /v1/inference/sessions/{sessionId}` | Session owner | Closes the session |
-| `POST /v1/responses` | Session owner | Sends a turn to the model and streams the answer |
+
+`previous_response_id` works only with the chat's newest response. An older or closed id gets `404 PREVIOUS_RESPONSE_NOT_FOUND`. The server sets the model, context and sampling from the owner dashboard. App version 1.2.3 and earlier name the chat with the `X-Venusta-Session-Id` header instead.
 
 ## Server speech
 

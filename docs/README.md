@@ -13,4 +13,4 @@
 | [Decision records](adr/README.md) | One record for each major decision |
 | [Architecture model](architecture/index.html) | Every part, line, journey and data item; open `index.html` in a browser ([how to read it](architecture/README.md)) |
 
-Nimbus AI and its Binder contract are documented in [Nimbus_Mobile_AI_Runtime](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/blob/main/docs/AI_RUNTIME.md).
+Nimbus AI and its local endpoint are documented in [Nimbus_Mobile_AI_Runtime](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/blob/main/docs/AI_RUNTIME.md).

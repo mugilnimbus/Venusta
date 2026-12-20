@@ -142,6 +142,8 @@ internal data class InferenceSession(
     val history: MutableList<List<JsonElement>> = mutableListOf(),
     /** Exchanges removed to fit the context since the session opened; the model is told about them. */
     var droppedExchanges: Int = 0,
+    /** The id of the newest response, which `previous_response_id` names to continue this chat. */
+    var latestResponseId: String? = null,
     /**
      * Characters of prompt per engine token, measured from the engine's own count after each reply.
      * Numbers and JSON use about 2, so a fixed 4 would let the history pass the context.
@@ -160,6 +162,21 @@ internal class InferenceSessionRegistry(
 ) {
     private val sessions = ConcurrentHashMap<String, InferenceSession>()
     private val countersByOwner = ConcurrentHashMap<UUID, InferenceUsageCounters>()
+    /** Newest response id to session id, for the standard `previous_response_id`. */
+    private val responseSessions = ConcurrentHashMap<String, String>()
+
+    /** Points [session] at its newest response; its older response ids stop working. */
+    fun rememberResponse(session: InferenceSession, responseId: String) {
+        synchronized(session) {
+            session.latestResponseId?.let(responseSessions::remove)
+            session.latestResponseId = responseId
+        }
+        responseSessions[responseId] = session.id
+    }
+
+    /** The session a response id continues, when it is the session's newest response and belongs to [ownerUserId]. */
+    fun sessionForResponse(ownerUserId: UUID, responseId: String): String? =
+        responseSessions[responseId]?.takeIf { id -> sessions[id]?.let { it.ownerUserId == ownerUserId && it.latestResponseId == responseId } == true }
 
     fun open(ownerUserId: UUID, request: InferenceSessionOpenRequest, configuredModel: String, runtime: InferenceRuntimeSettings = InferenceRuntimeSettings()): InferenceSession {
         cleanupExpired()
@@ -272,12 +289,16 @@ internal class InferenceSessionRegistry(
         val session = sessions[sessionId] ?: return false
         require(session.ownerUserId == ownerUserId) { "Inference session belongs to another user" }
         sessions.remove(sessionId, session)
-        synchronized(session) { session.activeStream?.close(); session.activeStream = null; session.history.clear(); session.droppedExchanges = 0 }
+        synchronized(session) {
+            session.latestResponseId?.let(responseSessions::remove)
+            session.activeStream?.close(); session.activeStream = null; session.history.clear(); session.droppedExchanges = 0
+        }
         session.generating.set(false)
         return true
     }
 
     fun closeAll() {
+        responseSessions.clear()
         sessions.values.toList().forEach { session ->
             sessions.remove(session.id, session)
             synchronized(session) {
@@ -309,7 +330,10 @@ internal class InferenceSessionRegistry(
     private fun cleanupExpired() {
         val cutoff = nowMillis() - idleTtlMillis
         sessions.values.filter { it.lastAccessMillis < cutoff && !it.generating.get() }.forEach { session ->
-            if (sessions.remove(session.id, session)) synchronized(session) { session.history.clear(); session.droppedExchanges = 0 }
+            if (sessions.remove(session.id, session)) synchronized(session) {
+                session.latestResponseId?.let(responseSessions::remove)
+                session.history.clear(); session.droppedExchanges = 0
+            }
         }
     }
 
@@ -555,6 +579,17 @@ call.noStoreHeader()
         call.respond(HttpStatusCode.NoContent)
     }
 
+    delete("/v1/responses/{responseId}") {
+        val auth = call.authenticate(database) ?: return@delete
+        if (auth.guest) return@delete call.respond(HttpStatusCode.Forbidden, ApiError("GROUP_GUEST", "Server AI is not available to group guests"))
+        call.noStoreHeader()
+        val responseId = call.parameters["responseId"].orEmpty()
+        val sessionId = sessions.sessionForResponse(auth.userId, responseId)
+            ?: return@delete call.respond(HttpStatusCode.NotFound, ApiError("RESPONSE_NOT_FOUND", "No open chat has that response id"))
+        sessions.close(auth.userId, sessionId)
+        call.respond(buildJsonObject { put("id", responseId); put("object", "response.deleted"); put("deleted", true) })
+    }
+
     post("/v1/responses") {
         val auth = call.authenticate(database) ?: return@post
         // ADR 0011: server AI is for this server's own users.
@@ -567,16 +602,42 @@ call.noStoreHeader()
         }
         val request = runCatching { inferenceJson.parseToJsonElement(raw).jsonObject }
             .getOrElse { throw IllegalArgumentException("Responses request must be a JSON object") }
-        require(request["tools"] == null || request["tools"] == JsonArray(emptyList())) { "Server-side tools are disabled; Finance tools run only on the phone" }
-        val sessionId = call.request.headers["X-Venusta-Session-Id"].orEmpty()
-        require(sessionId.isNotBlank()) { "X-Venusta-Session-Id is required" }
+        // ADR 0013: a chat is named by the X-Venusta-Session-Id header (older apps), by previous_response_id,
+        // or opened by this request from its instructions, tools and earlier input messages.
+        val headerSession = call.request.headers["X-Venusta-Session-Id"].orEmpty()
+        val previousResponse = request["previous_response_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        var openedHere: String? = null
+        var turnInput = request["input"]
+        val sessionId = when {
+            headerSession.isNotBlank() -> headerSession
+            previousResponse != null -> sessions.sessionForResponse(auth.userId, previousResponse)
+                ?: return@post call.respond(HttpStatusCode.NotFound, ApiError("PREVIOUS_RESPONSE_NOT_FOUND", "previous_response_id is unknown, superseded or closed"))
+            else -> {
+                if (!withContext(Dispatchers.IO) { admin.activeModelReady() }) {
+                    withContext(Dispatchers.IO) { runCatching { admin.requestActiveModelLoad() } }
+                    return@post call.respond(HttpStatusCode.ServiceUnavailable, ApiError("INFERENCE_UNAVAILABLE", "The assistant is preparing. Try again shortly."))
+                }
+                val opening = openingFromResponsesRequest(request)
+                turnInput = opening.second
+                sessions.open(auth.userId, opening.first, admin.activeModel(), admin.settings()).id.also { openedHere = it }
+            }
+        }
+        if (openedHere == null) require(request["tools"] == null || request["tools"] == JsonArray(emptyList())) {
+            "Tools are fixed when a chat opens; send them only in its first request"
+        }
         // A turn is the user's text, or the result of the model's native tool call (ADR 0012).
-        val inputItem = toolOutputInput(request["input"]) ?: run {
-            val inputText = request["input"]?.let(::responsesInputText).orEmpty().trim()
+        val inputItem = toolOutputInput(turnInput) ?: run {
+            val inputText = turnInput?.let(::responsesInputText).orEmpty().trim()
             require(inputText.isNotBlank() && inputText.length <= MAX_INPUT_CHARS) { "Input must contain 1-$MAX_INPUT_CHARS characters" }
             userInputItem(inputText)
         }
-        val (session, combinedHistory) = sessions.begin(auth.userId, sessionId, inputItem)
+        val (session, combinedHistory) = try {
+            sessions.begin(auth.userId, sessionId, inputItem)
+        } catch (failure: Exception) {
+            openedHere?.let { sessions.close(auth.userId, it) }
+            throw failure
+        }
+        val responseId = "resp_" + UUID.randomUUID().toString().replace("-", "")
         val upstreamBody = buildUpstreamResponsesRequest(session, combinedHistory).toString()
         val stream = try {
             withContext(Dispatchers.IO) { upstream.open(upstreamBody, call.requestId) }
@@ -632,7 +693,8 @@ call.noStoreHeader()
                                         .filterNot(::isReasoningOutputItem)
                                     usage = response?.get("usage")?.jsonObject?.let(::parseUsage) ?: InferenceUsage()
                                     val enhanced = response?.let {
-                                        JsonObject(it.filterKeys { key -> key !in SERVER_DETAIL_FIELDS && key != "output" } +
+                                        JsonObject(it.filterKeys { key -> key !in SERVER_DETAIL_FIELDS && key != "output" && key != "id" } +
+                                            ("id" to JsonPrimitive(responseId)) +
                                             ("output" to JsonArray(outputItems)) + ("venusta_telemetry" to buildJsonObject {
                                             put("context_tokens", usage.inputTokens)
                                             put("context_limit", session.contextTokens)
@@ -663,7 +725,13 @@ call.noStoreHeader()
                     producer.cancelAndJoin()
                 }
             }
-            if (completed) sessions.complete(session, inputItem, outputItems, usage) else sessions.fail(session)
+            if (completed) {
+                sessions.complete(session, inputItem, outputItems, usage)
+                sessions.rememberResponse(session, responseId)
+            } else {
+                sessions.fail(session)
+                openedHere?.let { sessions.close(auth.userId, it) }
+            }
         } catch (failure: Throwable) {
             sessions.fail(session)
             throw failure
@@ -825,4 +893,32 @@ private fun parseUsage(value: JsonObject): InferenceUsage {
         ?: value["prompt_tokens_details"]?.jsonObject?.get("cached_tokens")?.jsonPrimitive?.longOrNull ?: 0L
     val total = value["total_tokens"]?.jsonPrimitive?.longOrNull ?: input + output
     return InferenceUsage(input, cached, output, total)
+}
+
+/**
+ * ADR 0013: a chat opened by a standard Responses request. The instructions become the system prompt,
+ * the tools stay for the whole chat, and user messages before the newest turn become the context message.
+ * Returns the session request and the newest turn: the last user message or the final tool result.
+ */
+internal fun openingFromResponsesRequest(request: JsonObject): Pair<InferenceSessionOpenRequest, JsonElement> {
+    val instructions = request["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    require(instructions.isNotBlank()) { "instructions are required to open a chat" }
+    val items = when (val input = request["input"]) {
+        is JsonArray -> input.toList()
+        is JsonPrimitive -> listOf(userInputItem(input.contentOrNull.orEmpty()))
+        else -> throw IllegalArgumentException("input is required")
+    }
+    require(items.isNotEmpty()) { "input is required" }
+    val earlier = items.dropLast(1)
+    require(earlier.all { (it as? JsonObject)?.get("role")?.jsonPrimitive?.contentOrNull == "user" }) {
+        "A new chat may start with user messages only"
+    }
+    val context = earlier.joinToString("\n\n") { responsesInputText(JsonArray(listOf(it))) }.trim()
+    val tools = (request["tools"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+    return InferenceSessionOpenRequest(
+        sessionId = UUID.randomUUID().toString(),
+        systemPrompt = instructions,
+        tools = tools?.toString(),
+        contextMessage = context.ifBlank { null }
+    ) to JsonArray(listOf(items.last()))
 }

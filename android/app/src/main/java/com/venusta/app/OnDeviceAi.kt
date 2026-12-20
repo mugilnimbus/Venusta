@@ -1,9 +1,7 @@
 package com.venusta.app
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -13,14 +11,10 @@ import android.graphics.Paint
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.IBinder
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.nimbus.ai.contract.IInferenceCallback
-import com.nimbus.ai.contract.IInferenceService
-import com.nimbus.ai.contract.InferenceProtocol
 import com.venusta.app.data.InvoiceScanMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -29,13 +23,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 const val AI_RUNTIME_PACKAGE = "com.nimbus.ai.runtime"
-private const val AI_RUNTIME_SERVICE = "com.nimbus.ai.runtime.InferenceService"
 
 internal val INVOICE_TRANSCRIPTION_SYSTEM_PROMPT = """
     You are a private receipt transcription engine. Read only the supplied receipt image.
@@ -83,29 +74,20 @@ interface InvoiceAiGateway {
 
 data class AiRuntimeSessionConfig(
     val clientName: String,
+    /** The chat's instructions. */
     val systemPrompt: String,
+    /** Null runs the model chosen in Nimbus AI or on the server dashboard (ADR 0013: engine settings stay there). */
     val modelId: String? = null,
-    val capabilities: Set<String>? = null,
-    val enableMtp: Boolean? = null,
-    val enableResponseFormat: Boolean? = null,
-    /** The JSON schema every reply must match; the engine decodes only replies of this shape. Older runtimes ignore it. */
+    /** The JSON schema every reply must match; the engine decodes only replies of this shape. */
     val responseSchema: String? = null,
-    /**
-     * The chat's tools as a JSON array of Responses function tools (ADR 0012). With tools, the model engine writes
-     * them after the system prompt and the model answers with native tool calls or plain text. Server sessions only.
-     */
+    /** The chat's tools as a JSON array of Responses function tools. The model answers with native tool calls or text. */
     val tools: String? = null,
-    /** Background facts for the whole chat, sent as its first user message: the ledger overview. Server sessions only. */
+    /** Background facts for the whole chat, sent as its first user message: the ledger overview. */
     val contextMessage: String? = null,
-    /** Nimbus AI thinking for this session only, with its own token budget. Older runtimes ignore it. */
-    val enableThinking: Boolean? = null,
-    val thinkingTokens: Int? = null,
-    val maxOutputTokens: Int = 1024,
+    /** A reply limit for this chat; null uses the engine's own. */
+    val maxOutputTokens: Int? = null,
+    /** The context size the app plans with until the engine reports its own. */
     val contextTokens: Int? = null,
-    val temperature: Double? = null,
-    val topK: Int? = null,
-    val topP: Double? = null,
-    val seed: Int? = null,
     val sessionId: String = UUID.randomUUID().toString()
 )
 
@@ -134,245 +116,6 @@ interface AiInferenceSession {
     suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun close()
 
-}
-
-class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
-    override fun isInstalled(): Boolean = runCatching { context.packageManager.getApplicationInfo(AI_RUNTIME_PACKAGE, 0) }.isSuccess
-
-    fun openRuntime(): Boolean = context.packageManager.getLaunchIntentForPackage(AI_RUNTIME_PACKAGE)?.let { intent ->
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
-    } ?: false
-
-    override suspend fun generate(
-        systemPrompt: String,
-        prompt: String,
-        imageUri: Uri?,
-        maxOutputTokens: Int
-    ): String {
-        val session = openSession(
-            AiRuntimeSessionConfig(
-                clientName = "Venusta invoice",
-                systemPrompt = systemPrompt,
-                // The model active in Nimbus AI reads the photo, as in chat.
-                modelId = null,
-                capabilities = if (imageUri == null) setOf("TEXT") else setOf("TEXT", "VISION"),
-                enableMtp = false,
-                maxOutputTokens = maxOutputTokens
-            )
-        )
-        return try {
-            session.sendUserMessage(prompt, imageUri)
-        } finally {
-            session.close()
-        }
-    }
-
-    suspend fun openSession(config: AiRuntimeSessionConfig): AiRuntimeSession = withContext(Dispatchers.Main.immediate) {
-        suspendCancellableCoroutine { continuation ->
-            val finished = AtomicBoolean(false)
-            lateinit var connection: ServiceConnection
-            var openedSession: AiRuntimeSession? = null
-            fun finish(result: Result<AiRuntimeSession>) {
-                if (!finished.compareAndSet(false, true)) return
-                if (result.isFailure) runCatching { context.unbindService(connection) }
-                if (!continuation.isActive) return
-                result.onSuccess(continuation::resume).onFailure(continuation::resumeWithException)
-            }
-            connection = object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    val service = IInferenceService.Stub.asInterface(binder)
-                    val status = runCatching { JSONObject(service.statusJson) }.getOrElse {
-                        finish(Result.failure(IllegalStateException("Nimbus AI did not provide readable connection status")))
-                        return
-                    }
-                    if (status.optInt(InferenceProtocol.FIELD_PROTOCOL_VERSION) != InferenceProtocol.VERSION) {
-                        finish(Result.failure(IllegalStateException("Update Nimbus AI to the matching version")))
-                        return
-                    }
-                    val request = JSONObject()
-                        .put(InferenceProtocol.FIELD_PROTOCOL_VERSION, InferenceProtocol.VERSION)
-                        .put(InferenceProtocol.FIELD_SESSION_ID, config.sessionId)
-                        .put(InferenceProtocol.FIELD_CLIENT_NAME, config.clientName)
-                        .put(InferenceProtocol.FIELD_SYSTEM_PROMPT, config.systemPrompt)
-                        .put(InferenceProtocol.FIELD_MAX_OUTPUT_TOKENS, config.maxOutputTokens)
-                        .apply {
-                            config.modelId?.let { put(InferenceProtocol.FIELD_MODEL_ID, it) }
-                            config.capabilities?.let { put(InferenceProtocol.FIELD_CAPABILITIES, org.json.JSONArray(it)) }
-                            config.enableMtp?.let { put(InferenceProtocol.FIELD_ENABLE_MTP, it) }
-                            config.enableResponseFormat?.let { put(InferenceProtocol.FIELD_ENABLE_RESPONSE_FORMAT, it) }
-                            config.responseSchema?.let { put(FIELD_RESPONSE_SCHEMA, it) }
-                            config.enableThinking?.let { put(FIELD_ENABLE_THINKING, it) }
-                            config.thinkingTokens?.let { put(FIELD_THINKING_TOKENS, it) }
-                            config.contextTokens?.let { put(InferenceProtocol.FIELD_CONTEXT_TOKENS, it) }
-                            config.temperature?.let { put(InferenceProtocol.FIELD_TEMPERATURE, it) }
-                            config.topK?.let { put(InferenceProtocol.FIELD_TOP_K, it) }
-                            config.topP?.let { put(InferenceProtocol.FIELD_TOP_P, it) }
-                            config.seed?.let { put(InferenceProtocol.FIELD_SEED, it) }
-                        }
-                        .toString()
-                    runCatching {
-                        val response = JSONObject(service.openSession(request))
-                        require(response.optInt(InferenceProtocol.FIELD_PROTOCOL_VERSION) == InferenceProtocol.VERSION) {
-                            "Nimbus AI uses an incompatible connection format"
-                        }
-                        response.optString(InferenceProtocol.FIELD_ERROR_CODE).takeIf { it.isNotBlank() }?.let { code ->
-                            error("$code: ${response.optString(InferenceProtocol.FIELD_ERROR_MESSAGE)}")
-                        }
-                        require(response.optString(InferenceProtocol.FIELD_SESSION_ID) == config.sessionId) {
-                            "Nimbus AI opened a different session"
-                        }
-                        AiRuntimeSession(context, service, connection, config.sessionId).also {
-                            openedSession = it
-                            finish(Result.success(it))
-                        }
-                    }.onFailure { finish(Result.failure(it)) }
-                }
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    openedSession?.runtimeDisconnected() ?: finish(Result.failure(IllegalStateException("The AI runtime disconnected")))
-                }
-                override fun onBindingDied(name: ComponentName?) {
-                    openedSession?.runtimeDisconnected() ?: finish(Result.failure(IllegalStateException("The AI runtime stopped")))
-                }
-                override fun onNullBinding(name: ComponentName?) = finish(Result.failure(IllegalStateException("The AI runtime endpoint is unavailable")))
-            }
-            val intent = Intent("com.nimbus.ai.action.INFERENCE").setClassName(AI_RUNTIME_PACKAGE, AI_RUNTIME_SERVICE)
-            val bound = runCatching {
-                context.bindService(intent, connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
-            }.getOrElse { finish(Result.failure(it)); false }
-            if (!bound) finish(Result.failure(IllegalStateException("Nimbus AI is not installed or not authorized")))
-            continuation.invokeOnCancellation {
-                if (finished.compareAndSet(false, true)) {
-                    runCatching { context.unbindService(connection) }
-                }
-            }
-        }
-    }
-}
-
-class AiRuntimeSession internal constructor(
-    private val context: Context,
-    private val service: IInferenceService,
-    private val connection: ServiceConnection,
-    override val sessionId: String
-) : AiInferenceSession {
-    private val closed = AtomicBoolean(false)
-    private val pending = ConcurrentHashMap<String, (Result<AiInferenceResponse>) -> Unit>()
-
-    suspend fun sendUserMessage(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): String =
-        sendUserMessageDetailed(prompt, attachmentUri, onDelta).text
-
-    override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse =
-        send(InferenceProtocol.ROLE_USER, prompt, null, attachmentUri, onDelta)
-
-    suspend fun sendToolResult(toolCallId: String, resultJson: String, onDelta: (String) -> Unit = {}): String =
-        sendToolResultDetailed(toolCallId, resultJson, onDelta).text
-
-    override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse =
-        send(InferenceProtocol.ROLE_TOOL, resultJson, toolCallId, null, onDelta)
-
-    private suspend fun send(
-        role: String,
-        content: String,
-        toolCallId: String?,
-        attachmentUri: Uri?,
-        onDelta: (String) -> Unit
-    ): AiInferenceResponse = suspendCancellableCoroutine { continuation ->
-        check(!closed.get()) { "The inference session is closed" }
-        val requestId = UUID.randomUUID().toString()
-        val finished = AtomicBoolean(false)
-        fun finish(result: Result<AiInferenceResponse>) {
-            if (!finished.compareAndSet(false, true)) return
-            pending.remove(requestId)
-            attachmentUri?.let { runCatching { context.revokeUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-            if (!continuation.isActive) return
-            result.onSuccess(continuation::resume).onFailure(continuation::resumeWithException)
-        }
-        pending[requestId] = ::finish
-        attachmentUri?.let { context.grantUriPermission(AI_RUNTIME_PACKAGE, it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        val request = JSONObject()
-            .put(InferenceProtocol.FIELD_PROTOCOL_VERSION, InferenceProtocol.VERSION)
-            .put(InferenceProtocol.FIELD_REQUEST_ID, requestId)
-            .put(InferenceProtocol.FIELD_ROLE, role)
-            .put(InferenceProtocol.FIELD_CONTENT, content)
-            .apply {
-                toolCallId?.let { put(InferenceProtocol.FIELD_TOOL_CALL_ID, it) }
-                attachmentUri?.let { uri ->
-                    put(
-                        InferenceProtocol.FIELD_ATTACHMENTS,
-                        JSONArray().put(
-                            JSONObject()
-                                .put(InferenceProtocol.FIELD_ATTACHMENT_URI, uri.toString())
-                                .put(InferenceProtocol.FIELD_ATTACHMENT_NAME, "Invoice")
-                                .put(InferenceProtocol.FIELD_ATTACHMENT_CAPABILITY, "VISION")
-                        )
-                    )
-                }
-            }
-            .toString()
-        var expectedSequence = 0
-        runCatching {
-            service.sendMessage(sessionId, request, object : IInferenceCallback.Stub() {
-                override fun onEvent(eventJson: String) {
-                    runCatching {
-                        val event = JSONObject(eventJson)
-                        require(event.optInt(InferenceProtocol.FIELD_PROTOCOL_VERSION) == InferenceProtocol.VERSION)
-                        require(event.optString(InferenceProtocol.FIELD_SESSION_ID) == sessionId)
-                        require(event.optString(InferenceProtocol.FIELD_REQUEST_ID) == requestId)
-                        require(event.optInt(InferenceProtocol.FIELD_SEQUENCE) == expectedSequence++) { "Out-of-order inference stream" }
-                        when (event.getString(InferenceProtocol.FIELD_EVENT)) {
-                            InferenceProtocol.EVENT_STARTED -> Unit
-                            InferenceProtocol.EVENT_DELTA -> onDelta(event.optString(InferenceProtocol.FIELD_DELTA))
-                            InferenceProtocol.EVENT_COMPLETED -> {
-                                val text = event.getString(InferenceProtocol.FIELD_TEXT)
-                                    .ifBlank { error("The AI runtime returned an empty response") }
-                                finish(Result.success(AiInferenceResponse(
-                                    text = text,
-                                    usage = AiInferenceUsage(
-                                        modelId = event.optString(InferenceProtocol.FIELD_MODEL_ID),
-                                        modelName = event.optString(InferenceProtocol.FIELD_MODEL_NAME),
-                                        backend = event.optString(InferenceProtocol.FIELD_BACKEND),
-                                        promptTokens = event.optInt(InferenceProtocol.FIELD_PROMPT_TOKENS),
-                                        outputTokens = event.optInt(InferenceProtocol.FIELD_OUTPUT_TOKENS),
-                                        totalTokens = event.optInt(InferenceProtocol.FIELD_TOTAL_TOKENS).takeIf { it > 0 }
-                                            ?: event.optInt(InferenceProtocol.FIELD_PROMPT_TOKENS) + event.optInt(InferenceProtocol.FIELD_OUTPUT_TOKENS),
-                                        estimatedContextTokens = event.optInt(InferenceProtocol.FIELD_ESTIMATED_CONTEXT_TOKENS),
-                                        contextLimit = event.optInt(InferenceProtocol.FIELD_CONTEXT_LIMIT),
-                                        generationMilliseconds = event.optLong(InferenceProtocol.FIELD_GENERATION_MILLISECONDS)
-                                    )
-                                )))
-                            }
-                            InferenceProtocol.EVENT_CANCELLED -> finish(Result.failure(IllegalStateException("Inference was cancelled")))
-                            InferenceProtocol.EVENT_ERROR -> finish(
-                                Result.failure(
-                                    IllegalStateException(
-                                        "${event.optString(InferenceProtocol.FIELD_ERROR_CODE)}: ${event.optString(InferenceProtocol.FIELD_ERROR_MESSAGE)}"
-                                    )
-                                )
-                            )
-                        }
-                    }.onFailure { finish(Result.failure(it)) }
-                }
-            })
-        }.onFailure { finish(Result.failure(it)) }
-        continuation.invokeOnCancellation {
-            runCatching { service.cancelSessionRequest(sessionId, requestId) }
-            finish(Result.failure(IllegalStateException("Inference was cancelled")))
-        }
-    }
-
-    override suspend fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        pending.values.toList().forEach { it(Result.failure(IllegalStateException("The inference session was closed"))) }
-        pending.clear()
-        withContext(Dispatchers.IO) { runCatching { service.closeSession(sessionId) } }
-        withContext(Dispatchers.Main.immediate) { runCatching { context.unbindService(connection) } }
-    }
-
-    internal fun runtimeDisconnected() {
-        if (!closed.compareAndSet(false, true)) return
-        pending.values.toList().forEach { it(Result.failure(IllegalStateException("The AI runtime disconnected"))) }
-        pending.clear()
-    }
 }
 
 /**
@@ -634,8 +377,3 @@ fun reconstructInvoiceRows(lines: List<PositionedInvoiceText>): String {
         row.parts.sortedBy { it.left }.joinToString(" ") { it.text.trim() }
     }
 }
-
-// Nimbus AI contract fields newer than the bundled contract library (InferenceProtocol in Nimbus AI).
-private const val FIELD_ENABLE_THINKING = "enableThinking"
-private const val FIELD_THINKING_TOKENS = "thinkingTokens"
-private const val FIELD_RESPONSE_SCHEMA = "responseSchema"

@@ -4,8 +4,6 @@ Every command runs from the repository folder, `Venusta`.
 
 ## Build the app from source
 
-The Nimbus AI contract package the app builds against is included in `android/third_party/`.
-
 Requirements: Git, JDK 17 or newer, and the Android SDK Platform 36 (from [Android Studio](https://developer.android.com/studio) or its command-line tools). Set `ANDROID_HOME` to the SDK folder. The phone needs Android 8.0 or later.
 
 1. Clone the repository and go into it:
@@ -48,7 +46,7 @@ Before an update, save an encrypted backup. Install the update over the existing
 
 ## On-device AI app
 
-Android lets Venusta use Nimbus AI only when both apps are signed with the same key. Build Nimbus AI on the same computer that built Venusta, so both use that computer's debug key. These commands clone it next to the `Venusta` folder.
+Venusta uses Nimbus AI through its local endpoint, so the two apps can have different signing keys. On the first assistant message, Nimbus AI asks you to allow Venusta. These commands clone Nimbus AI next to the `Venusta` folder.
 
 Clone Nimbus AI:
 
@@ -162,7 +160,7 @@ The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`,
 
 | Problem | What to check |
 |---|---|
-| Gradle cannot find `com.nimbus.mobile:nimbus-ai-contract` | Check that `android/third_party/maven/` is complete; [third_party/README.md](../android/third_party/README.md) explains how to update it |
 | `SDK location not found` | Set `ANDROID_HOME` to the Android SDK folder |
 | `INSTALL_FAILED_USER_RESTRICTED` | Allow installs over USB on the phone, then tap **Install** on its prompt. On Xiaomi phones, turn on **Install via USB** in Developer options |
-| The assistant says Nimbus AI is not installed or not authorized | Build both apps on the same computer, so they share a signing key |
+| The assistant says to turn on the local endpoint | Open Nimbus AI, then turn on **Local endpoint** |
+| The assistant says Nimbus AI did not allow access | Send a message again, then tap **Allow** in the Nimbus AI dialog. To check access, open Nimbus AI and look at its list of apps |

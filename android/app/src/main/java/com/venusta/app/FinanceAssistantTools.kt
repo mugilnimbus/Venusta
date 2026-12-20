@@ -1120,6 +1120,14 @@ class FinanceAssistantTools(
             Dates are YYYY-MM-DD; leave a date out for today. A date without a year is in today's year. Use the account, loan and category names in the ledger overview.
         """.trimIndent()
 
+        /** The native-tools prompt for a tool set: the core set cannot change saved entries, and says where that is done. */
+        fun nativeSystemPrompt(toolSet: AssistantToolSet): String =
+            if (toolSet == AssistantToolSet.FULL) NATIVE_SYSTEM_PROMPT
+            else NATIVE_SYSTEM_PROMPT.lines()
+                .filterNot { it.startsWith("To change or remove a saved entry") }
+                .flatMap { line -> if (line.startsWith("Every change can be undone")) listOf(CORE_SCOPE_LINE, line) else listOf(line) }
+                .joinToString("\n")
+
         /** The prompt for a tool set: the core set leaves out the server-only tools and says where they are. */
         fun systemPrompt(toolSet: AssistantToolSet): String {
             val full = systemPrompt()

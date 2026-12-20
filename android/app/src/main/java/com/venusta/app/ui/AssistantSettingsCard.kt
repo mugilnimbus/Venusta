@@ -90,27 +90,13 @@ internal fun AssistantSettingsCard(
         )
         Button(onClick = { onSave(settings.copy(systemPrompt = prompt)) }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save system prompt and restart session") }
         Spacer(Modifier.height(6.dp))
-        Text("Session inference", fontWeight = FontWeight.SemiBold)
-        AssistantSettingSlider("Context", settings.contextTokens.toFloat(), 512f..16384f, "${settings.contextTokens} tokens") { onSave(settings.copy(contextTokens = it.toInt())) }
-        AssistantSettingSlider("Directive output", settings.maxOutputTokens.toFloat(), 64f..1024f, "${settings.maxOutputTokens} tokens") { onSave(settings.copy(maxOutputTokens = it.toInt())) }
-        AssistantSettingSlider("Temperature", settings.temperature.toFloat(), 0f..2f, "%.2f".format(settings.temperature)) { onSave(settings.copy(temperature = it.toDouble())) }
-        AssistantSettingSlider("Top P", settings.topP.toFloat(), .01f..1f, "%.2f".format(settings.topP)) { onSave(settings.copy(topP = it.toDouble())) }
-        AssistantSettingSlider("Top K", settings.topK.toFloat(), 1f..128f, settings.topK.toString()) { onSave(settings.copy(topK = it.toInt())) }
-        AssistantSettingSlider("Tool-call limit", settings.maxToolCalls.toFloat(), 1f..10f, settings.maxToolCalls.toString()) { onSave(settings.copy(maxToolCalls = it.toInt())) }
-        OutlinedTextField(
-            value = settings.seed.toString(),
-            onValueChange = { it.toIntOrNull()?.let { seed -> onSave(settings.copy(seed = seed)) } },
-            label = { Text("Random seed") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        Text("Session", fontWeight = FontWeight.SemiBold)
+        Text(
+            "The model, context size, sampling and thinking are set where the model runs: in Nimbus AI on this phone, or on the server's dashboard.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
         )
-        HomePanelSwitch("Multi-token prediction", "Off by default, to use less memory during assistant sessions", settings.enableMtp) { onSave(settings.copy(enableMtp = it)) }
-        HomePanelSwitch(
-            "Thinking on this phone",
-            "The phone's model reasons before it answers, within ${settings.thinkingTokens} tokens. More careful, but slower",
-            settings.onDeviceThinking
-        ) { onSave(settings.copy(onDeviceThinking = it)) }
-        HomePanelSwitch("Structured response format", "The model can only write replies in the assistant's JSON shape", settings.enableResponseFormat) { onSave(settings.copy(enableResponseFormat = it)) }
+        AssistantSettingSlider("Tool-call limit", settings.maxToolCalls.toFloat(), 1f..10f, settings.maxToolCalls.toString()) { onSave(settings.copy(maxToolCalls = it.toInt())) }
         HomePanelSwitch("Session telemetry", "Show a context-use ring in chat; tap it for token totals", settings.showTechnicalDetails, divider = false) { onSave(settings.copy(showTechnicalDetails = it)) }
         Spacer(Modifier.height(10.dp))
         Text("Lifetime usage on this phone", fontWeight = FontWeight.SemiBold)

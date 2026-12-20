@@ -18,6 +18,35 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InferenceRoutesTest {
+    @Test
+    fun standardResponsesRequestOpensAChatWithToolsAndContext() {
+        val body = buildJsonObject {
+            put("instructions", "Rules")
+            put("tools", buildJsonArray { add(buildJsonObject { put("type", "function"); put("name", "add_expense"); put("parameters", buildJsonObject { put("type", "object") }) }) })
+            put("input", buildJsonArray { add(userInputItem("Ledger overview")); add(userInputItem("How much this month?")) })
+        }
+        val (open, turn) = openingFromResponsesRequest(body)
+        assertEquals("Rules", open.systemPrompt)
+        assertEquals("Ledger overview", open.contextMessage)
+        assertTrue(open.tools!!.contains("add_expense"))
+        assertEquals("How much this month?", turn.jsonArray.single().jsonObject["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+        assertFailsWith<IllegalArgumentException> { openingFromResponsesRequest(buildJsonObject { put("input", "hi") }) }
+    }
+
+    @Test
+    fun previousResponseIdFindsOnlyTheNewestResponseOfTheOwnersChat() {
+        val owner = UUID.randomUUID()
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val session = registry.open(owner, request(), "gemma-4-e2b-it")
+        registry.rememberResponse(session, "resp_1")
+        assertEquals(session.id, registry.sessionForResponse(owner, "resp_1"))
+        assertEquals(null, registry.sessionForResponse(UUID.randomUUID(), "resp_1"))
+        registry.rememberResponse(session, "resp_2")
+        assertEquals(null, registry.sessionForResponse(owner, "resp_1"))
+        registry.close(owner, session.id)
+        assertEquals(null, registry.sessionForResponse(owner, "resp_2"))
+    }
+
     private val owner = UUID.fromString("00000000-0000-0000-0000-000000000011")
     private val otherOwner = UUID.fromString("00000000-0000-0000-0000-000000000012")
 

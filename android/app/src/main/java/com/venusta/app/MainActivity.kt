@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -36,6 +37,7 @@ import com.venusta.app.ui.FinanceApp
 import com.venusta.app.ui.FrameRateRoot
 import com.venusta.app.ui.cleanupSensitiveCaches
 import com.venusta.app.ui.theme.VenustaTheme
+import kotlinx.coroutines.CompletableDeferred
 
 class MainActivity : FragmentActivity() {
     private var venustaLink by mutableStateOf<VenustaLink?>(null)
@@ -43,9 +45,22 @@ class MainActivity : FragmentActivity() {
     private var privacy = PrivacyPreferences()
     private var backgroundedAtElapsed: Long? = null
     private var promptOpen = false
+    /** The Nimbus AI access request that is open, if any (ADR 0013). */
+    private var pendingNimbusAccess: CompletableDeferred<Intent?>? = null
+    private val nimbusAccess = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        pendingNimbusAccess?.complete(result.data)
+        pendingNimbusAccess = null
+    }
+    private val nimbusLauncher: suspend (Intent) -> Intent? = { request ->
+        pendingNimbusAccess?.complete(null)
+        val answer = CompletableDeferred<Intent?>().also { pendingNimbusAccess = it }
+        nimbusAccess.launch(request)
+        answer.await()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NimbusAccess.launcher = nimbusLauncher
         venustaLink = parseVenustaLink(intent?.dataString)
         cleanupSensitiveCaches(applicationContext)
         PaymentReminderScheduler.schedule(applicationContext)
@@ -64,6 +79,12 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (NimbusAccess.launcher === nimbusLauncher) NimbusAccess.launcher = null
+        pendingNimbusAccess?.complete(null)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

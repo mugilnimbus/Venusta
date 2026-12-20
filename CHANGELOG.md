@@ -6,6 +6,9 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Added
 
+- The assistant uses one OpenAI Responses client for this phone and for your server ([ADR 0013](docs/adr/0013-one-llm-api-for-every-engine.md)). Only the address and the token change, so a better engine in Nimbus AI or on the server needs no Venusta update.
+- On this phone, the assistant uses native tool calls through Nimbus AI's local endpoint. On the first message, Nimbus AI asks you to allow Venusta. Venusta and Nimbus AI no longer need the same signing key.
+- The server accepts standard Responses chats: `previous_response_id`, and `DELETE /v1/responses/{id}`. App version 1.2.3 and earlier keep working with the server.
 - `venusta.py start` and `venusta.py stop` bring the server up and down. Stop includes the server AI, speech and Tailscale containers, which `docker compose stop` left running.
 
 ### Fixed
@@ -14,7 +17,12 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Changed
 
+- The assistant settings no longer set the model, context, sampling, multi-token prediction or thinking. Nimbus AI and the server dashboard set them, where the model runs.
 - The README covers installing the app, the server and Tailscale. Building from source, checks and releases moved to [Building and development](docs/DEVELOPMENT.md).
+
+### Removed
+
+- The Nimbus AI Binder client, its contract package in `android/third_party/`, and the reply-schema format for the phone's assistant.
 
 ## 1.2.3
 

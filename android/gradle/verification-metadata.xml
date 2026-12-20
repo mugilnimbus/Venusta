@@ -4,7 +4,6 @@
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="com.nimbus.mobile" name="nimbus-ai-contract" reason="Built locally from the Nimbus_Mobile_AI_Runtime source; local builds are not byte-reproducible. Replace with a pinned published package (Issue #10)."/>
       </trusted-artifacts>
    </configuration>
    <components>

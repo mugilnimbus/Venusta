@@ -72,7 +72,7 @@ class AssistantToolSetTest {
     @Test
     fun aServerSessionHasAShortPromptTheToolsAndTheOverviewAsItsFirstMessage() {
         val settings = FinanceAssistantSettings()
-        val config = assistantServerSessionConfig(AiRuntimeSessionConfig(clientName = "test", systemPrompt = "old", responseSchema = "{}"), settings, "Cash EUR 80.00")
+        val config = assistantNativeSessionConfig(AiRuntimeSessionConfig(clientName = "test", systemPrompt = "old", responseSchema = "{}"), settings, "Cash EUR 80.00")
         FinanceAssistantTools.TOOL_NAMES.forEach { assertFalse(it, config.systemPrompt.contains("$it(")) }
         assertFalse(config.systemPrompt.contains("JSON"))
         assertFalse(config.systemPrompt.contains("Cash EUR 80.00"))
@@ -83,6 +83,41 @@ class AssistantToolSetTest {
         assertEquals("function", tools.getJSONObject(0).getString("type"))
         assertEquals("object", tools.getJSONObject(0).getJSONObject("parameters").getString("type"))
         assertTrue(config.tools!!.length < 32_000)
+    }
+
+    @Test
+    fun aPhoneSessionHasTheCoreToolsAndSaysWhereChangesAreMade() {
+        val config = assistantNativeSessionConfig(AiRuntimeSessionConfig(clientName = "test", systemPrompt = ""), FinanceAssistantSettings(), null, AssistantToolSet.CORE)
+        val names = org.json.JSONArray(config.tools!!).let { tools -> (0 until tools.length()).map { tools.getJSONObject(it).getString("name") } }
+        assertEquals(FinanceAssistantTools.TOOL_NAMES - FinanceAssistantTools.SERVER_ONLY_TOOLS, names.toSet())
+        assertFalse(config.systemPrompt.contains("To change or remove a saved entry"))
+        assertTrue(config.systemPrompt.contains("On this phone you add entries and look things up"))
+        assertEquals(null, config.contextMessage)
+    }
+
+    @Test
+    fun theFirstRequestOpensTheChatAndLaterRequestsSendOnlyNewInput() {
+        val config = assistantNativeSessionConfig(AiRuntimeSessionConfig(clientName = "test", systemPrompt = ""), FinanceAssistantSettings(), "Cash EUR 80.00")
+        val turn = org.json.JSONArray().put(JSONObject().put("role", "user").put("content", "Hi"))
+        val first = responsesRequestBody(config, null, turn)
+        assertEquals(config.systemPrompt, first.getString("instructions"))
+        assertEquals(FinanceAssistantTools.TOOL_NAMES.size, first.getJSONArray("tools").length())
+        assertEquals(2, first.getJSONArray("input").length())
+        assertTrue(first.getJSONArray("input").getJSONObject(0).toString().contains("Cash EUR 80.00"))
+        // Engine settings stay with the engine (ADR 0013): no model or sampling unless the chat sets them.
+        listOf("model", "temperature", "top_p", "max_output_tokens", "previous_response_id").forEach { assertFalse(it, first.has(it)) }
+        val later = responsesRequestBody(config, "resp_1", turn)
+        assertEquals("resp_1", later.getString("previous_response_id"))
+        listOf("instructions", "tools").forEach { assertFalse(it, later.has(it)) }
+        assertEquals(1, later.getJSONArray("input").length())
+    }
+
+    @Test
+    fun anEmptyReplyAfterAToolResultEndsTheTurnButAnEmptyFirstReplyIsAnError() {
+        val empty = JSONObject().put("output", org.json.JSONArray())
+        assertTrue(AssistantDirectiveParser.parse(responseDirective(empty, "", nativeTools = true, afterToolResult = true)) is AssistantModelDirective.Final)
+        assertTrue(runCatching { responseDirective(empty, "", nativeTools = true, afterToolResult = false) }.isFailure)
+        assertEquals("plain", responseDirective(empty, "plain", nativeTools = false, afterToolResult = false))
     }
 
     @Test

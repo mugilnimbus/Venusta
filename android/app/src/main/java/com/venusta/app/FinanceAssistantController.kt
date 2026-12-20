@@ -444,38 +444,21 @@ class FinanceAssistantController(
         }
         sessionOnServer = false
         val settings = _state.value.settings
-        // The overview is background for the whole session, so user turns stay short requests.
+        // ADR 0013: both targets take the same Responses chat. The model, context and sampling are set in Nimbus AI
+        // or on the server dashboard. The overview is the chat's first message, so user turns stay short requests.
         val config = AiRuntimeSessionConfig(
             clientName = "Venusta assistant",
-            systemPrompt = assistantSystemPrompt(settings, overview),
-            // No model id: Nimbus AI runs the model chosen there (E2B or E4B). The server picks its own.
-            modelId = null,
-            capabilities = setOf("TEXT"),
-            enableMtp = settings.enableMtp,
-            enableResponseFormat = settings.enableResponseFormat,
-            responseSchema = FinanceAssistantTools.replySchema(AssistantToolSet.FULL).takeIf { settings.enableResponseFormat },
-            maxOutputTokens = settings.maxOutputTokens,
+            systemPrompt = "",
             contextTokens = settings.contextTokens,
-            temperature = settings.temperature,
-            topK = settings.topK,
-            topP = settings.topP,
-            seed = settings.seed,
             sessionId = _state.value.conversationId
         )
-        // The phone's model gets the core tools and its own thinking setting; the server's model gets every tool.
-        val onDeviceConfig = config.copy(
-            systemPrompt = assistantSystemPrompt(settings, overview, AssistantToolSet.CORE),
-            responseSchema = FinanceAssistantTools.replySchema(AssistantToolSet.CORE).takeIf { settings.enableResponseFormat },
-            enableThinking = settings.onDeviceThinking,
-            thinkingTokens = settings.thinkingTokens
-        )
-        // The server's model gets native tool calling: the tools after the system prompt, the overview as the first message.
-        val serverConfig = assistantServerSessionConfig(config, settings, overview)
+        // The phone's model gets the core tools; the server's model gets every tool.
+        val onDeviceConfig = assistantNativeSessionConfig(config, settings, overview, AssistantToolSet.CORE)
+        val serverConfig = assistantNativeSessionConfig(config, settings, overview, AssistantToolSet.FULL)
         var toolSet = AssistantToolSet.FULL
         val opened = when (settings.inferenceLocation) {
             FinanceAssistantInferenceLocation.ON_DEVICE -> {
-                require(runtime.isInstalled()) { "Install or open Nimbus AI to use on-device inference" }
-                trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
+                trace("Session", "Opening a chat on Nimbus AI with the model active there")
                 toolSet = AssistantToolSet.CORE
                 runtime.openSession(onDeviceConfig)
             }
@@ -489,7 +472,7 @@ class FinanceAssistantController(
                     remoteStatusError = null,
                     telemetry = _state.value.telemetry.copy(contextLimit = status.contextLimit)
                 )
-                trace("Session", "Opening retained private-server Responses session")
+                trace("Session", "Opening a chat on the private server")
                 remote.openSession(serverConfig)
             }
             FinanceAssistantInferenceLocation.AUTOMATIC -> {
@@ -514,7 +497,7 @@ class FinanceAssistantController(
                         remoteAttempt?.exceptionOrNull()?.message
                             ?: "Install Nimbus AI or sign in to a private Venusta server"
                     }
-                    trace("Session", "Opening retained on-device session with the model active in Nimbus AI")
+                    trace("Session", "Opening a chat on Nimbus AI with the model active there")
                     toolSet = AssistantToolSet.CORE
                     runtime.openSession(onDeviceConfig)
                 }

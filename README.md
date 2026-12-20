@@ -62,7 +62,7 @@ Feature guide and metric definitions: [FINANCE_FEATURES.md](docs/FINANCE_FEATURE
 
 ![Venusta architecture](docs/images/architecture.svg)
 
-The Venusta app owns the phone ledger and calculates every financial answer. Nimbus AI provides optional on-device inference through a Binder interface. For server use, the phone connects through Tailscale HTTPS to your server, which handles authenticated sync and optional inference. The [architecture page](docs/ARCHITECTURE.md) describes each part.
+The Venusta app owns the phone ledger and calculates every financial answer. Nimbus AI provides optional on-device inference through its local OpenAI Responses endpoint. For server use, the phone connects through Tailscale HTTPS to your server, which handles authenticated sync and optional inference. The [architecture page](docs/ARCHITECTURE.md) describes each part.
 
 ## Install the app
 
