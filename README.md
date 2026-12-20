@@ -191,11 +191,12 @@ The [self-hosting guide](docs/SELF_HOSTING.md) has every option: server AI and m
 
 ## On-device AI
 
-The assistant can also run on the phone through the separate Nimbus AI app. Android lets Venusta use Nimbus AI only when both apps are signed with the same key. No signed Nimbus AI release exists yet, so on-device AI needs both apps built on one computer: [Building and development](docs/DEVELOPMENT.md#on-device-ai-app). The server assistant works with the released app.
+The assistant can also run on the phone through the separate Nimbus AI app, version 1.1.0 or later. Venusta talks to it through Nimbus AI's local endpoint, so the two apps can come from different places.
 
-1. Install both apps from the same build computer.
+1. Download `nimbus-ai-<version>.apk` from the latest [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases/latest) and install it.
 2. In Nimbus AI, download a supported model that fits the phone's memory and storage.
 3. In Venusta, open **Settings → Advanced options → AI assistant** and select **On device**.
+4. Send the first message. Nimbus AI asks you once to allow Venusta; tap **Allow**.
 
 Model downloads need the internet. Inference stays on the phone.
 
@@ -255,8 +256,8 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 ## Status and limitations
 
-- Version 1.2.3; see the [changelog](CHANGELOG.md). The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
-- On-device AI needs Nimbus AI signed with the same key as Venusta. No signed Nimbus AI release exists yet.
+- Version 1.3.0; see the [changelog](CHANGELOG.md). Update your server before you update the app. The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
+- On-device AI needs Nimbus AI 1.1.0 or later.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
 - Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
 - After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.
@@ -270,7 +271,8 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 |---|---|
 | Android blocks the APK install | Allow installs from your browser or file app when Android asks |
 | The release does not update the app | The installed app was built from source with another key: save a backup, uninstall, install the release, restore |
-| The assistant says Nimbus AI is not installed or not authorized | Both apps must be signed with the same key: [On-device AI](#on-device-ai) |
+| The assistant says Nimbus AI is not installed or not authorized | Install Nimbus AI 1.1.0 or later. In Nimbus AI, open **Apps**: check that the endpoint is on and Venusta is allowed. To ask again, tap **Remove access** and send a message |
+| The server assistant fails after updating the app | Update the server: [self-hosting guide](docs/SELF_HOSTING.md) |
 | Building the app | [Building and development, troubleshooting](docs/DEVELOPMENT.md#troubleshooting) |
 | Server and phone problems | [Self-hosting guide, troubleshooting](docs/SELF_HOSTING.md#troubleshooting) |
 

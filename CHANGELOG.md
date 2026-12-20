@@ -2,7 +2,11 @@
 
 Each version lists what was added, changed, fixed and removed.
 
-## Unreleased
+## 1.3.0
+
+Update your server first: `git pull --ff-only`, then `uv run server/scripts/venusta.py setup`. The 1.3.0 app names server chats in a way that a 1.2.3 server does not know, so its server assistant fails until the server is updated. A 1.2.3 app keeps working with the new server.
+
+On-device AI needs [Nimbus AI 1.1.0](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) or later.
 
 ### Added
 

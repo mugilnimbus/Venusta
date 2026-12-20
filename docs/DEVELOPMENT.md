@@ -46,7 +46,7 @@ Before an update, save an encrypted backup. Install the update over the existing
 
 ## On-device AI app
 
-Venusta uses Nimbus AI through its local endpoint, so the two apps can have different signing keys. On the first assistant message, Nimbus AI asks you to allow Venusta. These commands clone Nimbus AI next to the `Venusta` folder.
+Venusta uses Nimbus AI through its local endpoint, so the two apps can have different signing keys. On the first assistant message, Nimbus AI asks you to allow Venusta. The [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases/latest) works with a debug build of Venusta. To build Nimbus AI from source too, these commands clone it next to the `Venusta` folder.
 
 Clone Nimbus AI:
 
@@ -147,11 +147,11 @@ Pushing a version tag runs the [release workflow](../.github/workflows/release.y
 2. Tag the commit and push the tag:
 
    ```bash
-   git tag -a v1.2.3 -m "Venusta 1.2.3"
+   git tag -a v1.3.0 -m "Venusta 1.3.0"
    ```
 
    ```bash
-   git push origin v1.2.3
+   git push origin v1.3.0
    ```
 
 The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`, `VENUSTA_KEYSTORE_PASSWORD`, `VENUSTA_KEY_ALIAS` and `VENUSTA_KEY_PASSWORD`. Keep the keystore and its passwords in a password manager: an app signed with a lost key can never be updated.
