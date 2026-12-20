@@ -25,12 +25,47 @@ class InferenceRoutesTest {
             put("tools", buildJsonArray { add(buildJsonObject { put("type", "function"); put("name", "add_expense"); put("parameters", buildJsonObject { put("type", "object") }) }) })
             put("input", buildJsonArray { add(userInputItem("Ledger overview")); add(userInputItem("How much this month?")) })
         }
-        val (open, turn) = openingFromResponsesRequest(body)
+        val opening = openingFromResponsesRequest(body)
+        val open = opening.request
+        val turn = opening.input
+        assertTrue(opening.history.isEmpty())
         assertEquals("Rules", open.systemPrompt)
         assertEquals("Ledger overview", open.contextMessage)
         assertTrue(open.tools!!.contains("add_expense"))
         assertEquals("How much this month?", turn.jsonArray.single().jsonObject["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
         assertFailsWith<IllegalArgumentException> { openingFromResponsesRequest(buildJsonObject { put("input", "hi") }) }
+    }
+
+    @Test
+    fun anOpeningRequestCarriesTheEarlierChatAsExchanges() {
+        val assistant = buildJsonObject {
+            put("type", "message"); put("role", "assistant")
+            put("content", buildJsonArray { add(buildJsonObject { put("type", "output_text"); put("text", "Lunch saved") }) })
+        }
+        val call = buildJsonObject { put("type", "function_call"); put("call_id", "c1"); put("name", "list_accounts"); put("arguments", "{}"); put("id", "fc_1") }
+        val result = buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "{\"accounts\":2}") }
+        val body = buildJsonObject {
+            put("instructions", "Rules")
+            put("input", buildJsonArray {
+                add(userInputItem("Ledger overview")); add(userInputItem("Lunch 12")); add(assistant)
+                add(userInputItem("How many accounts?")); add(call); add(result); add(userInputItem("And now?"))
+            })
+        }
+        val opening = openingFromResponsesRequest(body)
+        assertEquals("Ledger overview", opening.request.contextMessage)
+        assertEquals(3, opening.history.size)
+        assertEquals("And now?", opening.input.jsonArray.single().jsonObject["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+        // A reply with no user message before it has no exchange to join.
+        assertFailsWith<IllegalArgumentException> { carriedExchanges(listOf(assistant)) }
+        val exchanges = carriedExchanges(listOf(userInputItem("Lunch 12"), assistant, userInputItem("How many accounts?"), call, result))
+        assertEquals(3, exchanges.size)
+        assertEquals(listOf(2, 2, 1), exchanges.map { it.size })
+        assertFalse(exchanges[1][1].jsonObject.containsKey("id"))
+
+        val registry = InferenceSessionRegistry(60_000, 3)
+        val session = registry.open(UUID.randomUUID(), request(), "gemma-4-e2b-it")
+        registry.seed(session, exchanges)
+        assertEquals(3, session.history.size)
     }
 
     @Test

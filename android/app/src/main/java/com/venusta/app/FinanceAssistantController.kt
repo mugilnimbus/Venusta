@@ -148,6 +148,8 @@ class FinanceAssistantController(
     )
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
     private var inferenceSession: AiInferenceSession? = null
+    /** The chat itself. Engine chats come and go (a switch, a restart, a failed turn); this stays until Clear. */
+    private val transcript = ChatTranscript()
     /** The open session runs on the private server, whose model can be unloaded between turns. */
     private var sessionOnServer = false
     /** What the user and the app did since the last turn, in order; the next turn tells the model (AssistantAppEvents). */
@@ -208,7 +210,7 @@ class FinanceAssistantController(
         scope.launch {
             runCatching { remote.status() }
                 .onSuccess { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = it, remoteStatusError = null) }
-                .onFailure { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = null, remoteStatusError = userError(it)) }
+                .onFailure { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = null, remoteStatusError = serverError(it)) }
         }
     }
 
@@ -229,6 +231,8 @@ class FinanceAssistantController(
             maxToolCalls = value.maxToolCalls.coerceIn(1, 10)
         )
         settingsStore.save(bounded)
+        // The engine chat closes; the next turn opens one with these settings and the whole transcript,
+        // so a change of place (phone or server) keeps the conversation.
         activeJob?.cancel()
         scope.launch {
             inferenceSession?.close()
@@ -245,14 +249,13 @@ class FinanceAssistantController(
     fun restoreSettings() = updateSettings(settingsStore.restoreDefaults())
 
     /**
-     * Switches between this phone and the server from the chat. The two models have different tools and share
-     * no session, so the switch starts a new, empty chat. The chat sheet asks first when the chat has messages.
+     * Switches between this phone and the server from the chat. The conversation stays: the next turn opens a
+     * chat on the new place with the whole transcript.
      */
     fun switchLocation(location: FinanceAssistantInferenceLocation) {
         val settings = _state.value.settings
         if (_state.value.busy || settings.inferenceLocation == location) return
-        settingsStore.save(settings.copy(inferenceLocation = location))
-        clearConversation()
+        updateSettings(settings.copy(inferenceLocation = location))
     }
 
     fun send(text: String, screen: String, financeState: FinanceState) {
@@ -401,6 +404,7 @@ class FinanceAssistantController(
         scope.launch {
             inferenceSession?.close()
             inferenceSession = null
+            transcript.clear()
             val oldId = _state.value.conversationId
             withContext(Dispatchers.IO) {
                 if (oldId.isNotBlank()) store.closeAndClear(oldId, System.currentTimeMillis())
@@ -450,7 +454,8 @@ class FinanceAssistantController(
             clientName = "Venusta assistant",
             systemPrompt = "",
             contextTokens = settings.contextTokens,
-            sessionId = _state.value.conversationId
+            sessionId = _state.value.conversationId,
+            transcript = transcript
         )
         // The phone's model gets the core tools; the server's model gets every tool.
         val onDeviceConfig = assistantNativeSessionConfig(config, settings, overview, AssistantToolSet.CORE)
@@ -491,7 +496,7 @@ class FinanceAssistantController(
                 remoteAttempt?.getOrNull() ?: run {
                     remoteAttempt?.exceptionOrNull()?.let {
                         trace("Fallback", "Private server was unavailable before session start; using this phone")
-                        _state.value = _state.value.copy(remoteStatusError = userError(it))
+                        _state.value = _state.value.copy(remoteStatusError = serverError(it))
                     }
                     require(runtime.isInstalled()) {
                         remoteAttempt?.exceptionOrNull()?.message
@@ -637,7 +642,14 @@ class FinanceAssistantController(
         }
     }
 
-    private fun userError(failure: Throwable): String = assistantErrorText(failure)
+    /** A turn's failure, worded for where it ran: the server, or Nimbus AI on this phone. */
+    private fun userError(failure: Throwable): String = assistantErrorText(
+        failure,
+        onServer = sessionOnServer || _state.value.settings.inferenceLocation == FinanceAssistantInferenceLocation.PRIVATE_SERVER
+    )
+
+    /** A failure while asking the server for its status, which is always the server's. */
+    private fun serverError(failure: Throwable): String = assistantErrorText(failure, onServer = true)
 
     private fun stage(label: String) { _state.value = _state.value.copy(progressLabel = label) }
 
@@ -774,9 +786,14 @@ private fun jsonString(value: String): String = buildString(value.length + 2) {
  * What the chat says when a turn fails. Network failures get a plain cause and fix instead of
  * Android's own wording, such as "No address associated with hostname".
  */
-internal fun assistantErrorText(failure: Throwable): String {
+internal fun assistantErrorText(failure: Throwable, onServer: Boolean = true): String {
     val chain = generateSequence(failure) { it.cause }.take(8).toList()
     return when {
+        // On this phone the assistant talks to Nimbus AI, so a network failure is never the server's.
+        !onServer && chain.any { it is java.net.SocketTimeoutException } ->
+            "Nimbus AI on this phone took too long to answer. Try again; if it happens again, open Nimbus AI and check that its model is ready."
+        !onServer && chain.any { it is java.net.ConnectException } ->
+            "Nimbus AI on this phone isn't answering. Open Nimbus AI once, then try again."
         chain.any { it is java.net.UnknownHostException } ->
             "I can't find your server on the network. If it runs on Tailscale, turn Tailscale on in this phone. Or tap **Your server** above and switch to **This phone**."
         chain.any { it is java.net.SocketTimeoutException } ->

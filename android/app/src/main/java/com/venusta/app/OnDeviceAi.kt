@@ -88,7 +88,9 @@ data class AiRuntimeSessionConfig(
     val maxOutputTokens: Int? = null,
     /** The context size the app plans with until the engine reports its own. */
     val contextTokens: Int? = null,
-    val sessionId: String = UUID.randomUUID().toString()
+    val sessionId: String = UUID.randomUUID().toString(),
+    /** The chat kept by the app, so a new engine chat starts with the whole conversation. */
+    val transcript: ChatTranscript? = null
 )
 
 data class AiInferenceUsage(

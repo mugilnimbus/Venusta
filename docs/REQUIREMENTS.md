@@ -106,7 +106,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 |---|---|---|---|
 | NFR-001 | Reliability | A saved entry is never lost because the network or server is down | 0 lost entries; the outbox survives restarts |
 | NFR-002 | Security | Passwords and tokens | Argon2id; password 12–128 characters; access token 15 min, refresh 30 days; only token hashes stored |
-| NFR-003 | Security | Rate and size limits | Sign-in 20 per 60 s per address and 8 per 300 s per username; sync 180 per 60 s; bodies 24 MB for push, 64 KB otherwise |
+| NFR-003 | Security | Rate and size limits | Sign-in 20 per 60 s per address and 8 per 300 s per username; sync 180 per 60 s; bodies 24 MB for push, 256 KB for an assistant request, 64 KB otherwise |
 | NFR-004 | Data protection | Backups | Server: daily, verified, encrypted, 30 days kept; RPO 24 h; RTO 24 h (`venusta.py restore`). Phone: encrypted file on demand |
 | NFR-005 | Performance | Sync delay between phones | Under 60 s while both apps are open |
 | NFR-006 | Data protection | Data at rest on the phone | Ledger, outbox, chat and session encrypted with an Android Keystore key, directly or through a data key that the Keystore key wraps; Android auto-backup off |

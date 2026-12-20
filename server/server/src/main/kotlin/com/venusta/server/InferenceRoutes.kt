@@ -50,7 +50,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 private val inferenceJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-private const val MAX_INFERENCE_REQUEST_BYTES = 64 * 1024
+// An opening request may carry the whole chat the app kept (ADR 0014), so it is larger than one turn.
+private const val MAX_INFERENCE_REQUEST_BYTES = 256 * 1024
 private const val UPSTREAM_IDLE_MILLIS = 120_000L
 private const val MAX_SESSION_PROMPT_CHARS = 32_000
 private const val MAX_INPUT_CHARS = 20_000
@@ -244,6 +245,15 @@ internal class InferenceSessionRegistry(
         require(session.generating.compareAndSet(false, true)) { "Only one response may run in a session at a time" }
         session.lastAccessMillis = nowMillis()
         return session to synchronized(session) { contextHistory(session, input) }
+    }
+
+    /** Puts a chat the app carried over (ADR 0014) into a new session, trimmed to fit like any history. */
+    fun seed(session: InferenceSession, exchanges: List<List<JsonElement>>) {
+        if (exchanges.isEmpty()) return
+        synchronized(session) {
+            session.history += exchanges
+            trimHistory(session)
+        }
     }
 
     fun attachStream(session: InferenceSession, stream: Closeable) {
@@ -598,7 +608,7 @@ call.noStoreHeader()
         if (!call.enforceRateLimit(limiter, "inference-response", auth.sessionId.toString(), INFERENCE_POLICY)) return@post
         val raw = call.receiveText()
         if (raw.encodeToByteArray().size > MAX_INFERENCE_REQUEST_BYTES) {
-            return@post call.respond(HttpStatusCode.PayloadTooLarge, ApiError("PAYLOAD_TOO_LARGE", "Responses requests are limited to 64 KB"))
+            return@post call.respond(HttpStatusCode.PayloadTooLarge, ApiError("PAYLOAD_TOO_LARGE", "Responses requests are limited to 256 KB"))
         }
         val request = runCatching { inferenceJson.parseToJsonElement(raw).jsonObject }
             .getOrElse { throw IllegalArgumentException("Responses request must be a JSON object") }
@@ -618,8 +628,10 @@ call.noStoreHeader()
                     return@post call.respond(HttpStatusCode.ServiceUnavailable, ApiError("INFERENCE_UNAVAILABLE", "The assistant is preparing. Try again shortly."))
                 }
                 val opening = openingFromResponsesRequest(request)
-                turnInput = opening.second
-                sessions.open(auth.userId, opening.first, admin.activeModel(), admin.settings()).id.also { openedHere = it }
+                turnInput = opening.input
+                val opened = sessions.open(auth.userId, opening.request, admin.activeModel(), admin.settings())
+                sessions.seed(opened, opening.history)
+                opened.id.also { openedHere = it }
             }
         }
         if (openedHere == null) require(request["tools"] == null || request["tools"] == JsonArray(emptyList())) {
@@ -900,7 +912,15 @@ private fun parseUsage(value: JsonObject): InferenceUsage {
  * the tools stay for the whole chat, and user messages before the newest turn become the context message.
  * Returns the session request and the newest turn: the last user message or the final tool result.
  */
-internal fun openingFromResponsesRequest(request: JsonObject): Pair<InferenceSessionOpenRequest, JsonElement> {
+/** A chat opened by a Responses request: the session to open, earlier exchanges to seed, and this turn's input. */
+internal class ResponsesOpening(val request: InferenceSessionOpenRequest, val history: List<List<JsonElement>>, val input: JsonElement)
+
+/**
+ * Opens a chat from a Responses request without `previous_response_id`. Leading user messages are the app's
+ * background facts and become the context message. Any earlier chat after them (ADR 0014: the app keeps the chat
+ * and carries it to a new engine) becomes history exchanges: each starts at a user message or a tool result.
+ */
+internal fun openingFromResponsesRequest(request: JsonObject): ResponsesOpening {
     val instructions = request["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty()
     require(instructions.isNotBlank()) { "instructions are required to open a chat" }
     val items = when (val input = request["input"]) {
@@ -910,15 +930,43 @@ internal fun openingFromResponsesRequest(request: JsonObject): Pair<InferenceSes
     }
     require(items.isNotEmpty()) { "input is required" }
     val earlier = items.dropLast(1)
-    require(earlier.all { (it as? JsonObject)?.get("role")?.jsonPrimitive?.contentOrNull == "user" }) {
-        "A new chat may start with user messages only"
-    }
-    val context = earlier.joinToString("\n\n") { responsesInputText(JsonArray(listOf(it))) }.trim()
+    // The background is the leading user messages, except one that a reply answers: that one opens the carried chat.
+    val run = earlier.takeWhile(::isUserMessageItem)
+    val answered = earlier.getOrNull(run.size)?.let { !isToolOutputItem(it) } == true
+    val leading = if (answered) run.dropLast(1) else run
+    val context = leading.joinToString("\n\n") { responsesInputText(JsonArray(listOf(it))) }.trim()
     val tools = (request["tools"] as? JsonArray)?.takeIf { it.isNotEmpty() }
-    return InferenceSessionOpenRequest(
-        sessionId = UUID.randomUUID().toString(),
-        systemPrompt = instructions,
-        tools = tools?.toString(),
-        contextMessage = context.ifBlank { null }
-    ) to JsonArray(listOf(items.last()))
+    return ResponsesOpening(
+        InferenceSessionOpenRequest(
+            sessionId = UUID.randomUUID().toString(),
+            systemPrompt = instructions,
+            tools = tools?.toString(),
+            contextMessage = context.ifBlank { null }
+        ),
+        carriedExchanges(earlier.drop(leading.size)),
+        JsonArray(listOf(items.last()))
+    )
+}
+
+/** Earlier chat items as exchanges, in the shape the session keeps. A reply or tool call joins the exchange before it. */
+internal fun carriedExchanges(items: List<JsonElement>): List<List<JsonElement>> {
+    val exchanges = mutableListOf<MutableList<JsonElement>>()
+    items.forEach { item ->
+        val objectItem = item as? JsonObject ?: throw IllegalArgumentException("Each input item must be an object")
+        val type = objectItem["type"]?.jsonPrimitive?.contentOrNull ?: "message"
+        val role = objectItem["role"]?.jsonPrimitive?.contentOrNull
+        when {
+            isUserMessageItem(item) -> exchanges += mutableListOf<JsonElement>(userInputItem(responsesInputText(JsonArray(listOf(item)))))
+            type == "function_call_output" -> exchanges += mutableListOf<JsonElement>(item)
+            type == "function_call" || (type == "message" && role == "assistant") ->
+                exchanges.lastOrNull()?.add(historyOutputItem(item)) ?: throw IllegalArgumentException("A reply must follow a user message")
+            else -> throw IllegalArgumentException("Input item type $type is not supported in an earlier chat")
+        }
+    }
+    return exchanges
+}
+
+private fun isUserMessageItem(item: JsonElement): Boolean {
+    val objectItem = item as? JsonObject ?: return false
+    return (objectItem["type"]?.jsonPrimitive?.contentOrNull ?: "message") == "message" && objectItem["role"]?.jsonPrimitive?.contentOrNull == "user"
 }

@@ -2,6 +2,19 @@
 
 Each version lists what was added, changed, fixed and removed.
 
+## Unreleased
+
+### Changed
+
+- The assistant keeps the conversation when you switch between this phone and your server, change the location in Settings, or Nimbus AI loads another model. Venusta keeps the chat and opens it on the new place with the whole conversation ([ADR 0014](docs/adr/0014-the-app-keeps-the-chat.md)). Only **Clear** starts an empty chat.
+- The server accepts an opening request that carries earlier replies and tool turns, up to 256 KB.
+
+### Fixed
+
+- A chat that the engine closed (a restart or an expiry) opens again with its conversation, instead of failing the message.
+- On this phone, a timeout or an unreachable Nimbus AI now says so, instead of naming the server.
+- The chat header shows a readable model name, such as Gemma 4 E4B.
+
 ## 1.3.0
 
 Update your server first: `git pull --ff-only`, then `uv run server/scripts/venusta.py setup`. The 1.3.0 app names server chats in a way that a 1.2.3 server does not know, so its server assistant fails until the server is updated. A 1.2.3 app keeps working with the new server.

@@ -27,8 +27,77 @@ internal class ResponsesEndpoint(
 )
 
 /**
- * One chat on a Responses endpoint. The first request opens it with the instructions, the tools and the ledger
- * overview; each later request names the previous response, so the engine keeps the chat and only new input is sent.
+ * The whole chat as Venusta keeps it, as Responses input items: user messages, replies, tool calls and tool
+ * results. It outlives any engine's chat, so a switch between this phone and the server, or a chat the engine
+ * closed, opens the new chat with the same conversation. Photos are kept as their text only. Past
+ * [maxCharacters], the oldest exchanges drop first; the engines trim further to fit their own context.
+ */
+class ChatTranscript(private val maxCharacters: Int = DEFAULT_MAX_CHARACTERS) {
+    private val items = mutableListOf<JSONObject>()
+
+    @Synchronized fun isEmpty(): Boolean = items.isEmpty()
+
+    @Synchronized fun clear() = items.clear()
+
+    /** Adds one finished request: its [input] and the reply's [output] items, or the [streamed] text when it has none. */
+    @Synchronized fun record(input: JSONArray, output: JSONArray?, streamed: String) {
+        for (index in 0 until input.length()) input.optJSONObject(index)?.let(::inputItem)?.let(items::add)
+        val replies = (0 until (output?.length() ?: 0)).mapNotNull { output?.optJSONObject(it)?.let(::outputItem) }
+        items += replies.ifEmpty { listOfNotNull(streamed.takeIf { it.isNotBlank() }?.let(::assistantMessage)) }
+        while (items.size > 1 && items.sumOf { it.toString().length } > maxCharacters) dropOldestExchange()
+    }
+
+    /** The items an opening request carries, without a tool call whose result never came. */
+    @Synchronized fun forOpening(): List<JSONObject> {
+        val answered = items.filter { it.optString("type") == "function_call_output" }.map { it.optString("call_id") }.toSet()
+        return items.filterNot { it.optString("type") == "function_call" && it.optString("call_id") !in answered }.map { JSONObject(it.toString()) }
+    }
+
+    /** An exchange starts at a user message; its replies and tool turns go with it. */
+    private fun dropOldestExchange() {
+        items.removeAt(0)
+        while (items.isNotEmpty() && !items.first().isUserMessage()) items.removeAt(0)
+    }
+
+    private fun JSONObject.isUserMessage() = optString("type", "message") == "message" && optString("role") == "user"
+
+    private fun inputItem(item: JSONObject): JSONObject? = when (item.optString("type", "message")) {
+        "function_call_output" -> JSONObject().put("type", "function_call_output").put("call_id", item.optString("call_id")).put("output", item.optString("output"))
+        "message" -> {
+            val text = textParts(item.opt("content"), "input_text")
+            JSONObject().put("role", item.optString("role", "user"))
+                .put("content", JSONArray().put(JSONObject().put("type", "input_text").put("text", text.ifBlank { "(photo)" })))
+        }
+        else -> null
+    }
+
+    private fun outputItem(item: JSONObject): JSONObject? = when (item.optString("type")) {
+        "function_call" -> JSONObject().put("type", "function_call").put("call_id", item.optString("call_id"))
+            .put("name", item.optString("name")).put("arguments", item.optString("arguments"))
+        "message" -> textParts(item.opt("content"), "output_text").takeIf { it.isNotBlank() }?.let(::assistantMessage)
+        else -> null
+    }
+
+    private fun assistantMessage(text: String) = JSONObject().put("type", "message").put("role", "assistant")
+        .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", text)))
+
+    private fun textParts(content: Any?, type: String): String = when (content) {
+        is String -> content
+        is JSONArray -> (0 until content.length()).mapNotNull { content.optJSONObject(it) }
+            .filter { it.optString("type") == type }.joinToString("\n") { it.optString("text") }
+        else -> ""
+    }
+
+    companion object {
+        /** About 12,000 tokens: room for a long chat, and small enough for the server's request limit. */
+        const val DEFAULT_MAX_CHARACTERS = 48_000
+    }
+}
+
+/**
+ * One chat on a Responses endpoint. The first request opens it with the instructions, the tools, the ledger
+ * overview and the [ChatTranscript] so far; each later request names the previous response, so the engine keeps
+ * the chat and only new input is sent. If the engine has closed the chat, it is opened again from the transcript.
  */
 internal class ResponsesSession(
     private val endpoint: ResponsesEndpoint,
@@ -42,6 +111,7 @@ internal class ResponsesSession(
     @Volatile private var contextLimit: Int = config.contextTokens ?: 0
     private val nativeTools = config.tools != null
     private var lastInputWasToolResult = false
+    private val transcript = config.transcript ?: ChatTranscript()
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse {
         val content = JSONArray().put(JSONObject().put("type", "input_text").put("text", prompt))
@@ -59,9 +129,19 @@ internal class ResponsesSession(
         return send(JSONArray().put(JSONObject().put("type", "function_call_output").put("call_id", toolCallId).put("output", resultJson)), onDelta)
     }
 
-    private suspend fun send(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
+    private suspend fun send(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = try {
+        sendOnce(input, onDelta)
+    } catch (failure: ApiException) {
+        // A restart, an expiry or a new server model closed the chat. Nothing streamed yet, so open it again from the transcript.
+        if (failure.statusCode != 404 || previousResponseId == null) throw failure
+        previousResponseId = null
+        sendOnce(input, onDelta)
+    }
+
+    private suspend fun sendOnce(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
         check(!closed) { "The assistant chat is closed" }
-        val body = responsesRequestBody(config, previousResponseId, input).toString().encodeToByteArray()
+        val earlier = if (previousResponseId == null) transcript.forOpening() else emptyList()
+        val body = responsesRequestBody(config, previousResponseId, input, earlier).toString().encodeToByteArray()
         val startedAt = System.nanoTime()
         var firstTokenAt = 0L
         val accumulated = StringBuilder()
@@ -102,6 +182,7 @@ internal class ResponsesSession(
             }
             val response = completed ?: error("The model stream ended before completion")
             response.optString("id").takeIf { it.isNotBlank() }?.let { previousResponseId = it }
+            transcript.record(input, response.optJSONArray("output"), accumulated.toString())
             val telemetry = response.optJSONObject("venusta_telemetry") ?: response.optJSONObject("nimbus") ?: JSONObject()
             telemetry.optInt("context_limit").takeIf { it > 0 }?.let { contextLimit = it }
             val text = responseDirective(response, accumulated.toString(), nativeTools, lastInputWasToolResult)
@@ -115,7 +196,7 @@ internal class ResponsesSession(
                 text = text,
                 usage = AiInferenceUsage(
                     modelId = response.optString("model", config.modelId.orEmpty()),
-                    modelName = endpoint.modelName ?: response.optString("model"),
+                    modelName = endpoint.modelName ?: telemetry.optString("model_name").ifBlank { readableModelName(response.optString("model")) },
                     backend = telemetry.optString("backend").takeIf { it.isNotBlank() }?.let { "${endpoint.label} · $it" } ?: endpoint.label,
                     promptTokens = inputTokens,
                     cachedPromptTokens = usage.optJSONObject("input_tokens_details")?.optInt("cached_tokens") ?: 0,
@@ -186,16 +267,18 @@ internal class ResponsesSession(
 }
 
 /**
- * One Responses request. The first opens the chat: the instructions, the tools, and the ledger overview as the
- * first message. Later requests carry only the new input and the id of the previous response.
+ * One Responses request. The first opens the chat: the instructions, the tools, the ledger overview as the first
+ * message, then the [earlier] chat from the transcript. Later requests carry only the new input and the id of the
+ * previous response.
  */
-internal fun responsesRequestBody(config: AiRuntimeSessionConfig, previousResponseId: String?, input: JSONArray): JSONObject {
+internal fun responsesRequestBody(config: AiRuntimeSessionConfig, previousResponseId: String?, input: JSONArray, earlier: List<JSONObject> = emptyList()): JSONObject {
     val body = JSONObject().put("stream", true).put("store", false)
     if (previousResponseId != null) return body.put("previous_response_id", previousResponseId).put("input", input)
     val opening = JSONArray()
     config.contextMessage?.takeIf { it.isNotBlank() }?.let { context ->
         opening.put(JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "input_text").put("text", context))))
     }
+    earlier.forEach(opening::put)
     for (index in 0 until input.length()) opening.put(input.get(index))
     return body
         .put("instructions", config.systemPrompt)
@@ -225,3 +308,16 @@ internal fun responseDirective(response: JSONObject, streamed: String, nativeToo
     }
     return if (nativeTools) nativeTextDirective(text) else text
 }
+
+/**
+ * A model id as people read it, for an engine that reports only the id:
+ * "gemma-4-e4b-it" becomes "Gemma 4 E4B". The "-it" (instruction-tuned) suffix is dropped.
+ */
+internal fun readableModelName(id: String): String =
+    id.trim().removeSuffix("-it").split('-', '_').filter { it.isNotBlank() }.mapIndexed { index, part ->
+        when {
+            part.any(Char::isDigit) -> part.uppercase()
+            index == 0 -> part.replaceFirstChar(Char::uppercase)
+            else -> part
+        }
+    }.joinToString(" ")

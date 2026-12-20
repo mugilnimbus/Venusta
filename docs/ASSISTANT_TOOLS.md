@@ -37,7 +37,7 @@ On the server, the chat uses the model's native tool calling (ADR 0012):
 | First message | The ledger overview |
 | The chat | Turns, native tool calls, tool results (`function_call_output`) and answers |
 
-The model calls a tool natively, or replies in plain text. A text reply that ends with a question asks the user; any other text answers. The tools are fixed for the chat, so a switch between phone and server starts a new chat.
+The model calls a tool natively, or replies in plain text. A text reply that ends with a question asks the user; any other text answers. The tools are fixed for an engine's chat. Venusta keeps the conversation itself, so a switch between phone and server opens a new chat there with the whole conversation ([ADR 0014](adr/0014-the-app-keeps-the-chat.md)).
 
 On the phone, the model replies with one JSON object in each step:
 

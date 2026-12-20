@@ -17,5 +17,6 @@ One record for each major decision. A record is never edited to change its decis
 | [0011](0011-sign-up-and-groups-across-servers.md) | Sign-up by invitation, and groups shared across servers | Unreleased | Accepted |
 | [0012](0012-internal-tool-registry.md) | An internal tool server, with native tool calling on the server | Unreleased | Proposed |
 | [0013](0013-one-llm-api-for-every-engine.md) | One LLM API for every engine | Unreleased | Accepted |
+| [0014](0014-the-app-keeps-the-chat.md) | The app keeps the chat | Unreleased | Accepted |
 
 The records hold product and architecture decisions, in build order: app, server, sync, network, backups, AI, assistant, design. Records 0001 to 0006 are recovered from the code and older notes, and the owner accepted them.

@@ -814,18 +814,6 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun EngineSwitch(state: AssistantUiState, onSwitch: (FinanceAssistantInferenceLocation) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    // A switch starts a new, empty chat; with messages on screen, the user confirms it first.
-    var confirm by remember { mutableStateOf<FinanceAssistantInferenceLocation?>(null) }
-    confirm?.let { location ->
-        val place = if (location == FinanceAssistantInferenceLocation.ON_DEVICE) "this phone" else "your server"
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text("Switch to $place?") },
-            text = { Text("This starts a new, empty chat. The messages here are cleared, and cards you have not saved are removed.") },
-            confirmButton = { TextButton(onClick = { confirm = null; onSwitch(location) }) { Text("Switch and clear") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
-        )
-    }
     Box {
         Row(
             Modifier.clickable(enabled = !state.busy && state.inferenceAvailable) { open = true }
@@ -848,9 +836,8 @@ private fun EngineSwitch(state: AssistantUiState, onSwitch: (FinanceAssistantInf
                     enabled = ready,
                     onClick = {
                         open = false
-                        if (location == current) Unit
-                        else if (state.messages.isEmpty()) onSwitch(location)
-                        else confirm = location
+                        // The chat stays: the next message opens it on the new place with the whole conversation.
+                        if (location != current) onSwitch(location)
                     }
                 )
             }
