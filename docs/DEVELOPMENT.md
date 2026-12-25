@@ -147,11 +147,11 @@ Pushing a version tag runs the [release workflow](../.github/workflows/release.y
 2. Tag the commit and push the tag:
 
    ```bash
-   git tag -a v1.4.0 -m "Venusta 1.4.0"
+   git tag -a v1.4.1 -m "Venusta 1.4.1"
    ```
 
    ```bash
-   git push origin v1.4.0
+   git push origin v1.4.1
    ```
 
 The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`, `VENUSTA_KEYSTORE_PASSWORD`, `VENUSTA_KEY_ALIAS` and `VENUSTA_KEY_PASSWORD`. Keep the keystore and its passwords in a password manager: an app signed with a lost key can never be updated.

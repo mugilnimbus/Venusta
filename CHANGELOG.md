@@ -4,6 +4,13 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+## 1.4.1
+
+### Fixed
+
+- After an update from 1.3.0 or earlier, the assistant could show a raw tool request, such as `{"type":"tool_call"`, instead of an answer. Venusta kept the old default instructions as if you had written them. It now uses the current ones, and keeps only instructions that you edited.
+- The server reports its real version. It always said 1.0.0. Run `uv run server/scripts/venusta.py setup` to see the new one.
+
 ## 1.4.0
 
 Update your server first: `git pull --ff-only`, then `uv run server/scripts/venusta.py setup`. A chat that you move to a 1.3.0 server cannot keep its conversation.
