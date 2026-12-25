@@ -159,9 +159,14 @@ internal fun responsesFunctionCall(response: JSONObject): String? {
     return null
 }
 
-/** A native text reply as a directive: a reply that ends with a question asks the user; anything else answers. */
+/**
+ * A native text reply as a directive: a reply that ends with a question asks the user; anything else answers.
+ * A model can still write a directive as JSON text, for example when the user's own prompt asks for it. That text
+ * is the directive, never words for the user.
+ */
 internal fun nativeTextDirective(text: String): String {
     val clean = text.trim()
+    if (clean.startsWith("{") && runCatching { AssistantDirectiveParser.parse(clean) }.isSuccess) return clean
     val type = if (clean.endsWith("?")) "clarification" else "final"
     return JSONObject().put("type", type).put("message", clean).toString()
 }

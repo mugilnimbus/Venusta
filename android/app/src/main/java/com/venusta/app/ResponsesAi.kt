@@ -131,6 +131,8 @@ internal class ResponsesSession(
         private set
     private val nativeTools = config.tools != null
     private var lastInputWasToolResult = false
+    /** Whether the last reply asked for a tool as JSON text. The engine made no call then, so it has none to match a result to. */
+    private var toolCallWasText = false
     /** When the running request last received anything. */
     @Volatile private var lastHeardAt = 0L
     /** Whether the running request has shown any text, which a second request would show twice. */
@@ -150,6 +152,11 @@ internal class ResponsesSession(
     override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse {
         check(nativeTools) { "Tool results need a chat opened with tools" }
         lastInputWasToolResult = true
+        if (toolCallWasText) {
+            val result = JSONObject().put("tool_call_id", toolCallId).put("tool_result", resultJson).toString()
+            return send(JSONArray().put(JSONObject().put("role", "user").put("content",
+                JSONArray().put(JSONObject().put("type", "input_text").put("text", result)))), onDelta)
+        }
         return send(JSONArray().put(JSONObject().put("type", "function_call_output").put("call_id", toolCallId).put("output", resultJson)), onDelta)
     }
 
@@ -298,6 +305,8 @@ internal class ResponsesSession(
             val telemetry = response.optJSONObject("venusta_telemetry") ?: response.optJSONObject("nimbus") ?: JSONObject()
             telemetry.optInt("context_limit").takeIf { it > 0 }?.let { contextLimit = it }
             val text = responseDirective(response, accumulated.toString(), nativeTools, lastInputWasToolResult)
+            toolCallWasText = nativeTools && responsesFunctionCall(response) == null &&
+                runCatching { AssistantDirectiveParser.parse(text) }.getOrNull() is AssistantModelDirective.ToolCall
             val usage = response.optJSONObject("usage") ?: JSONObject()
             val inputTokens = usage.optInt("input_tokens")
             val outputTokens = usage.optInt("output_tokens")

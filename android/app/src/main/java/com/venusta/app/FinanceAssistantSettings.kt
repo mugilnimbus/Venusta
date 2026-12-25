@@ -61,8 +61,7 @@ class FinanceAssistantSettingsStore(context: Context) {
                 it.contains("delete_entry(ref): call it once the entry is found")
         } == true
         return FinanceAssistantSettings(
-            systemPrompt = if (shouldUpgradeOldDefault) defaults.systemPrompt else storedPrompt
-                ?.takeIf(String::isNotBlank)?.take(32_000) ?: defaults.systemPrompt,
+            systemPrompt = if (shouldUpgradeOldDefault) defaults.systemPrompt else editedPrompt(storedPrompt) ?: defaults.systemPrompt,
             responseStyle = runCatching {
                 FinanceAssistantResponseStyle.valueOf(preferences.getString("response_style", defaults.responseStyle.name)!!)
             }.getOrDefault(defaults.responseStyle),
@@ -88,7 +87,8 @@ class FinanceAssistantSettingsStore(context: Context) {
 
     fun save(value: FinanceAssistantSettings) {
         preferences.edit()
-            .putString("system_prompt", value.systemPrompt.take(32_000))
+            // Only the user's own prompt is kept. A stored default would look like an edit once the default changes.
+            .putString("system_prompt", editedPrompt(value.systemPrompt))
             .putString("response_style", value.responseStyle.name)
             .putString("inference_location", value.inferenceLocation.name)
             .putInt("context_tokens", value.contextTokens.coerceIn(512, 16_384))
@@ -112,10 +112,32 @@ class FinanceAssistantSettingsStore(context: Context) {
 
     companion object {
         /** The version of the system prompt; every turn trace records it (AI-02). */
-        const val PROMPT_CONTRACT_VERSION = 7
+        const val PROMPT_CONTRACT_VERSION = 8
         const val CONTEXT_DEFAULT_VERSION = 2
         /** Earlier defaults; a phone still on one of them moves to the current default once. */
         private val OLD_CONTEXT_DEFAULTS = setOf(16_384, 4_096)
+        /**
+         * SHA-256 of every default prompt that a version up to 1.4.0 stored with the settings. Later versions store
+         * only an edited prompt, so a new default needs no entry here.
+         */
+        private val STORED_DEFAULT_PROMPTS = setOf(
+            "8830aa99e4bc7bff96c37549c306d0ee6a21ab77050429847eb0774db38ba84f",
+            "88cb572d119a52a1ce4937ddaabe8bd8edca754b64ab78abe3ef9e06ebba8135",
+            "3cbc36384a481dd4a54a24fa1419eff682ff8b5431689e8a8350152577ba9452",
+            "3d860508f1399852f9edac969bc51ca789707d7e9fdd05ab136c589deb14d94b",
+            "86c1fbf3f3638f8c2aed03c217cd321fac39c87faffc5c855b6468d1ec6cf31a",
+            "7f10e9f358084004ab90a8a08d386c01efacc696cd6b83059abb0d59d5b98248",
+            "7cbfef55feb1e3ec019f04df931b89fdbcc950a945c80a1e7d2adfa5a564ac99",
+            "135f56ff918d5a859f2401eed37b1bcedd7391f88c23e8b5d05da606b27c611b"
+        )
+
+        /** The prompt the user wrote, or null when [prompt] is blank or a default of this or an earlier version. */
+        internal fun editedPrompt(prompt: String?): String? {
+            val text = prompt?.takeIf(String::isNotBlank)?.take(32_000) ?: return null
+            if (text == FinanceAssistantTools.systemPrompt()) return null
+            val sha = java.security.MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+            return text.takeIf { sha !in STORED_DEFAULT_PROMPTS }
+        }
     }
 }
 

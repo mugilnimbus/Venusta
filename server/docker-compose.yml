@@ -51,7 +51,7 @@ services:
       DB_USER: venusta
       DB_PASSWORD_FILE: /run/secrets/postgres_password
       FINANCE_ADMIN_KEY_FILE: /run/secrets/finance_admin_key
-      BUILD_VERSION: "1.0.0"
+      BUILD_VERSION: ${BUILD_VERSION:-unknown}
       BUILD_REVISION: ${BUILD_REVISION:-unknown}
       BUILD_TIME: ${BUILD_TIME:-unknown}
       SERVER_SCHEMA_VERSION: "3"

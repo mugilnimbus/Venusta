@@ -270,6 +270,8 @@ def prepare_env(docker_context: str | None) -> None:
         revision = "working-tree"
     elif run(["git", "status", "--porcelain"], check=False, capture=True).stdout.strip():
         revision += "-dirty"
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "build.gradle.kts").read_text(encoding="utf-8"), re.MULTILINE)
+    set_env_value("BUILD_VERSION", version.group(1) if version else "unknown")
     set_env_value("BUILD_REVISION", revision)
     set_env_value("BUILD_TIME", datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
 
