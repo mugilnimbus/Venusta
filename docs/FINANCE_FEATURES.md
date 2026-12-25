@@ -1,6 +1,6 @@
 # Finance features
 
-This guide covers Venusta Android 1.3.0, optional Nimbus AI 1.1.0, and Docker server 1.3.0. Finance assistant inference can run on device or through the authenticated private server; all Finance reads and calculations still execute on the phone.
+This guide covers Venusta Android 1.4.0, optional Nimbus AI 1.2.0, and Docker server 1.4.0. Finance assistant inference can run on device or through the authenticated private server; all Finance reads and calculations still execute on the phone.
 
 ## Investments and startups
 

@@ -4,6 +4,12 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+## 1.4.0
+
+Update your server first: `git pull --ff-only`, then `uv run server/scripts/venusta.py setup`. A chat that you move to a 1.3.0 server cannot keep its conversation.
+
+On-device AI needs [Nimbus AI](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) 1.1.0 or later. Install 1.2.0 so that Venusta can wake it when Android has frozen it.
+
 ### Changed
 
 - The assistant keeps the conversation when you switch between this phone and your server, change the location in Settings, or Nimbus AI loads another model. Venusta keeps the chat and opens it on the new place with the whole conversation ([ADR 0014](docs/adr/0014-the-app-keeps-the-chat.md)). Only **Clear** starts an empty chat.
