@@ -145,7 +145,7 @@ fun GlassDock(
 fun PhotoSourceButton(onPhoto: (Uri) -> Unit, enabled: Boolean = true, onError: (String) -> Unit = {}) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
         val uri = cameraUri
         if (captured && uri != null) onPhoto(uri)

@@ -1,0 +1,2062 @@
+[
+ {
+  "file": "01-cafe-slip.jpg",
+  "about": "Small square slip, two items",
+  "shape": "620x559",
+  "merchant": "LUMEN COFFEE",
+  "date": "2026-12-18",
+  "currency": "EUR",
+  "totalMinor": 720,
+  "items": [
+   [
+    "Flat white",
+    380
+   ],
+   [
+    "Almond croissant",
+    340
+   ]
+  ]
+ },
+ {
+  "file": "02-supermarket-shadow.jpg",
+  "about": "35 items, a shadow across the paper",
+  "shape": "2400x3600",
+  "merchant": "FRESH CORNER",
+  "date": "2026-12-17",
+  "currency": "EUR",
+  "totalMinor": 24655,
+  "items": [
+   [
+    "Whole milk",
+    466
+   ],
+   [
+    "Rye bread",
+    62
+   ],
+   [
+    "Bananas",
+    1106
+   ],
+   [
+    "Basmati rice",
+    113
+   ],
+   [
+    "Tomatoes",
+    362
+   ],
+   [
+    "Green tea",
+    528
+   ],
+   [
+    "Cheddar",
+    73
+   ],
+   [
+    "Free range eggs",
+    151
+   ],
+   [
+    "Pasta",
+    1434
+   ],
+   [
+    "Chicken breast",
+    340
+   ],
+   [
+    "Dark chocolate",
+    1461
+   ],
+   [
+    "Toothpaste",
+    791
+   ],
+   [
+    "Orange juice",
+    529
+   ],
+   [
+    "Paper towels",
+    278
+   ],
+   [
+    "Red onions",
+    731
+   ],
+   [
+    "Yoghurt",
+    994
+   ],
+   [
+    "Coffee beans",
+    1489
+   ],
+   [
+    "Salmon fillet",
+    767
+   ],
+   [
+    "Potatoes",
+    613
+   ],
+   [
+    "Butter",
+    842
+   ],
+   [
+    "Peanuts",
+    578
+   ],
+   [
+    "Apple juice",
+    744
+   ],
+   [
+    "Shampoo",
+    507
+   ],
+   [
+    "Batteries",
+    461
+   ],
+   [
+    "Garlic",
+    766
+   ],
+   [
+    "Spinach",
+    680
+   ],
+   [
+    "Oat flakes",
+    496
+   ],
+   [
+    "Honey",
+    664
+   ],
+   [
+    "Lentils",
+    1086
+   ],
+   [
+    "Mushrooms",
+    900
+   ],
+   [
+    "Whole milk B",
+    512
+   ],
+   [
+    "Rye bread B",
+    1221
+   ],
+   [
+    "Bananas B",
+    971
+   ],
+   [
+    "Basmati rice B",
+    898
+   ],
+   [
+    "Tomatoes B",
+    1041
+   ]
+  ]
+ },
+ {
+  "file": "03-till-roll-200-items.jpg",
+  "about": "One roll with 200 items, 14 times taller than wide",
+  "shape": "760x7733",
+  "merchant": "BULK BARN",
+  "date": "2026-12-16",
+  "currency": "EUR",
+  "totalMinor": 159058,
+  "items": [
+   [
+    "Whole milk",
+    200
+   ],
+   [
+    "Rye bread",
+    983
+   ],
+   [
+    "Bananas",
+    1195
+   ],
+   [
+    "Basmati rice",
+    776
+   ],
+   [
+    "Tomatoes",
+    938
+   ],
+   [
+    "Green tea",
+    1205
+   ],
+   [
+    "Cheddar",
+    684
+   ],
+   [
+    "Free range eggs",
+    1460
+   ],
+   [
+    "Pasta",
+    1361
+   ],
+   [
+    "Chicken breast",
+    961
+   ],
+   [
+    "Dark chocolate",
+    868
+   ],
+   [
+    "Toothpaste",
+    173
+   ],
+   [
+    "Orange juice",
+    1043
+   ],
+   [
+    "Paper towels",
+    77
+   ],
+   [
+    "Red onions",
+    439
+   ],
+   [
+    "Yoghurt",
+    326
+   ],
+   [
+    "Coffee beans",
+    1132
+   ],
+   [
+    "Salmon fillet",
+    391
+   ],
+   [
+    "Potatoes",
+    1296
+   ],
+   [
+    "Butter",
+    1453
+   ],
+   [
+    "Peanuts",
+    74
+   ],
+   [
+    "Apple juice",
+    625
+   ],
+   [
+    "Shampoo",
+    1124
+   ],
+   [
+    "Batteries",
+    1052
+   ],
+   [
+    "Garlic",
+    349
+   ],
+   [
+    "Spinach",
+    243
+   ],
+   [
+    "Oat flakes",
+    277
+   ],
+   [
+    "Honey",
+    848
+   ],
+   [
+    "Lentils",
+    136
+   ],
+   [
+    "Mushrooms",
+    189
+   ],
+   [
+    "Whole milk B",
+    998
+   ],
+   [
+    "Rye bread B",
+    1175
+   ],
+   [
+    "Bananas B",
+    644
+   ],
+   [
+    "Basmati rice B",
+    861
+   ],
+   [
+    "Tomatoes B",
+    1067
+   ],
+   [
+    "Green tea B",
+    514
+   ],
+   [
+    "Cheddar B",
+    406
+   ],
+   [
+    "Free range eggs B",
+    1152
+   ],
+   [
+    "Pasta B",
+    1063
+   ],
+   [
+    "Chicken breast B",
+    763
+   ],
+   [
+    "Dark chocolate B",
+    199
+   ],
+   [
+    "Toothpaste B",
+    520
+   ],
+   [
+    "Orange juice B",
+    674
+   ],
+   [
+    "Paper towels B",
+    676
+   ],
+   [
+    "Red onions B",
+    375
+   ],
+   [
+    "Yoghurt B",
+    1321
+   ],
+   [
+    "Coffee beans B",
+    690
+   ],
+   [
+    "Salmon fillet B",
+    831
+   ],
+   [
+    "Potatoes B",
+    1014
+   ],
+   [
+    "Butter B",
+    727
+   ],
+   [
+    "Peanuts B",
+    943
+   ],
+   [
+    "Apple juice B",
+    190
+   ],
+   [
+    "Shampoo B",
+    596
+   ],
+   [
+    "Batteries B",
+    1010
+   ],
+   [
+    "Garlic B",
+    330
+   ],
+   [
+    "Spinach B",
+    275
+   ],
+   [
+    "Oat flakes B",
+    1424
+   ],
+   [
+    "Honey B",
+    1047
+   ],
+   [
+    "Lentils B",
+    837
+   ],
+   [
+    "Mushrooms B",
+    809
+   ],
+   [
+    "Whole milk C",
+    70
+   ],
+   [
+    "Rye bread C",
+    571
+   ],
+   [
+    "Bananas C",
+    228
+   ],
+   [
+    "Basmati rice C",
+    627
+   ],
+   [
+    "Tomatoes C",
+    170
+   ],
+   [
+    "Green tea C",
+    123
+   ],
+   [
+    "Cheddar C",
+    961
+   ],
+   [
+    "Free range eggs C",
+    160
+   ],
+   [
+    "Pasta C",
+    561
+   ],
+   [
+    "Chicken breast C",
+    363
+   ],
+   [
+    "Dark chocolate C",
+    1062
+   ],
+   [
+    "Toothpaste C",
+    1196
+   ],
+   [
+    "Orange juice C",
+    1024
+   ],
+   [
+    "Paper towels C",
+    1059
+   ],
+   [
+    "Red onions C",
+    127
+   ],
+   [
+    "Yoghurt C",
+    1063
+   ],
+   [
+    "Coffee beans C",
+    165
+   ],
+   [
+    "Salmon fillet C",
+    1010
+   ],
+   [
+    "Potatoes C",
+    206
+   ],
+   [
+    "Butter C",
+    1205
+   ],
+   [
+    "Peanuts C",
+    985
+   ],
+   [
+    "Apple juice C",
+    513
+   ],
+   [
+    "Shampoo C",
+    1254
+   ],
+   [
+    "Batteries C",
+    958
+   ],
+   [
+    "Garlic C",
+    1457
+   ],
+   [
+    "Spinach C",
+    562
+   ],
+   [
+    "Oat flakes C",
+    1428
+   ],
+   [
+    "Honey C",
+    212
+   ],
+   [
+    "Lentils C",
+    1289
+   ],
+   [
+    "Mushrooms C",
+    57
+   ],
+   [
+    "Whole milk D",
+    154
+   ],
+   [
+    "Rye bread D",
+    721
+   ],
+   [
+    "Bananas D",
+    1367
+   ],
+   [
+    "Basmati rice D",
+    816
+   ],
+   [
+    "Tomatoes D",
+    927
+   ],
+   [
+    "Green tea D",
+    750
+   ],
+   [
+    "Cheddar D",
+    153
+   ],
+   [
+    "Free range eggs D",
+    1305
+   ],
+   [
+    "Pasta D",
+    1483
+   ],
+   [
+    "Chicken breast D",
+    658
+   ],
+   [
+    "Dark chocolate D",
+    1258
+   ],
+   [
+    "Toothpaste D",
+    951
+   ],
+   [
+    "Orange juice D",
+    677
+   ],
+   [
+    "Paper towels D",
+    1162
+   ],
+   [
+    "Red onions D",
+    102
+   ],
+   [
+    "Yoghurt D",
+    921
+   ],
+   [
+    "Coffee beans D",
+    827
+   ],
+   [
+    "Salmon fillet D",
+    69
+   ],
+   [
+    "Potatoes D",
+    1409
+   ],
+   [
+    "Butter D",
+    751
+   ],
+   [
+    "Peanuts D",
+    1301
+   ],
+   [
+    "Apple juice D",
+    834
+   ],
+   [
+    "Shampoo D",
+    1100
+   ],
+   [
+    "Batteries D",
+    44
+   ],
+   [
+    "Garlic D",
+    333
+   ],
+   [
+    "Spinach D",
+    553
+   ],
+   [
+    "Oat flakes D",
+    549
+   ],
+   [
+    "Honey D",
+    1060
+   ],
+   [
+    "Lentils D",
+    1088
+   ],
+   [
+    "Mushrooms D",
+    716
+   ],
+   [
+    "Whole milk E",
+    704
+   ],
+   [
+    "Rye bread E",
+    538
+   ],
+   [
+    "Bananas E",
+    1440
+   ],
+   [
+    "Basmati rice E",
+    1240
+   ],
+   [
+    "Tomatoes E",
+    683
+   ],
+   [
+    "Green tea E",
+    1046
+   ],
+   [
+    "Cheddar E",
+    691
+   ],
+   [
+    "Free range eggs E",
+    44
+   ],
+   [
+    "Pasta E",
+    1277
+   ],
+   [
+    "Chicken breast E",
+    766
+   ],
+   [
+    "Dark chocolate E",
+    1476
+   ],
+   [
+    "Toothpaste E",
+    500
+   ],
+   [
+    "Orange juice E",
+    735
+   ],
+   [
+    "Paper towels E",
+    159
+   ],
+   [
+    "Red onions E",
+    391
+   ],
+   [
+    "Yoghurt E",
+    1352
+   ],
+   [
+    "Coffee beans E",
+    1074
+   ],
+   [
+    "Salmon fillet E",
+    260
+   ],
+   [
+    "Potatoes E",
+    1218
+   ],
+   [
+    "Butter E",
+    856
+   ],
+   [
+    "Peanuts E",
+    724
+   ],
+   [
+    "Apple juice E",
+    302
+   ],
+   [
+    "Shampoo E",
+    726
+   ],
+   [
+    "Batteries E",
+    240
+   ],
+   [
+    "Garlic E",
+    684
+   ],
+   [
+    "Spinach E",
+    742
+   ],
+   [
+    "Oat flakes E",
+    977
+   ],
+   [
+    "Honey E",
+    1295
+   ],
+   [
+    "Lentils E",
+    1160
+   ],
+   [
+    "Mushrooms E",
+    1303
+   ],
+   [
+    "Whole milk F",
+    1030
+   ],
+   [
+    "Rye bread F",
+    1210
+   ],
+   [
+    "Bananas F",
+    287
+   ],
+   [
+    "Basmati rice F",
+    845
+   ],
+   [
+    "Tomatoes F",
+    1229
+   ],
+   [
+    "Green tea F",
+    48
+   ],
+   [
+    "Cheddar F",
+    244
+   ],
+   [
+    "Free range eggs F",
+    357
+   ],
+   [
+    "Pasta F",
+    1489
+   ],
+   [
+    "Chicken breast F",
+    1381
+   ],
+   [
+    "Dark chocolate F",
+    985
+   ],
+   [
+    "Toothpaste F",
+    366
+   ],
+   [
+    "Orange juice F",
+    1381
+   ],
+   [
+    "Paper towels F",
+    440
+   ],
+   [
+    "Red onions F",
+    1224
+   ],
+   [
+    "Yoghurt F",
+    1153
+   ],
+   [
+    "Coffee beans F",
+    1165
+   ],
+   [
+    "Salmon fillet F",
+    1303
+   ],
+   [
+    "Potatoes F",
+    698
+   ],
+   [
+    "Butter F",
+    794
+   ],
+   [
+    "Peanuts F",
+    869
+   ],
+   [
+    "Apple juice F",
+    517
+   ],
+   [
+    "Shampoo F",
+    1179
+   ],
+   [
+    "Batteries F",
+    1363
+   ],
+   [
+    "Garlic F",
+    1104
+   ],
+   [
+    "Spinach F",
+    1326
+   ],
+   [
+    "Oat flakes F",
+    277
+   ],
+   [
+    "Honey F",
+    1124
+   ],
+   [
+    "Lentils F",
+    995
+   ],
+   [
+    "Mushrooms F",
+    1241
+   ],
+   [
+    "Whole milk G",
+    359
+   ],
+   [
+    "Rye bread G",
+    1488
+   ],
+   [
+    "Bananas G",
+    1442
+   ],
+   [
+    "Basmati rice G",
+    732
+   ],
+   [
+    "Tomatoes G",
+    980
+   ],
+   [
+    "Green tea G",
+    1277
+   ],
+   [
+    "Cheddar G",
+    1199
+   ],
+   [
+    "Free range eggs G",
+    1395
+   ],
+   [
+    "Pasta G",
+    874
+   ],
+   [
+    "Chicken breast G",
+    97
+   ],
+   [
+    "Dark chocolate G",
+    596
+   ],
+   [
+    "Toothpaste G",
+    729
+   ],
+   [
+    "Orange juice G",
+    305
+   ],
+   [
+    "Paper towels G",
+    598
+   ],
+   [
+    "Red onions G",
+    770
+   ],
+   [
+    "Yoghurt G",
+    421
+   ],
+   [
+    "Coffee beans G",
+    162
+   ],
+   [
+    "Salmon fillet G",
+    993
+   ],
+   [
+    "Potatoes G",
+    1466
+   ],
+   [
+    "Butter G",
+    1234
+   ]
+  ]
+ },
+ {
+  "file": "04-landscape-invoice.png",
+  "about": "Wide A4 page, five columns, VAT",
+  "shape": "1754x1240",
+  "merchant": "Studio Nordlicht",
+  "date": "2026-12-15",
+  "currency": "EUR",
+  "totalMinor": 242195,
+  "items": [
+   [
+    "Website maintenance",
+    48000
+   ],
+   [
+    "Logo redesign",
+    125000
+   ],
+   [
+    "Hosting 12 months",
+    21600
+   ],
+   [
+    "Photo licences",
+    8925
+   ]
+  ],
+  "tax": 38670
+ },
+ {
+  "file": "05-two-pages.pdf",
+  "about": "PDF, total on page 2",
+  "shape": "2 pages",
+  "merchant": "Harbour Supplies",
+  "date": "2026-12-14",
+  "currency": "EUR",
+  "totalMinor": 268040,
+  "items": [
+   [
+    "Whole milk case 1",
+    3984
+   ],
+   [
+    "Rye bread case 2",
+    2126
+   ],
+   [
+    "Bananas case 3",
+    1600
+   ],
+   [
+    "Basmati rice case 4",
+    4627
+   ],
+   [
+    "Tomatoes case 5",
+    3861
+   ],
+   [
+    "Green tea case 6",
+    1659
+   ],
+   [
+    "Cheddar case 7",
+    7775
+   ],
+   [
+    "Free range eggs case 8",
+    9270
+   ],
+   [
+    "Pasta case 9",
+    3142
+   ],
+   [
+    "Chicken breast case 10",
+    4257
+   ],
+   [
+    "Dark chocolate case 11",
+    5777
+   ],
+   [
+    "Toothpaste case 12",
+    3073
+   ],
+   [
+    "Orange juice case 13",
+    1412
+   ],
+   [
+    "Paper towels case 14",
+    6534
+   ],
+   [
+    "Red onions case 15",
+    7348
+   ],
+   [
+    "Yoghurt case 16",
+    4203
+   ],
+   [
+    "Coffee beans case 17",
+    7379
+   ],
+   [
+    "Salmon fillet case 18",
+    3287
+   ],
+   [
+    "Potatoes case 19",
+    6599
+   ],
+   [
+    "Butter case 20",
+    9828
+   ],
+   [
+    "Peanuts case 21",
+    2902
+   ],
+   [
+    "Apple juice case 22",
+    8713
+   ],
+   [
+    "Shampoo case 23",
+    3339
+   ],
+   [
+    "Batteries case 24",
+    8344
+   ],
+   [
+    "Garlic case 25",
+    8254
+   ],
+   [
+    "Spinach case 26",
+    8171
+   ],
+   [
+    "Oat flakes case 27",
+    8163
+   ],
+   [
+    "Honey case 28",
+    3302
+   ],
+   [
+    "Lentils case 29",
+    7585
+   ],
+   [
+    "Mushrooms case 30",
+    1620
+   ],
+   [
+    "Whole milk case 31",
+    7431
+   ],
+   [
+    "Rye bread case 32",
+    4989
+   ],
+   [
+    "Bananas case 33",
+    7738
+   ],
+   [
+    "Basmati rice case 34",
+    4548
+   ],
+   [
+    "Tomatoes case 35",
+    890
+   ],
+   [
+    "Green tea case 36",
+    7904
+   ],
+   [
+    "Cheddar case 37",
+    5947
+   ],
+   [
+    "Free range eggs case 38",
+    7130
+   ],
+   [
+    "Pasta case 39",
+    3270
+   ],
+   [
+    "Chicken breast case 40",
+    1058
+   ],
+   [
+    "Dark chocolate case 41",
+    561
+   ],
+   [
+    "Toothpaste case 42",
+    8028
+   ],
+   [
+    "Orange juice case 43",
+    7790
+   ],
+   [
+    "Paper towels case 44",
+    999
+   ],
+   [
+    "Red onions case 45",
+    6004
+   ],
+   [
+    "Yoghurt case 46",
+    7889
+   ],
+   [
+    "Coffee beans case 47",
+    8100
+   ],
+   [
+    "Salmon fillet case 48",
+    4790
+   ],
+   [
+    "Potatoes case 49",
+    6895
+   ],
+   [
+    "Butter case 50",
+    7945
+   ]
+  ]
+ },
+ {
+  "file": "06-twelve-pages.pdf",
+  "about": "PDF over the 10-page limit, total on page 12",
+  "shape": "12 pages",
+  "merchant": "Harbour Supplies",
+  "date": "2026-12-14",
+  "currency": "EUR",
+  "totalMinor": 797847,
+  "items": [
+   [
+    "Whole milk case 1",
+    7742
+   ],
+   [
+    "Rye bread case 2",
+    7138
+   ],
+   [
+    "Bananas case 3",
+    8725
+   ],
+   [
+    "Basmati rice case 4",
+    2543
+   ],
+   [
+    "Tomatoes case 5",
+    3220
+   ],
+   [
+    "Green tea case 6",
+    5629
+   ],
+   [
+    "Cheddar case 7",
+    7874
+   ],
+   [
+    "Free range eggs case 8",
+    8356
+   ],
+   [
+    "Pasta case 9",
+    5913
+   ],
+   [
+    "Chicken breast case 10",
+    9857
+   ],
+   [
+    "Dark chocolate case 11",
+    8175
+   ],
+   [
+    "Toothpaste case 12",
+    9017
+   ],
+   [
+    "Orange juice case 13",
+    1887
+   ],
+   [
+    "Paper towels case 14",
+    3999
+   ],
+   [
+    "Red onions case 15",
+    4105
+   ],
+   [
+    "Yoghurt case 16",
+    3284
+   ],
+   [
+    "Coffee beans case 17",
+    9536
+   ],
+   [
+    "Salmon fillet case 18",
+    8789
+   ],
+   [
+    "Potatoes case 19",
+    7042
+   ],
+   [
+    "Butter case 20",
+    2283
+   ],
+   [
+    "Peanuts case 21",
+    7036
+   ],
+   [
+    "Apple juice case 22",
+    5930
+   ],
+   [
+    "Shampoo case 23",
+    5798
+   ],
+   [
+    "Batteries case 24",
+    7869
+   ],
+   [
+    "Garlic case 25",
+    4662
+   ],
+   [
+    "Spinach case 26",
+    3382
+   ],
+   [
+    "Oat flakes case 27",
+    4940
+   ],
+   [
+    "Honey case 28",
+    7284
+   ],
+   [
+    "Lentils case 29",
+    2474
+   ],
+   [
+    "Mushrooms case 30",
+    5480
+   ],
+   [
+    "Whole milk case 31",
+    4095
+   ],
+   [
+    "Rye bread case 32",
+    4922
+   ],
+   [
+    "Bananas case 33",
+    3179
+   ],
+   [
+    "Basmati rice case 34",
+    4761
+   ],
+   [
+    "Tomatoes case 35",
+    5257
+   ],
+   [
+    "Green tea case 36",
+    2988
+   ],
+   [
+    "Cheddar case 37",
+    7859
+   ],
+   [
+    "Free range eggs case 38",
+    8867
+   ],
+   [
+    "Pasta case 39",
+    4439
+   ],
+   [
+    "Chicken breast case 40",
+    2947
+   ],
+   [
+    "Dark chocolate case 41",
+    8389
+   ],
+   [
+    "Toothpaste case 42",
+    8985
+   ],
+   [
+    "Orange juice case 43",
+    2472
+   ],
+   [
+    "Paper towels case 44",
+    4468
+   ],
+   [
+    "Red onions case 45",
+    4049
+   ],
+   [
+    "Yoghurt case 46",
+    6972
+   ],
+   [
+    "Coffee beans case 47",
+    7518
+   ],
+   [
+    "Salmon fillet case 48",
+    4118
+   ],
+   [
+    "Potatoes case 49",
+    5198
+   ],
+   [
+    "Butter case 50",
+    7177
+   ],
+   [
+    "Peanuts case 51",
+    8196
+   ],
+   [
+    "Apple juice case 52",
+    7097
+   ],
+   [
+    "Shampoo case 53",
+    8206
+   ],
+   [
+    "Batteries case 54",
+    4199
+   ],
+   [
+    "Garlic case 55",
+    5768
+   ],
+   [
+    "Spinach case 56",
+    6742
+   ],
+   [
+    "Oat flakes case 57",
+    6280
+   ],
+   [
+    "Honey case 58",
+    6113
+   ],
+   [
+    "Lentils case 59",
+    6696
+   ],
+   [
+    "Mushrooms case 60",
+    5884
+   ],
+   [
+    "Whole milk case 61",
+    5978
+   ],
+   [
+    "Rye bread case 62",
+    2080
+   ],
+   [
+    "Bananas case 63",
+    2658
+   ],
+   [
+    "Basmati rice case 64",
+    8631
+   ],
+   [
+    "Tomatoes case 65",
+    4196
+   ],
+   [
+    "Green tea case 66",
+    4233
+   ],
+   [
+    "Cheddar case 67",
+    9845
+   ],
+   [
+    "Free range eggs case 68",
+    1692
+   ],
+   [
+    "Pasta case 69",
+    3431
+   ],
+   [
+    "Chicken breast case 70",
+    9172
+   ],
+   [
+    "Dark chocolate case 71",
+    5517
+   ],
+   [
+    "Toothpaste case 72",
+    4704
+   ],
+   [
+    "Orange juice case 73",
+    4026
+   ],
+   [
+    "Paper towels case 74",
+    4412
+   ],
+   [
+    "Red onions case 75",
+    8652
+   ],
+   [
+    "Yoghurt case 76",
+    4611
+   ],
+   [
+    "Coffee beans case 77",
+    8591
+   ],
+   [
+    "Salmon fillet case 78",
+    3530
+   ],
+   [
+    "Potatoes case 79",
+    4340
+   ],
+   [
+    "Butter case 80",
+    8457
+   ],
+   [
+    "Peanuts case 81",
+    6579
+   ],
+   [
+    "Apple juice case 82",
+    3135
+   ],
+   [
+    "Shampoo case 83",
+    9011
+   ],
+   [
+    "Batteries case 84",
+    4018
+   ],
+   [
+    "Garlic case 85",
+    9668
+   ],
+   [
+    "Spinach case 86",
+    9204
+   ],
+   [
+    "Oat flakes case 87",
+    5886
+   ],
+   [
+    "Honey case 88",
+    2347
+   ],
+   [
+    "Lentils case 89",
+    1189
+   ],
+   [
+    "Mushrooms case 90",
+    4782
+   ],
+   [
+    "Whole milk case 91",
+    1485
+   ],
+   [
+    "Rye bread case 92",
+    4142
+   ],
+   [
+    "Bananas case 93",
+    1138
+   ],
+   [
+    "Basmati rice case 94",
+    6291
+   ],
+   [
+    "Tomatoes case 95",
+    6950
+   ],
+   [
+    "Green tea case 96",
+    5902
+   ],
+   [
+    "Cheddar case 97",
+    9018
+   ],
+   [
+    "Free range eggs case 98",
+    5353
+   ],
+   [
+    "Pasta case 99",
+    5687
+   ],
+   [
+    "Chicken breast case 100",
+    5781
+   ],
+   [
+    "Dark chocolate case 101",
+    6415
+   ],
+   [
+    "Toothpaste case 102",
+    7410
+   ],
+   [
+    "Orange juice case 103",
+    9578
+   ],
+   [
+    "Paper towels case 104",
+    6745
+   ],
+   [
+    "Red onions case 105",
+    631
+   ],
+   [
+    "Yoghurt case 106",
+    8286
+   ],
+   [
+    "Coffee beans case 107",
+    9836
+   ],
+   [
+    "Salmon fillet case 108",
+    4229
+   ],
+   [
+    "Potatoes case 109",
+    7336
+   ],
+   [
+    "Butter case 110",
+    1569
+   ],
+   [
+    "Peanuts case 111",
+    3247
+   ],
+   [
+    "Apple juice case 112",
+    7650
+   ],
+   [
+    "Shampoo case 113",
+    2752
+   ],
+   [
+    "Batteries case 114",
+    2508
+   ],
+   [
+    "Garlic case 115",
+    1517
+   ],
+   [
+    "Spinach case 116",
+    1959
+   ],
+   [
+    "Oat flakes case 117",
+    1226
+   ],
+   [
+    "Honey case 118",
+    6871
+   ],
+   [
+    "Lentils case 119",
+    9277
+   ],
+   [
+    "Mushrooms case 120",
+    7618
+   ],
+   [
+    "Whole milk case 121",
+    6383
+   ],
+   [
+    "Rye bread case 122",
+    3013
+   ],
+   [
+    "Bananas case 123",
+    3710
+   ],
+   [
+    "Basmati rice case 124",
+    9282
+   ],
+   [
+    "Tomatoes case 125",
+    6132
+   ],
+   [
+    "Green tea case 126",
+    1988
+   ],
+   [
+    "Cheddar case 127",
+    2777
+   ],
+   [
+    "Free range eggs case 128",
+    1388
+   ],
+   [
+    "Pasta case 129",
+    6197
+   ],
+   [
+    "Chicken breast case 130",
+    9065
+   ],
+   [
+    "Dark chocolate case 131",
+    4775
+   ],
+   [
+    "Toothpaste case 132",
+    8952
+   ],
+   [
+    "Orange juice case 133",
+    8822
+   ],
+   [
+    "Paper towels case 134",
+    1289
+   ],
+   [
+    "Red onions case 135",
+    7703
+   ],
+   [
+    "Yoghurt case 136",
+    8711
+   ],
+   [
+    "Coffee beans case 137",
+    977
+   ],
+   [
+    "Salmon fillet case 138",
+    2879
+   ],
+   [
+    "Potatoes case 139",
+    622
+   ],
+   [
+    "Butter case 140",
+    7721
+   ],
+   [
+    "Peanuts case 141",
+    8396
+   ],
+   [
+    "Apple juice case 142",
+    4128
+   ],
+   [
+    "Shampoo case 143",
+    2865
+   ],
+   [
+    "Batteries case 144",
+    3280
+   ]
+  ],
+  "tooLong": true
+ },
+ {
+  "file": "07-faded-thermal.jpg",
+  "about": "Faded thermal paper",
+  "shape": "1500x2000",
+  "merchant": "CITY KIOSK",
+  "date": "2026-12-13",
+  "currency": "EUR",
+  "totalMinor": 8304,
+  "items": [
+   [
+    "Whole milk",
+    1077
+   ],
+   [
+    "Rye bread",
+    1309
+   ],
+   [
+    "Bananas",
+    837
+   ],
+   [
+    "Basmati rice",
+    529
+   ],
+   [
+    "Tomatoes",
+    487
+   ],
+   [
+    "Green tea",
+    912
+   ],
+   [
+    "Cheddar",
+    718
+   ],
+   [
+    "Free range eggs",
+    1382
+   ],
+   [
+    "Pasta",
+    1053
+   ]
+  ]
+ },
+ {
+  "file": "08-restaurant-tip.jpg",
+  "about": "Photo from an angle, with a tip",
+  "shape": "1800x2400",
+  "merchant": "TRATTORIA VERDE",
+  "date": "2026-12-12",
+  "currency": "EUR",
+  "totalMinor": 6050,
+  "items": [
+   [
+    "Mushroom risotto",
+    1650
+   ],
+   [
+    "Grilled sea bass",
+    2400
+   ],
+   [
+    "House wine",
+    700
+   ],
+   [
+    "Tiramisu",
+    750
+   ]
+  ],
+  "tax": 550
+ },
+ {
+  "file": "09-german-rabatt.jpg",
+  "about": "German: tax letters after prices, discount, cash and change",
+  "shape": "800x800",
+  "merchant": "Frischemarkt",
+  "date": "2026-12-11",
+  "currency": "EUR",
+  "totalMinor": 1300,
+  "items": [
+   [
+    "Vollmilch",
+    129
+   ],
+   [
+    "Bauernbrot",
+    349
+   ],
+   [
+    "Bergkäse",
+    599
+   ],
+   [
+    "Pfand",
+    25
+   ],
+   [
+    "Äpfel 1,2 kg",
+    298
+   ]
+  ],
+  "discount": 100
+ },
+ {
+  "file": "10-swiss-sport.jpg",
+  "about": "Apostrophe thousands, francs",
+  "shape": "860x559",
+  "merchant": "ALPENSPORT",
+  "date": "2026-12-10",
+  "currency": "CHF",
+  "totalMinor": 167940,
+  "items": [
+   [
+    "Ski set rental",
+    124000
+   ],
+   [
+    "Helmet",
+    18990
+   ],
+   [
+    "Goggles",
+    24950
+   ]
+  ]
+ },
+ {
+  "file": "11-india-gst.jpg",
+  "about": "Lakh grouping, two tax lines",
+  "shape": "860x688",
+  "merchant": "PATEL COMPUTERS",
+  "date": "2026-12-09",
+  "currency": "INR",
+  "totalMinor": 11563646,
+  "items": [
+   [
+    "Laptop 14 inch",
+    8499900
+   ],
+   [
+    "Docking station",
+    1249900
+   ],
+   [
+    "USB cable",
+    49900
+   ]
+  ],
+  "tax": 1763946
+ },
+ {
+  "file": "12-us-fuel-sideways.jpg",
+  "about": "Sideways photo, dollars, month name",
+  "shape": "1700x1600",
+  "merchant": "ROUTE 9 FUEL",
+  "date": "2026-12-08",
+  "currency": "USD",
+  "totalMinor": 4996,
+  "items": [
+   [
+    "Unleaded 11.2 gal",
+    3796
+   ],
+   [
+    "Car wash",
+    1200
+   ]
+  ]
+ },
+ {
+  "file": "13-dark-tilted.jpg",
+  "about": "Dark, tilted, slightly blurred",
+  "shape": "2000x2700",
+  "merchant": "NIGHT MARKET",
+  "date": "2026-12-07",
+  "currency": "EUR",
+  "totalMinor": 7901,
+  "items": [
+   [
+    "Whole milk",
+    136
+   ],
+   [
+    "Rye bread",
+    286
+   ],
+   [
+    "Bananas",
+    1157
+   ],
+   [
+    "Basmati rice",
+    414
+   ],
+   [
+    "Tomatoes",
+    853
+   ],
+   [
+    "Green tea",
+    1214
+   ],
+   [
+    "Cheddar",
+    619
+   ],
+   [
+    "Free range eggs",
+    685
+   ],
+   [
+    "Pasta",
+    1325
+   ],
+   [
+    "Chicken breast",
+    261
+   ],
+   [
+    "Dark chocolate",
+    595
+   ],
+   [
+    "Toothpaste",
+    356
+   ]
+  ]
+ },
+ {
+  "file": "14-electricity-bill.png",
+  "about": "Mostly text, one amount, a later payment date",
+  "shape": "1240x1754",
+  "merchant": "Rheinstrom",
+  "date": "2026-12-05",
+  "currency": "EUR",
+  "totalMinor": 7463,
+  "items": []
+ },
+ {
+  "file": "15-payment-screenshot-dark.png",
+  "about": "Phone screenshot, white on black",
+  "shape": "1080x2340",
+  "merchant": "Bright Dental",
+  "date": "2026-12-04",
+  "currency": "EUR",
+  "totalMinor": 12840,
+  "items": []
+ }
+]

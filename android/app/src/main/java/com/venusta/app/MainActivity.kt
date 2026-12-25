@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.venusta.app.data.PrivacyPreferences
@@ -54,7 +55,8 @@ class MainActivity : FragmentActivity() {
     private val nimbusLauncher: suspend (Intent) -> Intent? = { request ->
         pendingNimbusAccess?.complete(null)
         val answer = CompletableDeferred<Intent?>().also { pendingNimbusAccess = it }
-        nimbusAccess.launch(request)
+        // Never over another app: a wake-up that comes while the user is elsewhere waits until Venusta is back.
+        withResumed { nimbusAccess.launch(request) }
         answer.await()
     }
 

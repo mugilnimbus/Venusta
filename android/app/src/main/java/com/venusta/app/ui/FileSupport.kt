@@ -27,6 +27,15 @@ suspend fun readAttachment(context: Context, uri: Uri): Result<EntryAttachment> 
             }
         }
         val name = metadata?.first?.take(180)?.ifBlank { null } ?: "attachment-${UUID.randomUUID()}"
+        // A photo from a large camera sensor passes the limit; a smaller copy still shows every printed line.
+        if (resolver.getType(uri)?.startsWith("image/") == true && imageBytes(context, uri, metadata?.second) > MAX_ATTACHMENT_BYTES) {
+            val bytes = com.venusta.app.InvoiceImageReader(context).smallerCopy(uri)
+            require(bytes.size <= MAX_ATTACHMENT_BYTES) { "$name is larger than 5 MB" }
+            return@runCatching EntryAttachment(
+                UUID.randomUUID().toString(), name.substringBeforeLast('.') + ".jpg", "image/jpeg",
+                bytes.size.toLong(), Base64.getEncoder().encodeToString(bytes)
+            )
+        }
         metadata?.second?.let { require(it <= MAX_ATTACHMENT_BYTES) { "$name is larger than 5 MB" } }
         val bytes = resolver.openInputStream(uri)?.use { input ->
             val output = java.io.ByteArrayOutputStream()
@@ -47,6 +56,10 @@ suspend fun readAttachment(context: Context, uri: Uri): Result<EntryAttachment> 
         )
     }
 }
+
+/** The size of an image; a provider that does not state it is asked through its file. */
+private fun imageBytes(context: Context, uri: Uri, stated: Long?): Long =
+    stated ?: context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
 
 fun openAttachment(context: Context, attachment: EntryAttachment): Result<Unit> = runCatching {
     val safeName = attachment.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "attachment" }

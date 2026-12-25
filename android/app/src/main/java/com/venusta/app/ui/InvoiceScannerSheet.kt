@@ -59,7 +59,7 @@ fun InvoiceScannerSheet(
     val scanner = remember(context) { OnDeviceInvoiceScanner(context.applicationContext) }
     val runtimeAvailable = remember { AiRuntimeClient(context.applicationContext).isInstalled() }
     var sourceUri by draft.remember("sourceUri") { mutableStateOf<Uri?>(null) }
-    var cameraUri by draft.remember("cameraUri") { mutableStateOf<Uri?>(null) }
+    var cameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var analysis by draft.remember("analysis") { mutableStateOf<InvoiceAnalysis?>(null) }
     var account by draft.remember("account") { mutableStateOf(initialAccount ?: accounts.firstOrNull { it.active }?.id ?: DEFAULT_BANK_ACCOUNT_ID) }
     LaunchedEffect(initialAnalysis) {
@@ -102,6 +102,7 @@ fun InvoiceScannerSheet(
     }
 
     ProtectedEntrySheet(onDismiss, locked = busy) {
+        if (busy) KeepScreenOn()
         Column(Modifier.fillMaxWidth().fillMaxHeight(.96f).navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
             EntryEditorHeader("Scan invoice", draft, false, onDismiss, enabled = !busy)
             when {
@@ -138,21 +139,29 @@ fun InvoiceScannerSheet(
                                 val fallback = allowed.firstOrNull { it.equals("Other", true) } ?: allowed.first()
                                 changed.copy(lines = changed.lines.map { line ->
                                     if (allowed.any { it.equals(line.category, true) }) line
-                                    else line.copy(category = fallback, confidence = 0f, categoryReason = "Choose a category for this record type", source = CategorySuggestionSource.USER_REVIEW)
+                                    else line.copy(category = fallback, suggestedNewCategory = null, confidence = 0f, categoryReason = "Choose a category for this record type", source = CategorySuggestionSource.USER_REVIEW)
                                 })
                             }
                         },
                         onRescan = { analysis = null; sourceUri = null; error = null },
                         modifier = Modifier.weight(1f)
                     )
+                    // A new category is asked about as soon as the review opens; Save asks again when it was left open.
+                    val pending = InvoiceIntelligence.pendingCategory(current.lines)
+                    var askCategory by remember(pending) { mutableStateOf(true) }
+                    if (pending != null && askCategory) NewCategoryDialog(
+                        pending, current.lines.filter { it.suggestedNewCategory.equals(pending, true) }.map { it.description }, categories,
+                        onLater = { askCategory = false }
+                    ) { chosen -> analysis = current.copy(lines = InvoiceIntelligence.decideCategory(current.lines, pending, chosen)) }
                     HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
                     Button(
-                        enabled = current.balancesExactly && current.lines.isNotEmpty() && current.lines.all { it.amountMinor > 0 && it.category.isNotBlank() } &&
+                        enabled = current.balancesExactly && current.lines.isNotEmpty() && current.lines.all { it.amountMinor > 0 && it.category.isNotBlank() } && !current.totalUnconfirmed &&
                             current.suggestedRecordType in setOf(ScannedRecordType.EXPENSE, ScannedRecordType.INCOME),
                         onClick = {
                             // A second tap before the screen changes must not save the invoice twice.
                             if (busy) return@Button
+                            if (pending != null) { askCategory = true; return@Button }
                             val uri = sourceUri
                             busy = true
                             scope.launch {
@@ -170,12 +179,22 @@ fun InvoiceScannerSheet(
                     ) {
                         Icon(Icons.Default.CheckCircle, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (current.suggestedRecordType in setOf(ScannedRecordType.EXPENSE, ScannedRecordType.INCOME)) "Save one itemized ${current.suggestedRecordType.label.lowercase()}" else "Choose Expense or Income to save")
+                        Text(if (pending != null) "Choose the category for $pending" else if (current.suggestedRecordType in setOf(ScannedRecordType.EXPENSE, ScannedRecordType.INCOME)) "Save one itemized ${current.suggestedRecordType.label.lowercase()}" else "Choose Expense or Income to save")
                     }
                     Spacer(Modifier.height(8.dp))
                 }
             }
         }
+    }
+}
+
+/** Locking the phone stops the scan until it is unlocked, so the screen stays on while the invoice is read. */
+@Composable
+internal fun KeepScreenOn() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
 }
 
@@ -269,10 +288,10 @@ private fun ColumnScope.InvoiceSourceChooser(
             minLines = 2,
             modifier = Modifier.fillMaxWidth()
         )
-        ActionTile("Choose invoice image or PDF", "Open a photo or the first three pages of a PDF", Icons.Default.PhotoLibrary, onGallery)
+        ActionTile("Choose invoice image or PDF", "Open a photo or a PDF of up to $MAX_INVOICE_PDF_PAGES pages", Icons.Default.PhotoLibrary, onGallery)
         AppCard(Modifier.fillMaxWidth()) {
             Text("Review rule", fontWeight = FontWeight.Bold)
-            Text("Existing categories are preferred. The local model may suggest one new category only when none fits, but you must accept it. It can also suggest the record type; loans, subscriptions, and transfers must use their dedicated setup because their accounting is different.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Existing categories are preferred. When none fits, the local model suggests a new one and you accept it or choose another. It can also suggest the record type; loans, subscriptions, and transfers must use their dedicated setup because their accounting is different.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -370,7 +389,7 @@ private fun InvoiceReview(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Review recognised items", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("All items stay inside one payment. Review categories and explicitly accept any new-category suggestion.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("All items stay inside one payment. Check the amounts and categories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onRescan) { Text("Scan again") }
             }
@@ -401,6 +420,7 @@ private fun InvoiceReview(
                         source = CategorySuggestionSource.USER_REVIEW
                     )))
                 },
+                enabled = analysis.lines.size < InvoiceIntelligence.MAX_ITEMS,
                 modifier = Modifier.fillMaxWidth()
             ) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add missing item") }
         }
@@ -411,7 +431,7 @@ private fun InvoiceReview(
                     totalText,
                     {
                         totalText = it
-                        onAnalysis(analysis.copy(totalMinor = InvoiceIntelligence.parseAmountMinor(it)?.coerceAtLeast(0) ?: 0))
+                        onAnalysis(analysis.copy(totalMinor = InvoiceIntelligence.parseAmountMinor(it)?.coerceAtLeast(0) ?: 0, totalUnconfirmed = false))
                     },
                     label = { Text("Printed invoice total") }, prefix = { Text("$currencyCode ") },
                     supportingText = { Text("Correct this if OCR read the printed total incorrectly") },
@@ -424,10 +444,14 @@ private fun InvoiceReview(
                 }
                 val difference = analysis.totalMinor - analysis.allocatedMinor
                 Text(
-                    if (difference == 0L) "Balanced exactly. Ready to save." else "Difference: ${money(kotlin.math.abs(difference), currencyCode)}. Edit the item amounts until they equal the invoice total.",
-                    color = if (difference == 0L) IncomeGreen else MaterialTheme.colorScheme.error,
+                    if (analysis.totalMinor <= 0L) "No total was read. Enter it and add the items, or scan a sharper photo." else if (difference == 0L) (if (analysis.totalUnconfirmed) "Balanced exactly." else "Balanced exactly. Ready to save.") else "Difference: ${money(kotlin.math.abs(difference), currencyCode)}. Edit the item amounts until they equal the invoice total.",
+                    color = if (analysis.balancesExactly) IncomeGreen else MaterialTheme.colorScheme.error,
                     fontWeight = FontWeight.SemiBold
                 )
+                if (analysis.totalUnconfirmed) {
+                    Text("The total was missing or hard to read. Compare it with the invoice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    OutlinedButton(onClick = { onAnalysis(analysis.copy(totalUnconfirmed = false)) }, modifier = Modifier.fillMaxWidth()) { Text("The total is right") }
+                }
             }
         }
         if (analysis.warnings.isNotEmpty() || attachmentWarning != null) item {
@@ -485,13 +509,14 @@ private fun InvoiceLineEditor(
                 ExposedDropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
                     categories.forEach { category -> DropdownMenuItem(text = { Text(category) }, onClick = {
                         categoryMenu = false
-                        onChange(line.copy(category = category, confidence = 1f, categoryReason = "Confirmed during review", source = CategorySuggestionSource.USER_REVIEW))
+                        onChange(line.copy(category = category, suggestedNewCategory = null, confidence = 1f, categoryReason = "Confirmed during review", source = CategorySuggestionSource.USER_REVIEW))
                     }) }
                 }
             }
         }
         Text(
-            "${if (line.source == CategorySuggestionSource.ON_DEVICE_LLM) "Local model" else "Private matcher"} • ${(line.confidence * 100).toInt()}% • ${line.categoryReason}",
+            if (line.source == CategorySuggestionSource.USER_REVIEW) line.categoryReason
+            else "${if (line.source == CategorySuggestionSource.ON_DEVICE_LLM) "Local model" else "Private matcher"} • ${(line.confidence * 100).toInt()}% • ${line.categoryReason}",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         line.suggestedNewCategory?.let { suggestion ->
@@ -503,6 +528,29 @@ private fun InvoiceLineEditor(
             )
         }
     }
+}
+
+/** What the user is asked when the model names a category that does not exist: accept it, or choose an existing one. */
+@Composable
+internal fun NewCategoryQuestion(name: String, items: List<String>, categories: List<String>, enabled: Boolean = true, onChoose: (String) -> Unit) {
+    var choosing by remember(name) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "No category fits " + (if (items.isEmpty()) "this entry" else items.take(3).joinToString() + if (items.size > 3) " and ${items.size - 3} more" else "") + ". Add “$name”, or choose one you already have?",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Button(onClick = { onChoose(name) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Add “$name”") }
+        OutlinedButton(onClick = { choosing = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Choose existing") }
+    }
+    if (choosing) ChoicePickerSheet("Category", remember(categories) { categoryChoices(categories) }, null, emptyList(), onDismiss = { choosing = false }) { choosing = false; onChoose(it.id) }
+}
+
+@Composable
+private fun NewCategoryDialog(name: String, items: List<String>, categories: List<String>, onLater: () -> Unit, onChoose: (String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onLater, title = { Text("New category?") }, confirmButton = {},
+        text = { NewCategoryQuestion(name, items, categories, onChoose = onChoose) }
+    )
 }
 
 internal fun createInvoiceCaptureUri(context: android.content.Context): Uri {

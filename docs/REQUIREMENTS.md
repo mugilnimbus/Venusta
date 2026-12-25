@@ -69,7 +69,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AC-008.2 | US-008 | A settlement | It is saved | It posts to the chosen account (`PaymentScheduleTest.kt`: settlementPostsToTheChosenOwnedAccount) |
 | AC-008.3 | US-008 | A user in two groups | They invite someone to one group | Only that group is shared (`sync/GroupSyncIsolationTest.kt`: invitePreparationSelectsOnlyRequestedGroup) |
 | AC-008.4 | US-008 | A change to a group the user is not in | It is pushed | The server refuses it with NOT_GROUP_MEMBER (`Application.kt`, `NOT_GROUP_MEMBER`; no test) |
-| AC-009.1 | US-009 | An invoice photo | It is read | Items use existing categories and add up to the total (`InvoiceIntelligenceTest.kt`: invoice items use only existing categories and reconcile to total) |
+| AC-009.1 | US-009 | An invoice photo | It is read | Items use existing categories, or one the user accepted, and add up to the total (`InvoiceIntelligenceTest.kt`: invoice items use only existing categories and reconcile to total; `NewCategoryTest.kt`) |
 | AC-009.2 | US-009 | A model reading and an OCR reading | Their totals differ | The card is flagged for review (`InvoiceParserFixesTest.kt`: cross check marks agreeing totals and flags different ones) |
 | AC-010.1 | US-010 | A question | The assistant answers | Every amount comes from a Finance tool (`FinanceAssistantTest.kt`: system prompt is compact and delegates all finance facts) |
 | AC-010.2 | US-010 | A wrong tool call | The model sends it | The model gets the exact mistake and may retry in the same session (`FinanceAssistantTest.kt`: tool mismatch feedback names the mistake and exact correction) |

@@ -7,6 +7,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.LocalBar
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -167,7 +172,13 @@ internal fun CategoryBadge(icon: ImageVector, tint: Color = VenustaVisuals.accen
 internal fun categoryIcon(category: String): ImageVector {
     val c = category.lowercase()
     return when {
-        listOf("food", "restaurant", "dining", "lunch", "dinner", "cafe", "coffee").any { it in c } -> Icons.Default.Restaurant
+        // "Personal care" contains "car", so it comes before transport.
+        listOf("personal care", "toiletr", "beauty").any { it in c } -> Icons.Default.Spa
+        listOf("alcohol", "beer", "wine").any { it in c } -> Icons.Default.LocalBar
+        listOf("household", "cleaning").any { it in c } -> Icons.Default.CleaningServices
+        listOf("kids", "child", "baby").any { it in c } -> Icons.Default.ChildCare
+        c == "pets" || c.startsWith("pet ") -> Icons.Default.Pets
+        listOf("food", "restaurant", "eating", "dining", "lunch", "dinner", "cafe", "coffee").any { it in c } -> Icons.Default.Restaurant
         listOf("grocer", "supermarket").any { it in c } -> Icons.Default.LocalGroceryStore
         listOf("transport", "taxi", "fuel", "car", "train", "bus").any { it in c } -> Icons.Default.DirectionsCar
         listOf("travel", "flight", "hotel", "trip").any { it in c } -> Icons.Default.Flight

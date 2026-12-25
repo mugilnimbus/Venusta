@@ -47,6 +47,7 @@ fun TransactionsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<FinanceActivity?>(null) }
     var selectedActivity by remember { mutableStateOf<FinanceActivity?>(null) }
+    val today = LocalToday.current
     val allItems = remember(state) { financeActivity(state) }
     val items = allItems
         .filter { item ->
@@ -92,7 +93,7 @@ fun TransactionsScreen(
             items.groupBy { LocalDate.ofEpochDay(it.epochDay) }.forEach { (date, dayItems) ->
                 item(key = "heading-$date") {
                     Text(
-                        when (date) { LocalDate.now() -> "Today"; LocalDate.now().minusDays(1) -> "Yesterday"; else -> date.toString() },
+                        when (date) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> date.toString() },
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

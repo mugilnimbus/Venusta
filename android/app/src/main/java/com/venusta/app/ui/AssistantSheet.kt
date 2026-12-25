@@ -149,6 +149,9 @@ fun FinanceAssistantSheet(
     /** Opens the normal editor on a change card's proposed entry or transfer. */
     onEditChange: (AssistantEntryDraft) -> Unit = {},
     onDraftAccount: (draftId: String, accountId: String) -> Unit = { _, _ -> },
+    onDraftCategory: (draftId: String, proposal: String, chosen: String) -> Unit = { _, _, _ -> },
+    expenseCategories: List<String> = emptyList(),
+    incomeCategories: List<String> = emptyList(),
     onEditSaved: (SavedRecordRef) -> Unit = {},
     /** Puts back what an assistant change did, named by the chat message that reported it. */
     onUndo: (String) -> Unit = {},
@@ -161,7 +164,7 @@ fun FinanceAssistantSheet(
     var photoMenu by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
         val uri = cameraUri
         if (captured && uri != null) onPhoto(uri)
@@ -406,7 +409,9 @@ fun FinanceAssistantSheet(
                     EntryDraftCard(
                         draft, currencyCode, accounts, state.busy,
                         onSave = { onConfirm(draft.id) }, onReview = { onReview(draft) }, onCancel = { onCancel(draft.id) },
-                        onAccount = { onDraftAccount(draft.id, it) }
+                        onAccount = { onDraftAccount(draft.id, it) },
+                        categories = if (draft.type == com.venusta.app.data.TransactionType.INCOME) incomeCategories else expenseCategories,
+                        onCategory = { proposal, chosen -> onDraftCategory(draft.id, proposal, chosen) }
                     )
                 }
                 if (state.partial.isNotBlank() || state.busy) item(key = "working") {
@@ -605,7 +610,9 @@ private fun EntryDraftCard(
     onSave: () -> Unit,
     onReview: () -> Unit,
     onCancel: () -> Unit,
-    onAccount: (String) -> Unit
+    onAccount: (String) -> Unit,
+    categories: List<String>,
+    onCategory: (proposal: String, chosen: String) -> Unit
 ) {
     var accountMenu by remember { mutableStateOf(false) }
     Column(
@@ -645,7 +652,7 @@ private fun EntryDraftCard(
                 AssistantEntryKind.LOAN_PAYMENT -> draft.loanPayment?.let { DetailRow("Loan with", it.counterparty) }
                 AssistantEntryKind.INVESTMENT -> draft.investment?.let { DetailRow("Investment", it.name) }
                 AssistantEntryKind.TRANSFER -> Unit // "To" follows the From account below.
-                else -> DetailRow("Category", draft.category)
+                else -> DetailRow("Category", draft.suggestedNewCategory?.let { "$it (new)" } ?: draft.category)
             }
             DetailRow("Date", draft.date.toString())
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -683,13 +690,18 @@ private fun EntryDraftCard(
                 Text("Check first", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 draft.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
             }
+            draft.pendingCategory?.let { name ->
+                NewCategoryQuestion(
+                    name, draft.lines.filter { it.suggestedNewCategory.equals(name, true) }.map { it.description }, categories, enabled = !busy
+                ) { onCategory(name, it) }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GradientButton("Save", onClick = onSave, enabled = draft.canSaveDirectly && !busy)
                 OutlinedButton(onClick = onReview, enabled = !busy) { Text("Review and edit") }
                 TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
             }
             if (!draft.canSaveDirectly) Text(
-                "Open Review to check the details before saving.",
+                if (draft.pendingCategory != null) "Choose the category before saving." else "Open Review to check the details before saving.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

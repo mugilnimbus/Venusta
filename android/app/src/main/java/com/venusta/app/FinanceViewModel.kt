@@ -219,6 +219,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         assistant.entrySaved(before, draft, true, listOfNotNull("Saved after your review.", detail).joinToString(" "))
     }
 
+    fun changeAssistantDraftCategory(draftId: String, proposal: String, chosen: String) = assistant.changeDraftCategory(draftId, proposal, chosen)
+
     fun changeAssistantDraftAccount(draftId: String, accountId: String) {
         val account = state.value.financialAccounts.firstOrNull { it.id == accountId && it.active } ?: return
         assistant.changeDraftAccount(draftId, account.id, account.name)
@@ -271,8 +273,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             minuteOfDay = minuteOfDay?.takeIf { it in 0..1439 },
             paymentMethod = paymentMethod.trim().take(80)
         )
-        repository.update(listOf(FinanceRepository.upsert("TRANSACTION", item.id, "PERSONAL", "SELF", json.encodeToString(item)))) {
-            it.copy(transactions = listOf(item) + it.transactions.filterNot { existing -> existing.id == item.id })
+        val added = state.value.newCategories(item)
+        repository.update(added.map(::categoryOperation) + FinanceRepository.upsert("TRANSACTION", item.id, "PERSONAL", "SELF", json.encodeToString(item))) {
+            it.copy(categories = it.categories + added, transactions = listOf(item) + it.transactions.filterNot { existing -> existing.id == item.id })
         }
         syncManager.schedule()
     }
@@ -315,10 +318,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             paymentMethod = paymentMethod.trim().take(80)
         )
         val operation = FinanceRepository.upsert("TRANSACTION", item.id, "PERSONAL", "SELF", json.encodeToString(item))
-        repository.update(listOf(operation)) { current -> current.copy(transactions = listOf(item) + current.transactions) }
+        val added = state.value.newCategories(item)
+        repository.update(added.map(::categoryOperation) + operation) { current ->
+            current.copy(categories = current.categories + added, transactions = listOf(item) + current.transactions)
+        }
         syncManager.schedule()
         return 1
     }
+
+    private fun categoryOperation(category: LedgerCategory) =
+        FinanceRepository.upsert("CATEGORY", category.id, "PERSONAL", "SELF", json.encodeToString(category))
 
     fun deleteTransaction(id: String) {
         assistant.recordEdited(id)

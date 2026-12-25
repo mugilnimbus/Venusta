@@ -62,7 +62,9 @@ data class FinanceFact(
     val searchableTerms: Set<String> = emptySet(),
     val evidenceRecordIds: List<CanonicalId> = emptyList(),
     /** The record behind this fact, such as "transfer:ID", which the assistant quotes to edit or delete it. */
-    val sourceRef: String = ""
+    val sourceRef: String = "",
+    /** What the user wrote about the record, as they wrote it. */
+    val note: String = ""
 ) {
     init {
         require(evidenceJournalEntryIds.isNotEmpty() || evidenceRecordIds.isNotEmpty()) {

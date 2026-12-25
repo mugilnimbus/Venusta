@@ -60,8 +60,22 @@ data class AssistantEntryDraft(
     /** An edit, a delete or another record kind, shown as a before → after card. */
     val change: AssistantRecordChange? = null,
     /** A basic app setting; it is applied at once, with Undo, and never shown as a card. */
-    val setting: AssistantSettingChange? = null
+    val setting: AssistantSettingChange? = null,
+    /** A category that does not exist yet, named by the model. The user accepts it or chooses another before saving. */
+    val suggestedNewCategory: String? = null
 ) {
+    val pendingCategory: String? get() = suggestedNewCategory ?: InvoiceIntelligence.pendingCategory(lines)
+
+    /** The card with the user's answer to [pendingCategory]. */
+    fun withCategory(proposal: String, chosen: String): AssistantEntryDraft {
+        if (lines.isEmpty()) return copy(category = chosen, suggestedNewCategory = null)
+        val decided = InvoiceIntelligence.decideCategory(lines, proposal, chosen)
+        return copy(
+            lines = decided, analysis = analysis?.copy(lines = decided),
+            category = decided.map { it.category }.distinctBy { it.lowercase() }.singleOrNull() ?: "Mixed"
+        )
+    }
+
     val kind: AssistantEntryKind get() = when {
         change != null -> AssistantEntryKind.CHANGE
         setting != null -> AssistantEntryKind.SETTING
@@ -77,7 +91,7 @@ data class AssistantEntryDraft(
      * One tap saves only a clean entry; anything Finance is unsure about needs the full review screen.
      * A photo also needs two independent reads (vision model and OCR) that found the same total.
      */
-    val canSaveDirectly: Boolean get() = if (change != null || setting != null) warnings.isEmpty() else warnings.isEmpty() && amountMinor > 0 && accountId.isNotBlank() && accountId != toAccountId &&
+    val canSaveDirectly: Boolean get() = if (change != null || setting != null) warnings.isEmpty() else warnings.isEmpty() && pendingCategory == null && amountMinor > 0 && accountId.isNotBlank() && accountId != toAccountId &&
         (lines.isEmpty() || lines.sumOf { it.amountMinor } == amountMinor) &&
         (source != AssistantEntrySource.PHOTO || totalCrossChecked)
 }
@@ -105,8 +119,8 @@ internal fun entryDescription(draft: AssistantEntryDraft, money: (Long) -> Strin
             (if (investment.investmentId == null) "a new investment, ${investment.name}, with " else "money into ${investment.name}: ") + "$amount from ${draft.accountName}"
         }
         AssistantEntryKind.TRANSFER -> "a transfer of $amount from ${draft.accountName} to ${draft.toAccountName}"
-        AssistantEntryKind.INCOME -> "income of $amount · ${draft.category} · ${draft.accountName}"
-        AssistantEntryKind.EXPENSE -> "an expense of $amount · ${draft.category} · ${draft.accountName}"
+        AssistantEntryKind.INCOME -> "income of $amount · ${draft.suggestedNewCategory?.let { "$it (new)" } ?: draft.category} · ${draft.accountName}"
+        AssistantEntryKind.EXPENSE -> "an expense of $amount · ${draft.suggestedNewCategory?.let { "$it (new)" } ?: draft.category} · ${draft.accountName}"
         AssistantEntryKind.CHANGE -> draft.change!!.let { "${it.title.lowercase()}: ${it.subject}" }
         AssistantEntryKind.SETTING -> draft.setting!!.let { "${it.label}: ${it.after}" }
     } + if (draft.kind in setOf(AssistantEntryKind.LOAN, AssistantEntryKind.CHANGE, AssistantEntryKind.SETTING)) "" else " · ${draft.date}"

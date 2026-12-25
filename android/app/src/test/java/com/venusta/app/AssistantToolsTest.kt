@@ -49,6 +49,117 @@ class AssistantToolsTest {
         }
     }
 
+    /** A day in the middle of a month, so each range below is known. */
+    private fun find(args: String): JSONObject {
+        val day = LocalDate.of(2026, 12, 15)
+        return JSONObject(FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state }, { day }).execute("c", "find_activity", JSONObject(args)).resultJson)
+    }
+    private fun range(args: String) = find(args).getJSONObject("data").getJSONObject("range").let { it.getString("start") to it.getString("endInclusive") }
+
+    @Test
+    fun datesNextToAPeriodAreUnderstood() {
+        val month = "2026-12-01" to "2026-12-15"
+        assertEquals(month, range("""{"period":"THIS_MONTH","start":"2026-12-15"}"""))
+        assertEquals(month, range("""{"period":"THIS_MONTH","end":"2026-12-15"}"""))
+        assertEquals(month, range("""{"period":"THIS_MONTH","start":"2026-11-15","end":"2026-12-15"}"""))
+        assertEquals("2026-12-10" to "2026-12-15", range("""{"period":"THIS_MONTH","start":"2026-12-10"}"""))
+        assertEquals("2026-12-15" to "2026-12-15", range("""{"period":"TODAY"}"""))
+    }
+
+    @Test
+    fun datesOutsideThePeriodAreStillRefused() {
+        val error = find("""{"period":"LAST_MONTH","start":"2026-12-05","end":"2026-12-10"}""").getJSONObject("error")
+        assertEquals("CONFLICTING_DATES", error.getString("code"))
+        assertEquals("Send only period, or only start and end.", error.getString("correction"))
+        assertEquals("ERROR", find("""{"end":"2026-12-10"}""").getString("status"))
+    }
+
+    @Test
+    fun theLargestEntryCanComeFirst() {
+        // The newest entries hide an old big one behind the limit of ten.
+        val state = ledger().let { it.copy(transactions = it.transactions + Transaction("big", 900_000, TransactionType.EXPENSE, "Bills", bank, today.minusDays(40).toEpochDay(), note = "")) }
+        fun first(args: String) = run(state, "find_activity", args).getJSONObject("data").getJSONArray("entries").getJSONObject(0).toString()
+        first("""{"kind":"spending","sort":"largest"}""").let { assertTrue(it, it.contains("transaction:big")) }
+        assertFalse(first("""{"kind":"spending"}""").contains("transaction:big"))
+        assertEquals("ERROR", run(state, "find_activity", """{"sort":"colour"}""").getString("status"))
+    }
+
+    @Test
+    fun entriesLoansAndBillsShowTheUsersNotes() {
+        val entry = find("""{"kind":"spending","period":"THIS_MONTH","sort":"largest"}""").getJSONObject("data").getJSONArray("entries").getJSONObject(0)
+        assertEquals("Rent", entry.getString("note"))
+        // An entry without a note has no field for it.
+        assertFalse(find("""{"kind":"income","period":"THIS_MONTH"}""").getJSONObject("data").getJSONArray("entries").getJSONObject(0).has("note"))
+        val base = com.venusta.app.eval.EvalLedger.state
+        val state = base.copy(
+            loans = base.loans.map { it.copy(note = "For the\n car") },
+            loanPayments = listOf(LoanPayment("pay", "loan-a", 1_000, 1_000, 0, bank, LocalDate.of(2026, 12, 3).toEpochDay(), note = "First part")),
+            scheduledPayments = base.scheduledPayments.map { it.copy(note = "Family plan") }
+        )
+        assertEquals("For the car", run(state, "get_details", """{"area":"loans"}""").getJSONObject("data").getJSONArray("loans").getJSONObject(0).getString("note"))
+        assertEquals("Family plan", run(state, "get_details", """{"area":"schedules"}""").getJSONObject("data").getJSONArray("schedules").getJSONObject(0).getString("note"))
+        // Only the user's words, not the text that Venusta generates for reports.
+        val loanNotes = run(state, "find_activity", """{"kind":"loan"}""").getJSONObject("data").getJSONArray("entries")
+            .let { list -> (0 until list.length()).map { list.getJSONObject(it).getString("note") }.toSet() }
+        assertEquals(setOf("For the car", "First part"), loanNotes)
+    }
+
+    @Test
+    fun longNotesStillFitTheSmallestContext() {
+        val state = ledger().let { it.copy(transactions = it.transactions.map { t -> t.copy(note = "long words ".repeat(100)) }) }
+        val limit = assistantToolResultLimit(4_096, 384, FinanceAssistantTools.systemPrompt().length + 200)
+        val size = FinanceAssistantTools({ state }).execute("c", "find_activity", JSONObject()).resultJson.length
+        assertTrue("$size characters, limit $limit", size <= limit)
+    }
+
+    @Test
+    fun aPersonWithALoanIsNotAnAccount() {
+        fun call(name: String, args: String) = JSONObject(FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state }).execute("c", name, JSONObject(args)).resultJson)
+        val error = call("add_transfer", """{"amount":100,"from":"Bank","to":"A"}""").getJSONObject("error")
+        assertEquals("WRONG_TOOL", error.getString("code"))
+        assertTrue(error.getString("correction").contains("add_loan_payment"))
+        // One letter no longer matches every name that contains it.
+        assertEquals("NOT_FOUND", call("find_activity", """{"account":"a"}""").getJSONObject("error").getString("code"))
+    }
+
+    @Test
+    fun aDetailThatOnlyTheUserKnowsMayBeAskedFor() {
+        fun retryable(name: String, args: String) = JSONObject(FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state }).execute("c", name, JSONObject(args)).resultJson).getBoolean("retryable")
+        assertFalse(retryable("add_loan", """{"amount":200,"direction":"BORROWED","person":"Mom","account":"Bank"}"""))
+        assertFalse(retryable("add_expense", """{"category":"Food","account":"Cash"}"""))
+        assertTrue(retryable("add_expense", """{"amount":5,"account":"Cash"}"""))
+    }
+
+    @Test
+    fun aLoanSaysInWordsWhoOwesWhom() {
+        val day = LocalDate.of(2026, 12, 15)
+        val loans = JSONObject(FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state }, { day }).execute("c", "get_details", JSONObject("""{"area":"loans"}""")).resultJson)
+            .getJSONObject("data").getJSONArray("loans")
+        val said = (0 until loans.length()).map { loans.getJSONObject(it).getString("summary") }
+        assertTrue(said.toString(), "The user borrowed from A. The user owes A EUR 400.00. The user pays next on 2027-05-20." in said)
+        assertTrue(said.toString(), "The user lent to Sam. Sam owes the user EUR 50.00. Sam pays next on 2027-01-01." in said)
+    }
+
+    @Test
+    fun anAccountLookedUpAsACardPointsToItsBalance() {
+        val error = run(com.venusta.app.eval.EvalLedger.large, "get_details", """{"area":"cards","name":"Wallet 33"}""").getJSONObject("error")
+        assertEquals("WRONG_TOOL", error.getString("code"))
+        assertTrue(error.getString("correction").contains("area=status"))
+        assertEquals("NOT_FOUND", run(com.venusta.app.eval.EvalLedger.large, "get_details", """{"area":"cards","name":"Nowhere"}""").getJSONObject("error").getString("code"))
+    }
+
+    @Test
+    fun allMeansNoFilter() {
+        val all = find("""{"kind":"spending","period":"THIS_MONTH"}""").getJSONObject("data").toString()
+        assertEquals(all, find("""{"kind":"spending","period":"THIS_MONTH","account":"all","category":"All"}""").getJSONObject("data").toString())
+        assertEquals("ERROR", find("""{"account":"Nowhere"}""").getString("status"))
+    }
+
+    @Test
+    fun meIsTheUserAndNotALoanName() {
+        assertEquals("OK", JSONObject(FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state }).execute("c", "get_details", JSONObject("""{"area":"loans","name":"me"}""")).resultJson).getString("status"))
+    }
+
     @Test
     fun aGroupNamedPersonalDoesNotAbsorbPersonalRecords() {
         val entries = run(ledger(groupName = "Personal"), "query_activity", """{"types":["SHARED_EXPENSE"],"limit":25}""")
@@ -73,10 +184,8 @@ class AssistantToolsTest {
     }
 
     @Test
-    fun entriesLeaveOutZeroAmountsAndNotes() {
-        val text = run(ledger(), "query_activity").toString()
-        assertFalse(text.contains("INR 0.00"))
-        assertFalse(text.contains("Synthetic entry"))
+    fun entriesLeaveOutZeroAmounts() {
+        assertFalse(run(ledger(), "query_activity").toString().contains("INR 0.00"))
     }
 
     @Test

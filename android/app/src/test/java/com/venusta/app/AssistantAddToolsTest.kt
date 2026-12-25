@@ -113,6 +113,20 @@ class AssistantAddToolsTest {
         assertFalse(message, "saved." in message.lowercase())
     }
 
+    @Test
+    fun anAmountTheUserNeverGaveIsNotPutOnACard() = runBlocking {
+        val invented = """{"type":"tool_call","id":"1","name":"add_expense","arguments":{"amount":1,"category":"Food","account":"Cash"}}"""
+        val asked = AssistantTurnRunner(tools, 6, 20_000).run(
+            ScriptedSession(invented, """{"type":"clarification","message":"How much was it?"}""", """{"type":"clarification","message":"How much was it?"}"""),
+            "{}", "I spent money on coffee", "c")
+        assertTrue(asked is AssistantTurnOutcome.Clarification)
+        // An amount in words is accepted at once.
+        val words = """{"type":"tool_call","id":"1","name":"add_expense","arguments":{"amount":25,"category":"Food","account":"Cash"}}"""
+        val entry = AssistantTurnRunner(tools, 6, 20_000).run(
+            ScriptedSession(words, """{"type":"final","message":"Ready"}"""), "{}", "Dinner was twenty five euros", "c") as AssistantTurnOutcome.Entries
+        assertEquals(2_500L, entry.drafts.single().amountMinor)
+    }
+
     /** Replies with the given model outputs in order. */
     private class ScriptedSession(vararg replies: String) : AiInferenceSession {
         private val queue = ArrayDeque(replies.toList())

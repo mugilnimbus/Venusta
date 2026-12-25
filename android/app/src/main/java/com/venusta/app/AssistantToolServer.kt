@@ -21,7 +21,7 @@ class AssistantToolServer(private val tools: FinanceAssistantTools) {
         private const val TEXT = """{"type":"string"}"""
         private const val AMOUNT = """{"type":"number"}"""
         /** The model picks a category itself; asking the user for one costs a turn. A missing one gets the list back. */
-        private const val CATEGORY = """{"type":"string","description":"Pick the closest from the ledger overview yourself; never ask."}"""
+        private const val CATEGORY = """{"type":"string","description":"If the user names a category, send exactly that name, also when it is new. Otherwise pick the closest from the ledger overview yourself; never ask. Meals, coffee and snacks out are Eating out; Food is groceries. If only Other would fit, send a short new name instead, such as Music."}"""
         private const val DATE = """{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}"""
 
         private fun oneOf(vararg values: String) = """{"type":"string","enum":[${values.joinToString(",") { JSONObject.quote(it) }}]}"""
@@ -40,7 +40,7 @@ class AssistantToolServer(private val tools: FinanceAssistantTools) {
                 "amount" to AMOUNT, "category" to CATEGORY, "account" to TEXT, "date" to DATE, "note" to TEXT)),
             tool("add_transfer", "Money moved between the user's own accounts.", arguments(listOf("amount", "from", "to"),
                 "amount" to AMOUNT, "from" to TEXT, "to" to TEXT, "date" to DATE, "note" to TEXT)),
-            tool("add_loan", "A loan. BORROWED: the user must repay. LENT: the user is owed. Needs months or due; if both are unknown, ask.",
+            tool("add_loan", "A loan. BORROWED: the user got money from the person and must repay. LENT: the user gave money and is owed. Needs months or due; if both are unknown, ask.",
                 arguments(listOf("direction", "person", "amount"),
                     "direction" to oneOf("BORROWED", "LENT"), "person" to TEXT, "amount" to AMOUNT, "account" to TEXT, "date" to DATE,
                     "months" to """{"type":"integer"}""", "due" to DATE, "note" to TEXT)),
@@ -60,19 +60,19 @@ class AssistantToolServer(private val tools: FinanceAssistantTools) {
                 "category" to TEXT, "account" to TEXT, "note" to TEXT)),
             tool("set_budget", "A monthly spending limit for a category.", arguments(listOf("category", "amount"),
                 "category" to TEXT, "amount" to AMOUNT)),
-            tool("find_activity", "Past entries and totals. text matches words or an exact amount. Each entry has a ref.",
+            tool("find_activity", "Past entries and totals. text matches words or an exact amount. sort=largest puts the biggest entry first. Each entry has a ref; its note is the user's own words about it.",
                 arguments(emptyList(),
-                    "period" to oneOf("THIS_MONTH", "LAST_MONTH", "LAST_30_DAYS", "THIS_YEAR"), "start" to TEXT, "end" to TEXT,
+                    "period" to oneOf("TODAY", "THIS_MONTH", "LAST_MONTH", "LAST_30_DAYS", "THIS_YEAR"), "start" to TEXT, "end" to TEXT,
                     "kind" to oneOf("spending", "income", "transfer", "loan", "investment"), "category" to TEXT, "account" to TEXT,
-                    "text" to TEXT, "group_by" to oneOf("category", "account", "month"))),
-            tool("get_details", "Details of one area. status has balances, totals and what is due.",
+                    "text" to TEXT, "group_by" to oneOf("category", "account", "month"), "sort" to oneOf("newest", "largest"))),
+            tool("get_details", "Details of one area. status: balances, totals and what is due. loans: who owes whom, how much and when. schedules: the next payment dates. name: one person or item; leave it out for all.",
                 arguments(listOf("area"),
                     "area" to oneOf("status", "loans", "cards", "schedules", "investments", "groups", "budgets", "settings"), "name" to TEXT)),
             tool("edit_entry", "Change a saved entry. Send its ref and only the fields that change.",
                 arguments(listOf("ref"),
                     "ref" to TEXT, "amount" to AMOUNT, "category" to TEXT, "account" to TEXT, "date" to DATE, "note" to TEXT, "title" to TEXT,
                     "from" to TEXT, "to" to TEXT, "person" to TEXT, "paid_by" to TEXT, "active" to """{"type":"boolean"}""")),
-            tool("delete_entry", "Delete a saved entry by its ref. The card asks the user, so never ask first.",
+            tool("delete_entry", "Delete a saved entry by its ref; find it with find_activity first. The card asks the user, so never ask first.",
                 arguments(listOf("ref"), "ref" to TEXT)),
             tool("change_setting", "Change a setting. A home panel setting takes on or off.",
                 arguments(listOf("setting", "value"),

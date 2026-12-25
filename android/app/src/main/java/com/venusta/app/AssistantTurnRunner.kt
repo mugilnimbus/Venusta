@@ -148,6 +148,7 @@ class AssistantTurnRunner(
         val toolResults = StringBuilder()
         var awaitingToolCorrection = false
         var auditedUngroundedFinal = false
+        var questionedAmount = false
         val drafts = mutableListOf<AssistantEntryDraft>()
         val preparedCalls = mutableSetOf<String>()
         fun entries(question: String? = null): AssistantTurnOutcome {
@@ -204,7 +205,16 @@ class AssistantTurnRunner(
                     if (drafts.isNotEmpty() && !preparedCalls.add(directive.name + directive.arguments)) return entries()
                     listener.onTrace("Tool", "${directive.name} ${directive.arguments.toString().take(200)}")
                     listener.onToolCall(directive.name, directive.arguments)
-                    val result = withContext(Dispatchers.IO) { tools.execute(conversationId, directive.name, directive.arguments, toolSet) }
+                    val result = withContext(Dispatchers.IO) {
+                        if (!questionedAmount && amountNeverGiven(directive, userText)) {
+                            questionedAmount = true
+                            AssistantToolResult(assistantToolError(
+                                directive.name, "AMOUNT_NOT_GIVEN", "The user's message has no amount.",
+                                "Never invent an amount. If the user gave it in words or earlier in this chat, send the same call again. Otherwise ask the user how much it was.",
+                                retryable = false
+                            ).toString(), authoritative = false)
+                        } else tools.execute(conversationId, directive.name, directive.arguments, toolSet)
+                    }
                     val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
                     val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                     val draft = result.draft?.takeIf { status == "OK" }
@@ -236,7 +246,18 @@ class AssistantTurnRunner(
         error("The assistant exceeded the safe tool-call limit")
     }
 
+    /** An add call whose amount is neither in this message nor on an earlier card of this chat. */
+    private fun amountNeverGiven(call: AssistantModelDirective.ToolCall, userText: String): Boolean =
+        call.name.startsWith("add_") && call.arguments.has("amount") && userText.none(Char::isDigit) && !numberWord.containsMatchIn(userText) &&
+            !tools.wasPrepared(call.arguments.opt("amount").toString())
+
     private companion object {
+        /** Amounts in words, English and German. "One" is left out: "one coffee" is not an amount. */
+        val numberWord = Regex(
+            "\\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|" +
+                "zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\\w+zehn|\\w*(zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig|hundert|tausend))\\b",
+            RegexOption.IGNORE_CASE
+        )
         /** Cards one message can prepare; more is almost certainly a loop. */
         const val MAX_ENTRIES_PER_TURN = 8
     }

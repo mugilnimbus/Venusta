@@ -352,6 +352,10 @@ class FinanceAssistantController(
         })
     }
 
+    fun changeDraftCategory(draftId: String, proposal: String, chosen: String) {
+        _state.value = _state.value.copy(entryDrafts = _state.value.entryDrafts.map { if (it.id == draftId) it.withCategory(proposal, chosen) else it })
+    }
+
     /** Cancels one card, or every card and any pending action when [draftId] is null. */
     fun cancelPending(draftId: String? = null) {
         val before = _state.value.entryDrafts
@@ -380,7 +384,7 @@ class FinanceAssistantController(
                 val scanMode = if (runtime.isInstalled()) InvoiceScanMode.LOCAL_VISION_AI else mode
                 OnDeviceInvoiceScanner(appContext).scan(
                     uri, categories, financeState.categoryHistoryExamples(), scanMode,
-                    crossCheck = true, currencyCode = financeState.currencyCode
+                    currencyCode = financeState.currencyCode
                 ) { progress ->
                     _state.value = _state.value.copy(progressLabel = progress.stage.title)
                 }.onSuccess { analysis ->
@@ -458,7 +462,9 @@ class FinanceAssistantController(
             transcript = transcript
         )
         // The phone's model gets the core tools; the server's model gets every tool.
+        // Nimbus AI holds back room for the reply in its context; the assistant's own reply limit keeps that small.
         val onDeviceConfig = assistantNativeSessionConfig(config, settings, overview, AssistantToolSet.CORE)
+            .copy(maxOutputTokens = settings.maxOutputTokens)
         val serverConfig = assistantNativeSessionConfig(config, settings, overview, AssistantToolSet.FULL)
         var toolSet = AssistantToolSet.FULL
         val opened = when (settings.inferenceLocation) {
@@ -511,6 +517,10 @@ class FinanceAssistantController(
         return opened.also {
             inferenceSession = it
             sessionToolSet = toolSet
+            // Nimbus AI sets the context size, not the app's setting; show the real one from the start.
+            if (!sessionOnServer && it.contextLimit > 0) {
+                _state.value = _state.value.copy(telemetry = _state.value.telemetry.copy(contextLimit = it.contextLimit))
+            }
             if (overview != null) {
                 overviewSession = it
                 overviewSent = overview
@@ -540,7 +550,11 @@ class FinanceAssistantController(
         val settings = _state.value.settings
         val runner = AssistantTurnRunner(
             tools, settings.maxToolCalls,
-            assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length),
+            // The real window, less the reply room, the prompt and the tool definitions that every request carries.
+            assistantToolResultLimit(
+                session.contextLimit.takeIf { it > 0 } ?: settings.contextTokens, settings.maxOutputTokens,
+                settings.systemPrompt.length + AssistantToolServer.responsesTools(AssistantToolServer.definitions(sessionToolSet)).length
+            ),
             sessionToolSet
         )
         // Cards from this turn replace unsaved cards from an earlier one.

@@ -7,6 +7,7 @@ import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.StoredPendingConfirmation
 import com.venusta.app.data.TransactionType
+import com.venusta.app.data.expenseCategories
 import com.venusta.app.data.incomeCategories
 import com.venusta.app.data.accountName
 import com.venusta.app.domain.FinanceFact
@@ -146,9 +147,9 @@ class FinanceAssistantTools(
                 "add_income" -> proposeEntry(arguments.withValue("type", "INCOME"), name)
                 "add_transfer" -> addTransfer(arguments)
                 "add_loan" -> proposeLoan(arguments.renamed("person", "counterparty"), name)
-                "add_loan_payment" -> addLoanPayment(arguments)
+                "add_loan_payment" -> addLoanPayment(arguments.withAlias("from", "account"))
                 "add_investment" -> addInvestment(arguments)
-                "find_activity" -> findActivity(arguments)
+                "find_activity" -> findActivity(arguments.withAlias("person", "text").withAlias("amount", "text"))
                 "get_details" -> getDetails(arguments)
                 "edit_entry" -> editEntry(arguments)
                 "delete_entry" -> deleteEntry(arguments)
@@ -172,6 +173,8 @@ class FinanceAssistantTools(
                     "You called '$name', but that tool does not exist.",
                     "Call one of: ${TOOL_NAMES.joinToString()}"
                 )
+            }.also { result ->
+                if (result.draft != null) arguments.opt("amount")?.toString()?.toBigDecimalOrNull()?.let { preparedAmounts += it.stripTrailingZeros() }
             }
         } catch (failure: ToolContractException) {
             AssistantToolResult(assistantToolError(name, failure.code, failure.mistake, failure.correction, failure.retryable).toString(), authoritative = false)
@@ -189,14 +192,34 @@ class FinanceAssistantTools(
         }
     }
 
+    /** Accepts [alias] where a small model means [name]; an extra one that repeats a sent value is dropped. */
+    private fun JSONObject.withAlias(alias: String, name: String): JSONObject {
+        if (!has(alias)) return this
+        val copy = JSONObject(toString())
+        val value = copy.remove(alias)
+        if (!copy.has(name)) copy.put(name, value.toString())
+        return copy
+    }
+
     /** The simple activity search: plain words become the full query. */
     private fun findActivity(args: JSONObject): AssistantToolResult {
-        args.requireOnly("period", "start", "end", "kind", "category", "account", "text", "group_by")
+        args.requireOnly("period", "start", "end", "kind", "category", "account", "text", "group_by", "sort")
         val forward = JSONObject()
-        args.optionalReference("period")?.let { forward.put("period", it.uppercase().replace(' ', '_')) }
-        args.optionalReference("start")?.let { forward.put("start", it).put("endInclusive", args.optionalReference("end") ?: today().toString()) }
-            ?: args.optionalReference("end")?.let { throw ToolContractException("INCOMPLETE_DATE_RANGE", "end was sent without start.", "Send start and end, or a period.") }
-        listOf("category", "account", "text").forEach { key -> args.optionalReference(key)?.let { forward.put(key, it) } }
+        putDates(args, forward)
+        args.optionalReference("sort")?.let { word -> forward.put("sort", when (word.lowercase()) {
+            "largest", "biggest", "highest", "amount" -> QuerySort.LARGEST_GROSS_FIRST
+            "smallest", "lowest" -> QuerySort.SMALLEST_GROSS_FIRST
+            "newest", "latest", "date" -> QuerySort.NEWEST_FIRST
+            "oldest" -> QuerySort.OLDEST_FIRST
+            else -> throw ToolContractException("INVALID_ENUM", "sort '$word' is not valid.", "Use sort=newest, oldest, largest or smallest, or omit it.")
+        }.name) }
+        args.optionalReference("text")?.let { forward.put("text", it) }
+        val state = currentState()
+        // "all" means no filter, unless something has that name.
+        mapOf("category" to state.categories.map { it.name }, "account" to state.financialAccounts.map { it.name }).forEach { (key, names) ->
+            args.optionalReference(key)?.takeUnless { word -> word.lowercase() in setOf("all", "any", "*") && names.none { it.equals(word, ignoreCase = true) } }
+                ?.let { forward.put(key, it) }
+        }
         when (val kind = args.optionalReference("kind")?.lowercase()) {
             null, "all", "any" -> Unit
             "spending", "spent", "expense", "expenses" -> forward.put("directions", JSONArray().put("ECONOMIC_EXPENSE"))
@@ -216,11 +239,46 @@ class FinanceAssistantTools(
         return queryActivity(forward, "find_activity")
     }
 
+    /**
+     * Small models fill in dates next to a named period. When one contains the other, the narrower one is meant.
+     * A start of today only repeats today's date, so the period counts. The result states the range that was used.
+     */
+    private fun putDates(args: JSONObject, forward: JSONObject) {
+        val period = args.optionalReference("period")?.uppercase()?.replace(' ', '_')
+        val start = args.optionalReference("start")
+        val end = args.optionalReference("end")
+        if (period == null) {
+            if (start == null && end != null) throw ToolContractException("INCOMPLETE_DATE_RANGE", "end was sent without start.", "Send start and end, or a period.")
+            if (start != null) forward.put("start", start).put("endInclusive", end ?: today().toString())
+            return
+        }
+        forward.put("period", period)
+        if (start == null) return
+        val today = today()
+        val named = activityRange(JSONObject().put("period", period), currentState(), today)!!
+        val sent = JSONObject().put("start", start).put("endInclusive", end ?: today.toString()).optionalRange("start", "endInclusive")!!
+        when {
+            sent.first == today || (sent.first <= named.first && sent.second >= named.second) -> Unit
+            sent.first >= named.first && sent.second <= named.second -> {
+                forward.remove("period")
+                forward.put("start", sent.first.toString()).put("endInclusive", sent.second.toString())
+            }
+            else -> throw ToolContractException(
+                "CONFLICTING_DATES", "period=$period is ${named.first} to ${named.second}, but start and end say ${sent.first} to ${sent.second}.",
+                "Send only period, or only start and end."
+            )
+        }
+    }
+
     /** One read tool for everything that is not a list of entries. */
     private fun getDetails(args: JSONObject): AssistantToolResult {
         args.requireOnly("area", "name")
         val area = args.optionalReference("area")?.lowercase()?.replace(' ', '_') ?: "status"
-        val forward = JSONObject().apply { args.optionalReference("name")?.let { put("query", it) } }
+        val forward = JSONObject().apply { args.takeIf { it.optString("name").isNotBlank() }?.optionalReference("name")
+            // Small models repeat the area as the name: "loans", "loans".
+            ?.takeUnless { it.trim().lowercase().replace(' ', '_').removeSuffix("s") == area.removeSuffix("s") }
+            // "me" is the user, and every record here is the user's.
+            ?.takeUnless { it.trim().lowercase() in setOf("me", "my", "myself", "you", "all") }?.let { put("query", it) } }
         return when (area) {
             "status", "balance", "balances", "account", "accounts", "overview", "totals", "net_worth" -> currentFinancialStatus(JSONObject())
             "loans", "loan", "debts", "debt" -> queryLoans(forward)
@@ -344,7 +402,13 @@ class FinanceAssistantTools(
         val items = loans.take(20).map { loan ->
             val payments = state.loanPayments.filter { it.loanId == loan.id && it.epochDay <= asOf.toEpochDay() }.sortedByDescending { it.epochDay }
             val next = nextLoanDue(loan, state)
-            JSONObject().put("ref", "loan:${loan.id}").put("counterparty", loan.counterparty).put("direction", loan.direction.name)
+            // Small models turn BORROWED around, so the direction is also a sentence that they can copy.
+            val owed = toolMoney(loanBalanceWithAccruedInterest(loan, state, asOf), state.currencyCode)
+            val summary = (if (loan.direction == LoanDirection.BORROWED) "The user borrowed from ${loan.counterparty}. The user owes ${loan.counterparty} $owed."
+                else "The user lent to ${loan.counterparty}. ${loan.counterparty} owes the user $owed.") +
+                next?.let { " ${if (loan.direction == LoanDirection.BORROWED) "The user" else loan.counterparty} pays next on $it." }.orEmpty()
+            JSONObject().put("ref", "loan:${loan.id}").put("summary", summary).put("counterparty", loan.counterparty).put("direction", loan.direction.name)
+                .putNote(loan.note)
                 .put("purpose", loan.purpose.name).put("planType", loan.planType.name).put("account", state.accountName(loan.account))
                 .put("principal", toolMoney(loan.principalMinor, state.currencyCode))
                 .put("outstandingPrincipal", toolMoney(loanOutstandingPrincipal(loan, state), state.currencyCode))
@@ -370,6 +434,12 @@ class FinanceAssistantTools(
         val needle = args.optionalReference("query")?.lowercase()
         val cards = state.financialAccounts.filter { it.active && it.type == FinancialAccountType.CREDIT_CARD }
             .filter { nameMatches(needle, it.id, it.name) }
+            .also { found ->
+                // The name can be an account of another kind, which has its balance under status.
+                if (needle != null && found.isEmpty()) state.financialAccounts.firstOrNull { it.active && it.name.equals(needle, ignoreCase = true) }?.let {
+                    throw ToolContractException("WRONG_TOOL", "${it.name} is an account, not a credit card.", "Use get_details with area=status; it lists the balance of ${it.name}.")
+                }
+            }
             .requireFound(needle, "credit card", state.financialAccounts.filter { it.active && it.type == FinancialAccountType.CREDIT_CARD }.map { it.name })
         val balances = accountBalances(state, asOf)
         val facts = projection.facts(state)
@@ -399,6 +469,7 @@ class FinanceAssistantTools(
         val scheduleItems = schedules.take(50).map { payment ->
             val next = nextScheduledDue(payment)
             JSONObject().put("ref", "schedule:${payment.id}").put("title", payment.title).put("active", payment.active)
+                .putNote(payment.note)
                 .put("amount", toolMoney(payment.amountMinor, state.currencyCode)).put("category", payment.category)
                 .put("account", state.accountName(payment.account)).put("intervalCount", payment.intervalCount)
                 .put("intervalUnit", payment.intervalUnit.name).put("nextDue", next?.toString())
@@ -486,7 +557,7 @@ class FinanceAssistantTools(
     )).let { ref -> if (ref.startsWith("transaction:")) "personal:" + ref.removePrefix("transaction:") else ref }
 
     private fun unknownRef(ref: String): Nothing = throw ToolContractException(
-        "NOT_FOUND", "No entry has ref '$ref'.", "Call find_activity or get_details again and copy the ref of the entry the user means."
+        "NOT_FOUND", "No entry has ref '$ref'.", "If the user means a card that is not saved yet, call its add tool again with the corrected values. Otherwise call find_activity and copy the ref; never invent one."
     )
 
     /** A category name from the ledger when one matches, otherwise the user's own words as a new category. */
@@ -701,6 +772,12 @@ class FinanceAssistantTools(
             is String -> raw.split(',').filter { it.isNotBlank() }.map { memberName(group, it, state) }
             else -> group.members
         }.distinct().ifEmpty { group.members }
+        val user = group.members.firstOrNull { it.equals(state.ownerName, true) || it.equals("you", true) || it.equals("me", true) }
+        // Small models read "split with Alex" as Alex alone, which would make Alex owe all of it.
+        if (user != null && paidBy == user && user !in split && questionedSplits.add("${group.id}|$amount|${split.sorted()}")) throw ToolContractException(
+            "USER_NOT_IN_SPLIT", "split_between leaves out the user, who paid.",
+            "\"Split with Alex\" means me and Alex. Call the tool again now with \"me\" in split_between. Send the same list again only if the user said the others pay all of it."
+        )
         val date = entryDate(args)
         val (account, _) = entryAccount(args, state)
         val item = com.venusta.app.data.SharedExpense(
@@ -834,6 +911,16 @@ class FinanceAssistantTools(
         return AssistantToolResult(ok("get_details").put("data", data).put("note", "change_setting can change these; security settings stay with the user.").toString())
     }
 
+    /** Whether a card of this chat already had this amount, so a correction may repeat it. */
+    fun wasPrepared(amount: String): Boolean = amount.toBigDecimalOrNull()?.let { it.stripTrailingZeros() in preparedAmounts } ?: false
+
+    private val preparedAmounts = java.util.concurrent.ConcurrentHashMap.newKeySet<java.math.BigDecimal>()
+    /** Shared expenses sent back once because the user paid but was left out of the split. */
+    private val questionedSplits = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Entries whose category Other was sent back once; the second Other is accepted. */
+    private val questionedOther = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** Prepares one expense or income. Finance checks every field; the user confirms on a card. */
     private fun proposeEntry(args: JSONObject, tool: String): AssistantToolResult {
         args.requireOnly("type", "amount", "category", "account", "date", "note", "paymentMethod")
@@ -845,17 +932,32 @@ class FinanceAssistantTools(
             "INVALID_ENUM", "type '$typeWord' is not valid.", "Use type=EXPENSE or type=INCOME."
         )
         val amount = args.optionalAmount("amount", state.currencyCode) ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "amount is required.", "Ask the user for the amount with a clarification, or send amount as a plain number such as 250."
+            "MISSING_ARGUMENT", "amount is required.", "Ask the user for the amount with a clarification, or send amount as a plain number such as 250.", retryable = false
         )
         if (amount <= 0L) throw ToolContractException("INVALID_ARGUMENT", "amount must be more than zero.", "Send the amount the user named as a positive number.")
         if (amount > MAX_ENTRY_MINOR) throw ToolContractException("OUT_OF_RANGE", "amount is unrealistically large.", "Check the amount with the user.")
         val allowed = if (type == TransactionType.EXPENSE) state.availableExpenseCategories()
         else (incomeCategories + state.categories.filter { it.active && it.type == TransactionType.INCOME }.map { it.name }).distinctBy { it.lowercase() }
-        val category = args.optionalReference("category")?.let { name ->
-            resolveReference("category", name, allowed.map { it to it }).second
-        } ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "category is required.", "Pick the closest of: ${allowed.take(20).joinToString()}."
+        val named = args.optionalReference("category")?.trim() ?: throw ToolContractException(
+            "MISSING_ARGUMENT", "category is required.", "Pick the closest of: ${allowed.take(30).joinToString()}."
         )
+        // Small models settle for Other, even when the note says enough or the user names a category. Ask once per entry for a real name.
+        val fromNote = if (named.equals("Other", true) && type == TransactionType.EXPENSE)
+            args.optionalReference("note")?.let { InvoiceIntelligence.categoryForTitle(it, allowed) }?.takeUnless { it.equals("Other", true) } else null
+        if (named.equals("Other", true) && fromNote == null && questionedOther.add("$type|$amount")) throw ToolContractException(
+            "VAGUE_CATEGORY", "Other says little about this entry.",
+            "Call the tool again now, with the category the user named, or a short new name for this kind of entry, such as Music. Do not ask the user. Send Other again only if the user asked for Other."
+        )
+        val known = try {
+            fromNote ?: resolveReference("category", named, allowed.map { it to it }).second
+        } catch (error: ToolContractException) {
+            // "Groceries" is Food. A name nothing matches becomes a proposal the user accepts or replaces on the card.
+            val otherType = if (type == TransactionType.EXPENSE) incomeCategories else expenseCategories
+            if (error.code != "NOT_FOUND" || otherType.any { it.equals(named, true) } || !Regex("[\\p{L}\\d &/-]{2,40}").matches(named)) throw error
+            if (type == TransactionType.EXPENSE) InvoiceIntelligence.categoryForTitle(named, allowed) else null
+        }
+        val category = known ?: "Other"
+        val proposed = if (known == null) named.replaceFirstChar(Char::uppercase) else null
         val active = state.financialAccounts.filter { it.active }
         val account = args.optionalReference("account")?.let { resolveAccount(state, it) }
             ?: active.firstOrNull() ?: throw ToolContractException("NOT_FOUND", "There is no active account.", "Give a final answer asking the user to add an account.", retryable = false)
@@ -874,10 +976,11 @@ class FinanceAssistantTools(
         }
         val draft = AssistantEntryDraft(
             source = AssistantEntrySource.CHAT, type = type, amountMinor = amount, category = category,
-            accountId = account.id, accountName = account.name, date = date, note = note, paymentMethod = paymentMethod, warnings = warnings
+            accountId = account.id, accountName = account.name, date = date, note = note, paymentMethod = paymentMethod, warnings = warnings,
+            suggestedNewCategory = proposed
         )
         return cardResult(tool, JSONObject()
-            .put("type", type.name).put("amount", toolMoney(amount, state.currencyCode)).put("category", category)
+            .put("type", type.name).put("amount", toolMoney(amount, state.currencyCode)).put("category", proposed?.let { "$it (new; the user confirms it on the card)" } ?: category)
             .put("account", account.name).put("date", date.toString()).put("note", note), draft)
     }
 
@@ -894,7 +997,7 @@ class FinanceAssistantTools(
             else -> throw ToolContractException("INVALID_ENUM", "direction '$directionWord' is not valid.", "Use direction=BORROWED or direction=LENT.")
         }
         val counterparty = args.optionalReference("counterparty")?.take(80) ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "person is required.", "Send the person or lender the user named, or ask the user with a clarification."
+            "MISSING_ARGUMENT", "person is required.", "Send the person or lender the user named, or ask the user with a clarification.", retryable = false
         )
         val amount = requiredEntryAmount(args, state)
         val (account, accountWarning) = entryAccount(args, state)
@@ -902,7 +1005,7 @@ class FinanceAssistantTools(
         val due = args.optionalDate("due")
         val months = if (args.has("months") && !args.isNull("months")) args.optionalBoundedInt("months", 1, 1, 1_200) else null
         val dueDate = due ?: months?.let { date.plusMonths(it.toLong()) } ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "due or months is required.", "Ask the user when it will be repaid with a clarification, then send months or due."
+            "MISSING_ARGUMENT", "due or months is required.", "If the user said when it will be repaid, send months or due. Otherwise ask the user when.", retryable = false
         )
         if (!dueDate.isAfter(date)) throw ToolContractException("INVALID_ARGUMENT", "due $dueDate is not after the loan date $date.", "Send a repayment date after the loan date.")
         val note = args.optionalReference("note")?.take(160).orEmpty()
@@ -929,6 +1032,12 @@ class FinanceAssistantTools(
         fun account(key: String, meaning: String) = args.optionalReference(key)?.let { resolveAccount(state, it) } ?: throw ToolContractException(
             "MISSING_ARGUMENT", "$key is required.", "Send $key as the account the money $meaning, such as $key=\"${state.financialAccounts.firstOrNull { it.active }?.name ?: "Bank"}\"."
         )
+        listOf("from", "to").forEach { key ->
+            val name = args.optionalReference(key) ?: return@forEach
+            if (state.loans.any { it.counterparty.equals(name, true) } && state.financialAccounts.none { it.name.equals(name, true) }) throw ToolContractException(
+                "WRONG_TOOL", "'$name' is a person with a loan, not an account.", "For money paid back on that loan, call add_loan_payment with person=\"$name\"."
+            )
+        }
         val from = account("from", "left")
         val to = account("to", "went into")
         if (from.id == to.id) throw ToolContractException("INVALID_ARGUMENT", "from and to are the same account.", "Send two different accounts.")
@@ -1019,7 +1128,7 @@ class FinanceAssistantTools(
 
     private fun requiredEntryAmount(args: JSONObject, state: FinanceState): Long {
         val amount = args.optionalAmount("amount", state.currencyCode) ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "amount is required.", "Ask the user for the amount with a clarification, or send amount as a plain number such as 250."
+            "MISSING_ARGUMENT", "amount is required.", "Ask the user for the amount with a clarification, or send amount as a plain number such as 250.", retryable = false
         )
         if (amount <= 0L) throw ToolContractException("INVALID_ARGUMENT", "amount must be more than zero.", "Send the amount the user named as a positive number.")
         if (amount > MAX_ENTRY_MINOR) throw ToolContractException("OUT_OF_RANGE", "amount is unrealistically large.", "Check the amount with the user.")
@@ -1052,8 +1161,8 @@ class FinanceAssistantTools(
 
     private fun resolveReference(kind: String, value: String, values: List<Pair<String, String>>): Pair<String, String> {
         values.firstOrNull { it.first == value || it.second.equals(value, true) }?.let { return it }
-        // "bank account" finds Bank, and "Bank" finds Bank account; a short name must match whole.
-        val candidates = values.filter { it.second.contains(value, true) || (it.second.length >= 3 && value.contains(it.second, true)) }
+        // "bank account" finds Bank, and "Bank" finds Bank account; a short name must match a whole word.
+        val candidates = values.filter { (if (value.length >= 3) it.second.contains(value, true) else it.second.split(' ').any { word -> word.equals(value, true) }) || (it.second.length >= 3 && value.contains(it.second, true)) }
         if (candidates.size == 1) return candidates.single()
         if (candidates.isEmpty()) throw ToolContractException(
             "NOT_FOUND", "No $kind matches '$value'.",
@@ -1160,7 +1269,7 @@ class FinanceAssistantTools(
             add_settlement(group,from,to,amount,date?): one member paid another back in a group.
             add_schedule(title,amount,repeats?,first_due?,category?,account?): a bill or subscription. repeats=monthly|quarterly|yearly|weekly.
             set_budget(category,amount): a monthly spending limit.
-            find_activity(period?,start?,end?,kind?,category?,account?,text?,group_by?): past entries and totals; text matches words or an exact amount. period=THIS_MONTH|LAST_MONTH|LAST_30_DAYS|THIS_YEAR. kind=spending|income|transfer|loan|investment. group_by=category|account|month.
+            find_activity(period?,start?,end?,kind?,category?,account?,text?,group_by?,sort?): past entries and totals; text=words or an exact amount. period=TODAY|THIS_MONTH|LAST_MONTH|LAST_30_DAYS|THIS_YEAR. kind=spending|income|transfer|loan|investment. group_by=category|account|month. sort=largest.
             get_details(area,name?): area=status (balances, totals, upcoming)|loans|cards|schedules|investments|groups|budgets|settings.
             To change or remove a saved entry, first find it with find_activity or get_details, then copy its ref:
             edit_entry(ref,amount?,category?,account?,date?,note?,title?,from?,to?,person?,paid_by?,active?): change a saved entry; send only the fields that change.
@@ -1253,7 +1362,7 @@ private fun <T> List<T>.requireFound(query: String?, kind: String, known: List<S
     )
 }
 
-internal enum class ActivityPeriod { THIS_MONTH, LAST_MONTH, THIS_CYCLE, LAST_30_DAYS, THIS_YEAR }
+internal enum class ActivityPeriod { TODAY, THIS_MONTH, LAST_MONTH, THIS_CYCLE, LAST_30_DAYS, THIS_YEAR }
 
 /** A named period is worked out by Finance; explicit dates are used only when no period is given. */
 private fun activityRange(args: JSONObject, state: FinanceState, today: LocalDate): Pair<LocalDate, LocalDate>? {
@@ -1265,6 +1374,7 @@ private fun activityRange(args: JSONObject, state: FinanceState, today: LocalDat
         "INVALID_ENUM", "period '$periodName' is not valid.", "Use one of: ${ActivityPeriod.entries.joinToString { it.name }}."
     )
     return when (period) {
+        ActivityPeriod.TODAY -> today to today
         ActivityPeriod.THIS_MONTH -> today.withDayOfMonth(1) to today
         ActivityPeriod.LAST_MONTH -> today.minusMonths(1).withDayOfMonth(1).let { it to it.withDayOfMonth(it.lengthOfMonth()) }
         ActivityPeriod.THIS_CYCLE -> monthlyCycle(today, state.monthStartDay).start to today
@@ -1284,9 +1394,9 @@ internal fun ungroundedFinalAuditRequest(latestUserRequest: String): String = JS
     .put("latest_user_request", latestUserRequest.take(2_000))
     .put(
         "instruction",
-        "Re-read this request and the retained conversation. If it asks about the user's finances, or to add or record something, output the appropriate tool_call now; " +
+        "Re-read this request and the retained conversation. If it asks about the user's finances, or to add, change or delete something, output the appropriate tool_call now; " +
             "an entry exists only after an add tool returns OK. " +
-            "The Finance read tools provide data access, so never claim that access is unavailable. Names of groups, loans, accounts and investments can be looked up with a tool. Otherwise repeat your previous response."
+            "The Finance read tools provide data access, so never claim that access is unavailable. Names of groups, loans, accounts and investments, and saved entries to change or delete, can be looked up with a tool. Otherwise repeat your previous response."
     )
     .toString()
 
@@ -1424,6 +1534,14 @@ private fun FinanceQueryResult.toSafeJson(): JSONObject = JSONObject()
     }))
     .put("entries", JSONArray(entries.map(FinanceFact::toSafeJson)))
 
+/** A note is shown on one line and cut, because ten entries must fit a small context. */
+private fun JSONObject.putNote(note: String): JSONObject = apply {
+    val line = note.replace(Regex("""[\s\p{Cntrl}]+"""), " ").trim()
+    if (line.isNotEmpty()) put("note", if (line.length <= MAX_NOTE_CHARACTERS) line else line.take(MAX_NOTE_CHARACTERS - 1) + "…")
+}
+
+private const val MAX_NOTE_CHARACTERS = 100
+
 /** Compact entry: zero amounts, the personal scope and repeated labels are left out to fit a small context. */
 private fun FinanceFact.toSafeJson(): JSONObject = JSONObject()
     .put("date", LocalDate.ofEpochDay(moment.epochDay).toString()).put("timeMinute", moment.minuteOfDay)
@@ -1431,6 +1549,7 @@ private fun FinanceFact.toSafeJson(): JSONObject = JSONObject()
     .apply {
         if (sourceRef.isNotBlank()) put("ref", sourceRef)
         if (scope.type.name != "PERSONAL") put("scope", scope.type.name)
+        if (!note.trim().equals(title, ignoreCase = true)) putNote(note)
         if (categoryLabel != title) put("category", categoryLabel)
         if (accountLabel.isNotBlank()) put("account", accountLabel)
         if (merchantOrCounterparty.isNotBlank() && !merchantOrCounterparty.startsWith(accountLabel.ifBlank { "\u0000" })) {

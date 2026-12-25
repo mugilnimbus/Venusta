@@ -95,6 +95,7 @@ private object OfflineInvoiceAi : InvoiceAiGateway {
         systemPrompt: String,
         prompt: String,
         imageUri: Uri?,
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        responseSchema: String?
     ): String = error("Offline OCR test must not call Runtime")
 }

@@ -1,30 +1,11 @@
 package com.venusta.app
 
 import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
-import android.graphics.Matrix
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.venusta.app.data.InvoiceScanMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.UUID
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 const val AI_RUNTIME_PACKAGE = "com.nimbus.ai.runtime"
 
@@ -34,12 +15,11 @@ internal val INVOICE_TRANSCRIPTION_SYSTEM_PROMPT = """
     commentary, guesses, categories, JSON, or information that is not visibly printed.
 """.trimIndent()
 
-internal const val INVOICE_TRANSCRIPTION_PROMPT = "Read this receipt image. Transcribe every visible line exactly, preserving one receipt line per output line. Do not explain, summarise, categorise, use Markdown, or add text that is not visible."
+internal const val INVOICE_TRANSCRIPTION_PROMPT = "Read this receipt image. Transcribe every visible line exactly, preserving one receipt line per output line. When the receipt has columns, write every column of a printed row on the same output line, separated by spaces. Do not explain, summarise, categorise, use Markdown, or add text that is not visible."
 
 private val INVOICE_CATEGORIZATION_SYSTEM_PROMPT = """
     You are a private finance document classification engine. Prefer the caller's existing category list.
-    You may propose one short new category only when no existing category reasonably fits; proposals are advisory
-    and require user confirmation. Classify the document type using only the caller's allowed values. Return only
+    When no existing category fits an item, propose a short new one; the user confirms it. Classify the document type using only the caller's allowed values. Return only
     the requested JSON object, never Markdown. User context is context, not permission to invent document facts.
 """.trimIndent()
 
@@ -68,7 +48,9 @@ interface InvoiceAiGateway {
         systemPrompt: String,
         prompt: String,
         imageUri: Uri? = null,
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        /** The JSON schema the reply must match. */
+        responseSchema: String? = null
     ): String
 }
 
@@ -114,6 +96,8 @@ data class AiInferenceResponse(val text: String, val usage: AiInferenceUsage)
 
 interface AiInferenceSession {
     val sessionId: String
+    /** The engine's context size for this chat in tokens, or 0 while it is not known. */
+    val contextLimit: Int get() = 0
     suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun close()
@@ -131,7 +115,7 @@ internal suspend fun analyseInvoiceText(
     history: List<CategoryHistoryExample>,
     currencyCode: String?,
     userGuidance: String,
-    categorise: (suspend (systemPrompt: String, prompt: String) -> String)?,
+    categorise: (suspend (systemPrompt: String, prompt: String, schema: String) -> String)?,
     onStageDone: (InvoiceScanStage) -> Unit = {}
 ): InvoiceAnalysis {
     require(rawText.isNotBlank()) { "No readable text was found. Use a sharper photo with the receipt filling the frame." }
@@ -139,28 +123,45 @@ internal suspend fun analyseInvoiceText(
     ocrText?.takeIf { it.isNotBlank() }?.let { text ->
         local = InvoiceIntelligence.crossCheck(local, InvoiceIntelligence.parse(text, categories, history, currencyCode = currencyCode))
     }
+    local = InvoiceIntelligence.fitItems(local)
     onStageDone(InvoiceScanStage.PARSING)
-    if (categorise != null) {
-        local = runCatching {
-            InvoiceIntelligence.applyLlmResponse(
-                local,
-                categorise(INVOICE_CATEGORIZATION_SYSTEM_PROMPT,
-                    InvoiceIntelligence.categoryPrompt(local.merchant, local.lines, categories, history, userGuidance, local.rawText)),
-                categories
-            )
-        }.getOrElse { error ->
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            local.copy(warnings = local.warnings + "The separate AI runtime was unavailable (${friendlyRuntimeError(error)}). Safe existing-category matches were kept for review.")
+    if (categorise != null && local.lines.isNotEmpty()) {
+        // A long invoice is matched in parts, so each reply fits its limit and a failed part costs only its own items.
+        // Two failures in a row mean the model is gone, not that one reply went wrong.
+        var failures = 0
+        for ((part, lines) in local.lines.chunked(CATEGORY_PART_ITEMS).withIndex()) {
+            if (failures == 2) break
+            local = runCatching {
+                InvoiceIntelligence.applyLlmResponse(
+                    local,
+                    categorise(
+                        INVOICE_CATEGORIZATION_SYSTEM_PROMPT,
+                        InvoiceIntelligence.categoryPrompt(local.merchant, lines, categories, history, userGuidance, if (part == 0) local.rawText else "",
+                            local.lines.mapNotNull { it.suggestedNewCategory }.distinct()),
+                        InvoiceIntelligence.categorySchema(lines.size, categories, document = part == 0)
+                    ),
+                    categories, firstIndex = part * CATEGORY_PART_ITEMS
+                ).also { failures = 0 }
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                failures++
+                local.copy(warnings = local.warnings + "The separate AI runtime was unavailable (${friendlyRuntimeError(error)}). Safe existing-category matches were kept for review.")
+            }
         }
+        local = local.copy(warnings = local.warnings.distinct())
     }
     onStageDone(InvoiceScanStage.CATEGORISING)
     return local
 }
 
+/** Items matched in one request; their assignments fit well inside the reply limit. */
+private const val CATEGORY_PART_ITEMS = 20
+
 class OnDeviceInvoiceScanner(
     private val context: Context,
     private val runtime: InvoiceAiGateway = AiRuntimeClient(context)
 ) {
+    private val reader = InvoiceImageReader(context)
 
     suspend fun scan(
         uri: Uri,
@@ -168,7 +169,6 @@ class OnDeviceInvoiceScanner(
         history: List<CategoryHistoryExample>,
         mode: InvoiceScanMode = InvoiceScanMode.ENHANCED_OCR,
         userGuidance: String = "",
-        crossCheck: Boolean = false,
         currencyCode: String? = null,
         onProgress: (InvoiceScanProgress) -> Unit = {}
     ): Result<InvoiceAnalysis> = runCatching {
@@ -177,35 +177,61 @@ class OnDeviceInvoiceScanner(
         var ocrText: String? = null
         fun progress(stage: InvoiceScanStage, detail: String) = onProgress(InvoiceScanProgress(stage, detail, completed.toSet(), fallback))
         progress(InvoiceScanStage.PREPARING, "Checking orientation, size, and local access")
-        val rawText = if (mode == InvoiceScanMode.LOCAL_VISION_AI) {
-            require(runtime.isInstalled()) { "Install Nimbus AI and activate a vision model, or select Enhanced OCR in Settings." }
-            val shared = prepareRuntimeImage(uri)
+        val vision = mode == InvoiceScanMode.LOCAL_VISION_AI
+        if (vision) require(runtime.isInstalled()) { "Install Nimbus AI and activate a vision model, or select Enhanced OCR in Settings." }
+        else {
             completed += InvoiceScanStage.PREPARING
-            progress(InvoiceScanStage.CONNECTING_AI, "Opening the private connection to Nimbus AI")
-            completed += InvoiceScanStage.CONNECTING_AI
-            progress(InvoiceScanStage.AI_READING, "The active vision model is transcribing the receipt")
-            try {
-                runtime.generate(
-                    systemPrompt = INVOICE_TRANSCRIPTION_SYSTEM_PROMPT,
-                    prompt = INVOICE_TRANSCRIPTION_PROMPT,
-                    imageUri = shared.second,
-                    maxOutputTokens = 2048
-                ).also {
-                    completed += InvoiceScanStage.AI_READING
-                    // A second, independent read catches a digit the vision model misread.
-                    if (crossCheck) ocrText = runCatching { enhancedOcr(uri, completed, onProgress, null) }.getOrNull()
-                }
-            } catch (error: Throwable) {
-                fallback = "Vision AI was unavailable (${friendlyRuntimeError(error)}). Enhanced OCR completed the scan instead."
-                enhancedOcr(uri, completed, onProgress, fallback)
-            } finally { shared.first.delete() }
-        } else {
-            completed += InvoiceScanStage.PREPARING
-            enhancedOcr(uri, completed, onProgress, null)
+            progress(InvoiceScanStage.READING_IMAGE, "First pass finds the text and turns the image upright")
         }
+        // The bundled text recognition always reads first: it turns the image upright for the vision model, and it is
+        // the independent second read that catches a digit the model misread.
+        fun rank(text: String) = InvoiceIntelligence.readRank(InvoiceIntelligence.parse(text, categories, currencyCode = currencyCode))
+        val reading = reader.read(uri) {
+            if (!vision) {
+                completed += InvoiceScanStage.READING_IMAGE
+                progress(InvoiceScanStage.IMPROVING_OCR, "Second pass increases contrast for faint receipt printing")
+            }
+        }
+        fun ocrRead() = reading.texts.maxWith(
+            compareBy<String>(::rank).thenBy(::invoiceOcrQuality)
+        )
+        fun keepOcr(reason: String?): String {
+            fallback = reason
+            completed += listOf(InvoiceScanStage.PREPARING, InvoiceScanStage.READING_IMAGE, InvoiceScanStage.IMPROVING_OCR)
+            return ocrRead()
+        }
+        val upright = reading.upright
+        val rawText = when {
+            !vision -> keepOcr(null)
+            upright == null -> keepOcr("A PDF with several pages is read with Enhanced OCR.")
+            else -> {
+                completed += InvoiceScanStage.PREPARING
+                progress(InvoiceScanStage.CONNECTING_AI, "Opening the private connection to Nimbus AI")
+                completed += InvoiceScanStage.CONNECTING_AI
+                progress(InvoiceScanStage.AI_READING, "The active vision model is transcribing the receipt")
+                var shared: File? = null
+                try {
+                    shared = reader.jpeg(upright)
+                    runtime.generate(
+                        systemPrompt = INVOICE_TRANSCRIPTION_SYSTEM_PROMPT,
+                        prompt = INVOICE_TRANSCRIPTION_PROMPT,
+                        imageUri = FileProvider.getUriForFile(context, "${context.packageName}.files", shared),
+                        maxOutputTokens = 2048
+                    ).also {
+                        require(it.isNotBlank()) { "The model returned no text" }
+                        completed += InvoiceScanStage.AI_READING
+                        ocrText = ocrRead()
+                    }
+                } catch (error: Throwable) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    keepOcr("Vision AI was unavailable (${friendlyRuntimeError(error)}). Enhanced OCR completed the scan instead.")
+                } finally { shared?.delete() }
+            }
+        }
+        upright?.recycle()
         progress(InvoiceScanStage.PARSING, "Separating line items from totals, tax, date, and merchant")
-        val categorise: (suspend (String, String) -> String)? = if (runtime.isInstalled()) {
-            { system, prompt -> runtime.generate(systemPrompt = system, prompt = prompt, maxOutputTokens = 1024) }
+        val categorise: (suspend (String, String, String) -> String)? = if (runtime.isInstalled()) {
+            { system, prompt, schema -> runtime.generate(systemPrompt = system, prompt = prompt, maxOutputTokens = 1400, responseSchema = schema) }
         } else null
         var local = analyseInvoiceText(rawText, ocrText, categories, history, currencyCode, userGuidance, categorise) { stage ->
             completed += stage
@@ -214,117 +240,12 @@ class OnDeviceInvoiceScanner(
         }
         progress(InvoiceScanStage.VALIDATING, "Comparing recognised items with the printed invoice total")
         fallback?.let { message -> local = local.copy(warnings = local.warnings + message) }
+        if (reading.pageCount > reading.pagesRead) {
+            local = local.copy(warnings = local.warnings + "Only the first ${reading.pagesRead - 1} pages and the last of ${reading.pageCount} were read. Items on the other pages are missing.")
+        }
         completed += InvoiceScanStage.VALIDATING
         progress(InvoiceScanStage.READY, "Nothing is saved until you confirm the reviewed entries")
         local
-    }
-
-    private suspend fun enhancedOcr(uri: Uri, completed: MutableSet<InvoiceScanStage>, onProgress: (InvoiceScanProgress) -> Unit, fallback: String?): String {
-        onProgress(InvoiceScanProgress(InvoiceScanStage.READING_IMAGE, "First pass reads the original image and camera rotation", completed.toSet(), fallback))
-        val pdfPages = if (isPdf(uri)) renderPdfPages(uri) else emptyList()
-        val original = if (pdfPages.isEmpty()) recognise(InputImage.fromFilePath(context, uri))
-        else pdfPages.map { bitmap -> recognise(InputImage.fromBitmap(bitmap, 0)) }.joinToString("\n")
-        completed += InvoiceScanStage.READING_IMAGE
-        onProgress(InvoiceScanProgress(InvoiceScanStage.IMPROVING_OCR, "Second pass increases contrast for faint receipt printing", completed.toSet(), fallback))
-        val enhanced = runCatching {
-            if (pdfPages.isEmpty()) enhancedBitmap(uri)?.let { bitmap ->
-                try { recognise(InputImage.fromBitmap(bitmap, 0)) } finally { bitmap.recycle() }
-            }.orEmpty()
-            else pdfPages.map { source ->
-                val bitmap = enhanceBitmap(source)
-                try { recognise(InputImage.fromBitmap(bitmap, 0)) } finally { bitmap.recycle() }
-            }.joinToString("\n")
-        }.getOrDefault("")
-        pdfPages.forEach(Bitmap::recycle)
-        completed += InvoiceScanStage.IMPROVING_OCR
-        return listOf(original, enhanced).maxByOrNull(::invoiceOcrQuality).orEmpty()
-    }
-
-    private suspend fun recognise(image: InputImage): String {
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        return try {
-            suspendCancellableCoroutine { continuation ->
-                recognizer.process(image).addOnSuccessListener { result ->
-                    if (continuation.isActive) {
-                        val positioned = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                            line.boundingBox?.let { box -> PositionedInvoiceText(line.text, box.left, box.top, box.right, box.bottom) }
-                        }
-                        continuation.resume(reconstructInvoiceRows(positioned).ifBlank { result.text })
-                    }
-                }
-                    .addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
-            }
-        } finally { recognizer.close() }
-    }
-
-    private suspend fun enhancedBitmap(uri: Uri): Bitmap? = withContext(Dispatchers.Default) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (bounds.outWidth / sample > 2200 || bounds.outHeight / sample > 3000) sample *= 2
-        val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return@withContext null
-        val output = enhanceBitmap(source)
-        source.recycle(); output
-    }
-
-    private fun enhanceBitmap(source: Bitmap): Bitmap {
-        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val matrix = ColorMatrix().apply { setSaturation(0f) }
-        matrix.postConcat(ColorMatrix(floatArrayOf(1.42f,0f,0f,0f,-42f, 0f,1.42f,0f,0f,-42f, 0f,0f,1.42f,0f,-42f, 0f,0f,0f,1f,0f)))
-        Canvas(output).drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) })
-        return output
-    }
-
-    private suspend fun prepareRuntimeImage(uri: Uri): Pair<File, Uri> = withContext(Dispatchers.IO) {
-        val mime = context.contentResolver.getType(uri).orEmpty()
-        val directory = File(context.cacheDir, "invoice_ai").apply { mkdirs() }
-        val file = if (isPdf(uri)) {
-            val pages = renderPdfPages(uri)
-            require(pages.isNotEmpty()) { "The PDF did not contain a readable page" }
-            val width = pages.maxOf { it.width }
-            val height = pages.sumOf { it.height }.coerceAtMost(5_400)
-            val combined = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(combined).apply { drawColor(android.graphics.Color.WHITE) }
-            var top = 0f
-            pages.forEach { page ->
-                if (top < height) canvas.drawBitmap(page, 0f, top, Paint(Paint.ANTI_ALIAS_FLAG))
-                top += page.height
-                page.recycle()
-            }
-            File.createTempFile("invoice-pdf-", ".jpg", directory).also { target ->
-                target.outputStream().use { combined.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                combined.recycle()
-            }
-        } else {
-            val suffix = when { mime.contains("png") -> ".png"; mime.contains("webp") -> ".webp"; else -> ".jpg" }
-            File.createTempFile("invoice-", suffix, directory).also { target ->
-                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
-                    ?: error("The invoice image could not be opened")
-            }
-        }
-        file to FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    }
-
-    private fun isPdf(uri: Uri): Boolean = context.contentResolver.getType(uri) == "application/pdf" || uri.lastPathSegment?.endsWith(".pdf", true) == true
-
-    private fun renderPdfPages(uri: Uri): List<Bitmap> {
-        return context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
-            PdfRenderer(file).use { renderer ->
-                (0 until minOf(renderer.pageCount, 3)).map { index ->
-                    renderer.openPage(index).use { page ->
-                        // Small PDF pages must be upscaled before OCR or decimal points can vanish
-                        // (for example, 0.80 being read as 80). Keep a firm bitmap-size ceiling.
-                        val scale = minOf(2.5f, 1_200f / page.width, 1_800f / page.height)
-                        val width = (page.width * scale).toInt().coerceAtLeast(1)
-                        val height = (page.height * scale).toInt().coerceAtLeast(1)
-                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-                            bitmap.eraseColor(android.graphics.Color.WHITE)
-                            page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        }
-                    }
-                }
-            }
-        } ?: error("The PDF could not be opened")
     }
 }
 

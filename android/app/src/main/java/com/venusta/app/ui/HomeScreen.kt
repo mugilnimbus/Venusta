@@ -86,7 +86,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenActivity: () -> Unit = {}
 ) {
-    val now = LocalDate.now()
+    val now = LocalToday.current
     val cycle = monthlyCycle(now, state.monthStartDay)
     val monthLines = remember(state, cycle, now) { reportLines(state, ReportQuery(cycle.start, now)) }
     val monthExpense = monthLines.sumOf { it.spendingImpactMinor }
@@ -110,14 +110,14 @@ fun HomeScreen(
     val todaySpent = remember(state, now) { reportLines(state, ReportQuery(now, now)).sumOf { it.spendingImpactMinor } }
     val recent = remember(state) { financeActivity(state).take(3) }
     val tomorrowOutgoing = upcoming.filter { !it.incoming && it.dueDate == now.plusDays(1) }.sumOf { it.amountMinor }
-    val balancesByAccount = remember(state) {
-        val calculated = accountBalances(state)
+    val balancesByAccount = remember(state, now) {
+        val calculated = accountBalances(state, now)
         state.financialAccounts.filter { it.nature == AccountNature.ASSET && it.liquidity == AccountLiquidity.LIQUID && (it.active || calculated.getOrDefault(it.id, 0L) != 0L) }
             .associate { it.id to (calculated[it.id] ?: 0L) }
             .toList().sortedBy { state.accountName(it.first).lowercase() }.toMap()
     }
-    val liabilityBalances = remember(state) {
-        val calculated = accountBalances(state)
+    val liabilityBalances = remember(state, now) {
+        val calculated = accountBalances(state, now)
         state.financialAccounts.filter { it.nature == AccountNature.LIABILITY && (it.active || calculated.getOrDefault(it.id, 0L) != 0L) }
             .associate { it.id to (calculated[it.id] ?: 0L) }
     }

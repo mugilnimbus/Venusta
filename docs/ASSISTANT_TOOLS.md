@@ -93,7 +93,14 @@ Example of a turn after the user saved a card:
 
 Arguments with `?` are optional. If `account` is not sent, Venusta uses the first active account. If `date` is not sent, Venusta uses today.
 
-On the server, the tool declaration marks `category` of `add_expense` and `add_income` as optional and tells the model to pick the closest category itself. If the model leaves it out, the tool returns a retryable error with the list of categories, and the model calls again with one.
+On the server, the tool declaration marks `category` of `add_expense` and `add_income` as optional and tells the model to pick the closest category itself. If the model leaves it out, the tool returns a retryable error with the list of categories, and the model calls again with one. A name that clearly means an existing category becomes that category ("Groceries" is Food). Any other new name becomes a question on the card: add it, or choose an existing category. The card cannot be saved before the answer. The first `Other` for an entry is sent back once as `VAGUE_CATEGORY`, so the model sends the name the user gave or a short new one; a second `Other` is accepted.
+
+Two more checks return an error once, so the model corrects itself before a card appears:
+
+| Error | When | Accepted after |
+|---|---|---|
+| `AMOUNT_NOT_GIVEN` | An add tool has an amount, but the user's message has no digit or number word (English, German), and no earlier card had that amount | The same call again, for an amount in another language's words |
+| `USER_NOT_IN_SPLIT` | The user paid a shared expense and `split_between` leaves the user out | `me` in the list, or the same list again |
 
 | Tool | Arguments | Records |
 |---|---|---|
@@ -153,25 +160,29 @@ A `ref` starts with the kind of record:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `find_activity` | `period?`, `start?`, `end?`, `kind?`, `category?`, `account?`, `text?`, `group_by?` | Past entries and totals |
+| `find_activity` | `period?`, `start?`, `end?`, `kind?`, `category?`, `account?`, `text?`, `group_by?`, `sort?` | Past entries and totals |
 | `get_details` | `area`, `name?` | Balances, loans, cards, schedules, investments, groups, budgets or settings |
 
 `find_activity` values:
 
 | Argument | Values |
 |---|---|
-| `period` | `THIS_MONTH`, `LAST_MONTH`, `LAST_30_DAYS`, `THIS_YEAR` |
-| `start`, `end` | `YYYY-MM-DD`. If `end` is not sent, it is today. `end` without `start` is refused. |
+| `period` | `TODAY`, `THIS_MONTH`, `LAST_MONTH`, `LAST_30_DAYS`, `THIS_YEAR` |
+| `start`, `end` | `YYYY-MM-DD`. If `end` is not sent, it is today. `end` without `start` or `period` is refused. |
+| `period` with `start` or `end` | When one contains the other, the narrower one counts. A `start` of today does not narrow the period. Other combinations are refused. |
 | `kind` | `spending`, `income`, `transfer`, `loan`, `investment` |
 | `text` | Words in the note or title, or an exact amount |
 | `group_by` | `category`, `account`, `month`, `day`, `year` |
+| `sort` | `newest` (default), `oldest`, `largest`, `smallest` |
+
+Each entry, loan and bill has a `note` when the user wrote one. It is on one line and at most 100 characters.
 
 `get_details` areas:
 
 | `area` | Returns |
 |---|---|
 | `status` | Balances, totals, available money and upcoming payments |
-| `loans` | Each loan, with the amount still owed |
+| `loans` | Each loan, with a sentence that says who owes whom and when the next payment is |
 | `cards` | Credit cards and their balances |
 | `schedules` | Bills and subscriptions, with due dates |
 | `investments` | Investments and their values |

@@ -1,5 +1,6 @@
 package com.venusta.app.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 
 import androidx.compose.material3.BottomSheetDefaults
@@ -34,15 +35,22 @@ internal fun rememberEntryDraft(form: String, recordId: String? = null, parentId
 internal fun ProtectedEntrySheet(onDismiss: () -> Unit, locked: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     // While [locked] (a scan is running), swipe and Back leave the sheet open.
     val isLocked by androidx.compose.runtime.rememberUpdatedState(locked)
+    val sheet = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden || !isLocked }
+    )
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = { if (!isLocked) onDismiss() },
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden || !isLocked }
-        ),
+        sheetState = sheet,
+        // The sheet's own Back hides it without asking confirmValueChange, and an invisible sheet then covers the app.
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         dragHandle = { BottomSheetDefaults.DragHandle() },
         containerColor = com.venusta.app.ui.theme.VenustaVisuals.accents.background
     ) {
+        androidx.activity.compose.BackHandler {
+            if (!isLocked) scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) onDismiss() }
+        }
         // The same aurora as the main screens, so an editor feels like part of the app.
         Box {
             AuroraBackground(Modifier.matchParentSize())

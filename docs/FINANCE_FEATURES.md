@@ -61,11 +61,11 @@ All current editors provide a full date picker, so entries and loans can be reco
 
 ## Scanning an invoice privately
 
-Tap **Add → Scan an invoice**, then take a photograph or choose an existing image/PDF. PDFs are rendered locally (up to the first three pages) before OCR or local vision. Add an optional note such as “yearly work subscription”; it is bounded local context and cannot replace printed amounts. The progress timeline shows image preparation, OCR or local vision inference, parsing, categorisation, validation, and review readiness. **Enhanced on-device OCR** compares original and contrast-enhanced passes and joins split description/price columns using image positions. **Send image to local vision AI** grants Nimbus AI 1.0.0 one-time access to a private image representation through a short explicit session and needs a Gemma 4 model with vision; failures visibly fall back to OCR. Nothing is sent to the private server or an AI cloud.
+Tap **Add → Scan an invoice**, then take a photograph or choose an existing image/PDF. PDFs are rendered locally, up to 100 pages. A longer PDF is read as its first 99 pages and its last, which holds the total, and the review says which pages were skipped. Add an optional note such as “yearly work subscription”; it is bounded local context and cannot replace printed amounts. The progress timeline shows image preparation, OCR or local vision inference, parsing, categorisation, validation, and review readiness. **Enhanced on-device OCR** turns a tilted, sideways or upside-down photo upright, reads a long receipt in overlapping pieces, compares original and contrast-enhanced passes, and joins split description/price columns using image positions. **Send image to local vision AI** grants Nimbus AI 1.0.0 one-time access to a private image representation through a short explicit session and needs a Gemma 4 model with vision; failures visibly fall back to OCR. OCR always reads too, and you confirm the total yourself when it is missing or only one of the two reads found it. A PDF with several pages is read with OCR; the model then only suggests categories. Nothing is sent to the private server or an AI cloud.
 
-The scanner deliberately prefers built-in, custom-budget, previously confirmed and standard income categories. If none reasonably fits, the separate local model may show one concise new-category proposal beside the item. That proposal remains **Other** until the user explicitly taps to accept it; the model never creates categories or writes the ledger itself.
+The scanner deliberately prefers built-in, custom-budget, previously confirmed and standard income categories. If none fits, the separate local model proposes a new category and Venusta asks at once: **Add** it, or **Choose existing**. One answer covers all similar items of the invoice. The invoice cannot be saved before the answer; the model never creates categories or writes the ledger itself. The chat asks the same question on its card. A category you accept joins the category list.
 
-Review merchant, date, optional time, payment method, suggested record type, account, every item, amount and category. The screen shows source, confidence and reason. Save remains disabled until positive item amounts equal the printed total exactly. Loans, subscriptions, transfers and ambiguous “Other” documents cannot be silently posted as normal expenses; confirm Expense/Income or use the dedicated Add flow so their different accounting is preserved.
+Review merchant, date, optional time, payment method, suggested record type, account, every item, amount and category. The screen shows source, confidence and reason. Save remains disabled until positive item amounts equal the printed total exactly. A reduction printed under an item comes off that item, and a discount on the whole invoice is spread over the items, with a note. A total before savings is never used as the amount paid. One entry holds up to 200 items; a longer invoice joins its last items into one line per category. Loans, subscriptions, transfers and ambiguous “Other” documents cannot be silently posted as normal expenses; confirm Expense/Income or use the dedicated Add flow so their different accounting is preserved.
 
 Saving creates one normal parent transaction in one atomic update. The parent alone changes the selected account and appears once in Activity. Its item allocations sum exactly to the parent, drive category reports/budgets/CSV, and appear when the activity is opened. They never change the balance a second time. The source image/PDF and scan note are attached to that one payment.
 
@@ -92,7 +92,7 @@ Ask about your money in plain words, or tell the assistant what to record or cha
 - Every assistant change shows **Undo** in the chat. Undo works until you clear the chat, also after a restart. It refuses when the record was changed again since.
 - The assistant may change your name, currency, colour, light or dark mode, month start day, receipt scanner and Home panels. Sign-in, server, sync, backups, app lock and erasing data stay with you.
 - A loan's amounts and dates change only in the Loans editor; the assistant changes its person and note.
-- The model never sees your notes. To find an entry by its note in another language, name its amount, such as "the 2.40 transport entry".
+- The model reads your notes, on this phone and on your server, so it can say what an entry was for ([ADR 0015](adr/0015-the-assistant-reads-notes.md)). To find an entry by its note in another language, name its amount, such as "the 2.40 transport entry".
 
 ### Speaking instead of typing
 
@@ -176,7 +176,7 @@ Choose **Shared group** from Add, then select **Income**. Select who received th
 
 ## Images and files
 
-While adding or editing a personal/shared entry, tap **Attach image or file**. Each entry supports up to three files of 5 MB each. Tap an attachment chip to open it or its close icon to remove it.
+While adding or editing a personal/shared entry, tap **Attach image or file**. Each entry supports up to three files of 5 MB each. A larger photo is attached as a smaller copy. Tap an attachment chip to open it or its close icon to remove it.
 
 Attachments are stored with the offline entry and included in its private synchronization scope and backups. They increase phone database, server database, change-log, network, and backup size, so attach the smallest useful copy.
 

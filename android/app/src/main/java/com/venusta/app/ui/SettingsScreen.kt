@@ -522,7 +522,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Every scan uses your current category list and recent choices. A model may suggest only an existing category; it cannot create categories or save transactions.",
+                    "Every scan uses your current category list and recent choices. A model may propose a new category, but only you can add it. It cannot save transactions.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -551,7 +551,7 @@ fun SettingsScreen(
         item { SectionTitle("Monthly cycle & reminders", icon = Icons.Default.NotificationsActive, description = "Control resets and upcoming-payment alerts") }
         item {
             AppCard(Modifier.fillMaxWidth()) {
-                val cycle = monthlyCycle(LocalDate.now(), state.monthStartDay)
+                val cycle = monthlyCycle(LocalToday.current, state.monthStartDay)
                 Text("Monthly totals reset day", fontWeight = FontWeight.Bold)
                 Text(
                     "Spent and budgets currently cover ${cycle.start.format(DateTimeFormatter.ofPattern("d MMM yyyy"))} to ${cycle.endInclusive.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}. Income remains your all-time earned total.",

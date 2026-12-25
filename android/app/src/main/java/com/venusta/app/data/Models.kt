@@ -485,9 +485,9 @@ data class FinanceState(
             Budget("Shopping", 20_000)
         )
         val defaultCategories = expenseCategories.map {
-            LedgerCategory(java.util.UUID.nameUUIDFromBytes("expense-category:$it".toByteArray()).toString(), it, TransactionType.EXPENSE)
+            LedgerCategory(ledgerCategoryId(TransactionType.EXPENSE, it), it, TransactionType.EXPENSE)
         } + incomeCategories.map {
-            LedgerCategory(java.util.UUID.nameUUIDFromBytes("income-category:$it".toByteArray()).toString(), it, TransactionType.INCOME)
+            LedgerCategory(ledgerCategoryId(TransactionType.INCOME, it), it, TransactionType.INCOME)
         }
     }
 }
@@ -499,8 +499,23 @@ data class Debt(
 )
 
 val expenseCategories = listOf(
-    "Food", "Transport", "Housing", "Bills", "Shopping", "Health", "Fun", "Travel", "Other"
+    "Food", "Eating out", "Alcohol", "Household", "Personal care", "Transport", "Housing", "Bills", "Subscriptions",
+    "Shopping", "Health", "Education", "Kids", "Pets", "Gifts", "Fun", "Travel", "Other"
 )
+
+/** What belongs in a built-in expense category, in words a small model can follow. */
+val expenseCategoryGuide = mapOf(
+    "Food" to "groceries, soft drinks", "Eating out" to "restaurant, cafe, takeaway", "Alcohol" to "beer, wine, spirits",
+    "Household" to "cleaning products, kitchen paper", "Personal care" to "shampoo, toothpaste, haircut",
+    "Transport" to "fuel, taxi, bus, train, parking", "Housing" to "rent, furniture, repairs", "Bills" to "electricity, water, internet, phone",
+    "Subscriptions" to "streaming, apps, memberships", "Shopping" to "clothes, electronics", "Health" to "medicine, doctor",
+    "Education" to "courses, books", "Kids" to "childcare, toys", "Pets" to "pet food, vet", "Gifts" to "presents, donations",
+    "Fun" to "cinema, games, concerts", "Travel" to "flights, hotels", "Other" to "deposits, fees, unclear items"
+)
+
+/** The same name gets the same id on every phone, so two phones cannot create it twice. */
+fun ledgerCategoryId(type: TransactionType, name: String): String =
+    java.util.UUID.nameUUIDFromBytes("${if (type == TransactionType.EXPENSE) "expense" else "income"}-category:$name".toByteArray()).toString()
 
 val incomeCategories = listOf("Salary", "Freelance", "Gift", "Refund", "Investment", "Other")
 

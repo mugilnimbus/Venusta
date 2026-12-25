@@ -58,7 +58,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 
 @Composable
 fun FinanceApp(viewModel: FinanceViewModel, incomingLink: VenustaLink? = null, onLinkConsumed: () -> Unit = {}) {
-    CompositionLocalProvider(LocalEntryDraftStore provides viewModel.entryDrafts) {
+    CompositionLocalProvider(LocalEntryDraftStore provides viewModel.entryDrafts, LocalToday provides rememberToday()) {
         FinanceAppContent(viewModel, incomingLink, onLinkConsumed)
     }
 }
@@ -68,6 +68,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localDataError by viewModel.localDataError.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
+    if (assistantState.busy) KeepScreenOn()
     VenustaTheme(state.baseTheme, state.colorTheme) {
         if (localDataError != null) {
             LocalDataRecoveryScreen(viewModel, localDataError.orEmpty())
@@ -95,7 +96,8 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
         var editingLoan by remember { mutableStateOf<com.venusta.app.data.Loan?>(null) }
         var editingLoanPayment by remember { mutableStateOf<Pair<com.venusta.app.data.Loan, com.venusta.app.data.LoanPayment?>?>(null) }
         var addScheduledPayment by remember { mutableStateOf(false) }
-        var scanInvoice by remember { mutableStateOf(false) }
+        // Android may close Venusta while the camera or the file picker is open; the result then needs this sheet again.
+        var scanInvoice by rememberSaveable { mutableStateOf(false) }
         var editingScheduledPayment by remember { mutableStateOf<com.venusta.app.data.ScheduledPayment?>(null) }
         var editingInvestmentEntry by remember { mutableStateOf<com.venusta.app.data.InvestmentEntry?>(null) }
         var selectGroup by remember { mutableStateOf(false) }
@@ -259,6 +261,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
             }
         }
 
+        val incomeChoices = (incomeCategories + state.categories.filter { it.type == com.venusta.app.data.TransactionType.INCOME && it.active }.map { it.name }).distinctBy { it.lowercase() }
         if (assistantOpen && tab != AppTab.SETTINGS) {
             FinanceAssistantSheet(
                 state = assistantState,
@@ -276,6 +279,9 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 onReview = { assistantReview = it },
                 onEditChange = { assistantChangeEdit = it },
                 onDraftAccount = viewModel::changeAssistantDraftAccount,
+                onDraftCategory = viewModel::changeAssistantDraftCategory,
+                expenseCategories = state.availableExpenseCategories(),
+                incomeCategories = incomeChoices,
                 onUndo = viewModel::undoAssistantChange,
                 ledger = state,
                 // Edit opens the normal editor on the saved record, over the chat.
@@ -306,7 +312,6 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 AddTarget.INVESTMENT -> tab = AppTab.INVESTMENTS
             }
         }
-        val incomeChoices = (incomeCategories + state.categories.filter { it.type == com.venusta.app.data.TransactionType.INCOME && it.active }.map { it.name }).distinctBy { it.lowercase() }
         if (scanInvoice) {
             InvoiceScannerSheet(
                 currencyCode = state.currencyCode,
@@ -379,7 +384,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 expenseSets = state.expenseSets,
                 accounts = state.financialAccounts,
                 existing = com.venusta.app.data.Transaction(
-                    draft.id, draft.amountMinor, draft.type, draft.category, draft.accountId.ifBlank { DEFAULT_BANK_ACCOUNT_ID },
+                    draft.id, draft.amountMinor, draft.type, draft.suggestedNewCategory ?: draft.category, draft.accountId.ifBlank { DEFAULT_BANK_ACCOUNT_ID },
                     draft.date.toEpochDay(), note = draft.note, paymentMethod = draft.paymentMethod
                 ),
                 initialExpenseSetId = null,

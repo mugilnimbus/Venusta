@@ -7,13 +7,51 @@ Each version lists what was added, changed, fixed and removed.
 ### Changed
 
 - The assistant keeps the conversation when you switch between this phone and your server, change the location in Settings, or Nimbus AI loads another model. Venusta keeps the chat and opens it on the new place with the whole conversation ([ADR 0014](docs/adr/0014-the-app-keeps-the-chat.md)). Only **Clear** starts an empty chat.
+- The assistant reads the notes of your entries, loans and bills, on this phone and on your server. It can say what an expense was for ([ADR 0015](docs/adr/0015-the-assistant-reads-notes.md)).
 - The server accepts an opening request that carries earlier replies and tool turns, up to 256 KB.
+- Invoice scanning reads up to 100 PDF pages (was 3). A longer PDF is read as its first 99 pages and its last.
+- An invoice with more than 200 items, the most one entry can hold, joins the last items into one line per category. The server used to refuse such an entry.
+- A total that is missing, or that only one of two reads could find, must be confirmed in the review before the invoice is saved.
+- Nine new expense categories: Eating out, Alcohol, Household, Personal care, Subscriptions, Education, Kids, Pets and Gifts. Food now means groceries.
+- When the AI finds no category that fits, on an invoice or in the chat, Venusta asks at once: add the new category, or choose an existing one. Nothing is saved before the answer. An accepted category is then offered everywhere.
+- A till receipt with member prices is read as the amount paid. A reduction printed under an item comes off that item, and "Total (without saving)" is no longer taken as the total.
+- An item sold by weight keeps its name ("Bananas loose") when the weight and price are on the next line.
+- The screen stays on while an invoice is read or the assistant answers.
+- With local vision AI, the phone's own text recognition always reads the invoice too, in the Scan screen as well as in the chat.
+- Venusta sends Nimbus AI an upright, smaller copy of the photo, so a photo over 12 MB can be read.
 
 ### Fixed
 
 - A chat that the engine closed (a restart or an expiry) opens again with its conversation, instead of failing the message.
 - On this phone, a timeout or an unreachable Nimbus AI now says so, instead of naming the server.
+- A message no longer fails with "took too long" when Android has frozen Nimbus AI in the background, which can happen as soon as Venusta opens. Venusta checks before each message, and again while an answer stays silent, and wakes Nimbus AI when it does not answer.
+- On this phone, the assistant sizes tool results to the context Nimbus AI gives each chat, and asks Nimbus AI to hold back only its own reply limit, so a chat fills more slowly.
+- The first message after Nimbus AI is updated or restarted no longer fails with "isn't answering". Venusta starts Nimbus AI's endpoint and opens the chat again with the whole conversation.
+- Home, the activity list, investments and the monthly cycle move to the new day by themselves. An app left open or in the background overnight kept showing yesterday's date and totals.
 - The chat header shows a readable model name, such as Gemma 4 E4B.
+- Back while an invoice is being read no longer leaves the app unresponsive.
+- On some phones, Android froze Nimbus AI again right after Venusta woke it, so a scan could take minutes. Venusta now wakes it without opening a Nimbus AI screen. This needs the Nimbus AI version with the wake service; with an older one, Venusta wakes it as before.
+- When the phone closes Nimbus AI while it works on a message, as it can when memory runs short, Venusta starts it and asks again once. The message used to fail with "The model stream ended before completion".
+- A receipt time that text recognition reads with a letter, such as "1l:05", is read as 11:05.
+- The assistant finds your biggest expense. It could only see the ten newest entries, and guessed.
+- The assistant answers "How much did I spend this month?" when the phone's model sends the month and exact dates together. It used to ask you for the dates.
+- The assistant asks when a loan will be repaid, instead of failing with "exceeded the safe tool-call limit".
+- The assistant no longer turns a loan around, such as "A owes you" when you owe A.
+- The assistant finds the balance of an account that it first looked up as a credit card. It used to say that the account does not exist.
+- "Paid back 100 to A" is a loan payment. The assistant could take the person for one of your accounts.
+- The assistant asks for a missing amount. The phone's model could put a made-up amount on the card.
+- "Split with Alex" includes you in the split. The phone's model could leave you out.
+- The assistant finds loan due dates and next payments more often, and tells borrowed from lent money better.
+- A scan is no longer lost when Android closes Venusta while the camera or the file picker is open.
+- A scan that was stopped by locking the phone continues after unlocking.
+- An American invoice (`Austin TX`, `USD`) reads 12/08/2026 as 8 December, and a European, British or Indian one as 12 August. The review asks only when the invoice does not say.
+- A tilted, sideways or upside-down invoice photo is turned upright before it is read. Prices used to move to the wrong item.
+- A long receipt is read in overlapping pieces, so its small print stays sharp.
+- Spaces that text recognition puts inside dates and amounts, Indian and Swiss thousands, and a tax letter after the price (`1,29 A`) are read correctly.
+- Street, page and card numbers, and the net amount, are no longer taken as items.
+- A photo over 5 MB is attached to its entry as a smaller copy. It used to be left out.
+- An invoice with a discount can be saved. The discount is spread over the items, with a note.
+- Categories for long invoices are matched in parts of 20 items, with an enforced reply format. The suggestions of a long invoice used to be lost when the reply was cut off.
 
 ## 1.3.0
 

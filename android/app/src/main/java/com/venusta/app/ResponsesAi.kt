@@ -2,10 +2,15 @@ package com.venusta.app
 
 import android.net.Uri
 import com.venusta.app.sync.ApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +28,21 @@ internal class ResponsesEndpoint(
     /** The model name for telemetry; null shows the model id the engine reports. */
     val modelName: String?,
     /** Reads an attached image as a data URL; null when the endpoint takes text only. */
-    val imageDataUrl: (suspend (Uri) -> String)? = null
+    val imageDataUrl: (suspend (Uri) -> String)? = null,
+    /**
+     * Starts an endpoint that refused the connection, such as Nimbus AI after an update or a restart, or wakes
+     * one that Android has frozen; null when the app cannot do either.
+     */
+    val wake: (suspend () -> Unit)? = null,
+    /**
+     * A quick question before each request that times out when the endpoint's app is frozen. A frozen app's port
+     * still accepts connections, so without this the request would wait for its whole read timeout.
+     */
+    val probe: (suspend () -> Unit)? = null,
+    /** A request that has been silent this long is checked with [probe]. */
+    val quietMillis: Long = 4_000,
+    /** Nanoseconds that keep counting while Android has stopped the app. */
+    val clock: () -> Long = System::nanoTime
 )
 
 /**
@@ -108,9 +127,14 @@ internal class ResponsesSession(
     @Volatile private var activeConnection: HttpURLConnection? = null
     /** The newest response; the next request continues from it. Null until the first reply. */
     @Volatile private var previousResponseId: String? = null
-    @Volatile private var contextLimit: Int = config.contextTokens ?: 0
+    @Volatile override var contextLimit: Int = config.contextTokens ?: 0
+        private set
     private val nativeTools = config.tools != null
     private var lastInputWasToolResult = false
+    /** When the running request last received anything. */
+    @Volatile private var lastHeardAt = 0L
+    /** Whether the running request has shown any text, which a second request would show twice. */
+    @Volatile private var textArrived = false
     private val transcript = config.transcript ?: ChatTranscript()
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse {
@@ -130,12 +154,97 @@ internal class ResponsesSession(
     }
 
     private suspend fun send(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = try {
-        sendOnce(input, onDelta)
+        wakeIfFrozen()
+        sendAwake(input, onDelta)
     } catch (failure: ApiException) {
         // A restart, an expiry or a new server model closed the chat. Nothing streamed yet, so open it again from the transcript.
         if (failure.statusCode != 404 || previousResponseId == null) throw failure
         previousResponseId = null
-        sendOnce(input, onDelta)
+        sendAwake(input, onDelta)
+    } catch (refused: java.net.ConnectException) {
+        // The endpoint stopped, as Nimbus AI does when it is updated or restarted, and its chats went with it.
+        // Nothing was sent, so start it and open the chat again from the transcript, once.
+        val wake = endpoint.wake ?: throw refused
+        wake()
+        previousResponseId = null
+        sendAwake(input, onDelta)
+    } catch (cut: java.io.IOException) {
+        // The phone closed Nimbus AI while it worked, as it does when memory runs short. No text arrived, so start
+        // it and ask again, once. An endpoint that still listens failed for another reason.
+        currentCoroutineContext().ensureActive()
+        val wake = endpoint.wake
+        if (wake == null || closed || textArrived || !endpointIsGone()) throw cut
+        wake()
+        previousResponseId = null
+        sendAwake(input, onDelta)
+    }
+
+    /** Whether nothing listens at the endpoint's address any more. */
+    private suspend fun endpointIsGone(): Boolean = withContext(Dispatchers.IO) {
+        val url = URL(endpoint.credentials.baseUrl)
+        try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(url.host, if (url.port > 0) url.port else url.defaultPort), 1_000) }
+            false
+        } catch (_: java.net.ConnectException) {
+            true
+        } catch (_: java.io.IOException) {
+            false
+        }
+    }
+
+    /** A frozen app keeps its chats, so the request continues the same chat after the wake. */
+    private suspend fun wakeIfFrozen() {
+        val probe = endpoint.probe ?: return
+        try {
+            probe()
+        } catch (frozen: java.net.SocketTimeoutException) {
+            endpoint.wake?.invoke()
+        } catch (answered: ApiException) {
+            // It is awake; the request itself reports what is wrong.
+        }
+    }
+
+    /**
+     * Android can freeze the endpoint's app at any moment, also just after it was woken or while it writes. Its
+     * connection stays open then and says nothing, so a silent request asks the endpoint again until it is done.
+     */
+    private suspend fun sendAwake(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse {
+        if (endpoint.probe == null || endpoint.wake == null) return sendOnce(input, onDelta)
+        return coroutineScope {
+            val sentAt = endpoint.clock()
+            lastHeardAt = sentAt
+            var paused = false
+            val watch = launch(Dispatchers.Default) {
+                while (true) {
+                    val waitingSince = endpoint.clock()
+                    delay(endpoint.quietMillis)
+                    // A pause this long means Android stopped Venusta too, as it does when the phone locks.
+                    if (endpoint.clock() - waitingSince > (endpoint.quietMillis + PAUSE_MILLIS) * 1_000_000) paused = true
+                    if (endpoint.clock() - lastHeardAt < endpoint.quietMillis * 1_000_000) continue
+                    // A failed check or wake must not end a request that may still be answered.
+                    try {
+                        wakeIfFrozen()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (gone: java.net.ConnectException) {
+                        // Nothing listens any more: the app was closed. Some phones leave its connections open, and the
+                        // request would wait for its whole read timeout, so end it here.
+                        activeConnection?.disconnect()
+                        break
+                    } catch (_: Exception) { }
+                }
+            }
+            try {
+                sendOnce(input, onDelta)
+            } catch (error: java.io.IOException) {
+                // The request ran out of time while both apps stood still. Nothing arrived, so ask again, once.
+                if (!paused || lastHeardAt != sentAt || error is java.net.ConnectException) throw error
+                watch.cancel()
+                wakeIfFrozen()
+                previousResponseId = null
+                sendOnce(input, onDelta)
+            } finally { watch.cancel() }
+        }
     }
 
     private suspend fun sendOnce(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
@@ -144,6 +253,7 @@ internal class ResponsesSession(
         val body = responsesRequestBody(config, previousResponseId, input, earlier).toString().encodeToByteArray()
         val startedAt = System.nanoTime()
         var firstTokenAt = 0L
+        textArrived = false
         val accumulated = StringBuilder()
         var completed: JSONObject? = null
         var cancellation: DisposableHandle? = null
@@ -154,6 +264,7 @@ internal class ResponsesSession(
             connection.inputStream.bufferedReader().use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
+                    lastHeardAt = endpoint.clock()
                     if (line.startsWith("data:")) data.append(line.substringAfter("data:").trim())
                     if (line.isEmpty() && data.isNotEmpty()) {
                         val payload = data.toString()
@@ -166,6 +277,7 @@ internal class ResponsesSession(
                                 if (delta.isNotEmpty()) {
                                     if (firstTokenAt == 0L) firstTokenAt = System.nanoTime()
                                     accumulated.append(delta)
+                                    textArrived = true
                                     onDelta(delta)
                                 }
                             }
@@ -180,7 +292,7 @@ internal class ResponsesSession(
                     }
                 }
             }
-            val response = completed ?: error("The model stream ended before completion")
+            val response = completed ?: throw java.io.IOException("The model stream ended before completion")
             response.optString("id").takeIf { it.isNotBlank() }?.let { previousResponseId = it }
             transcript.record(input, response.optJSONArray("output"), accumulated.toString())
             val telemetry = response.optJSONObject("venusta_telemetry") ?: response.optJSONObject("nimbus") ?: JSONObject()
@@ -321,3 +433,6 @@ internal fun readableModelName(id: String): String =
             else -> part
         }
     }.joinToString(" ")
+
+/** A wait that runs over by this much was not a wait: the app was stopped. */
+private const val PAUSE_MILLIS = 5_000L

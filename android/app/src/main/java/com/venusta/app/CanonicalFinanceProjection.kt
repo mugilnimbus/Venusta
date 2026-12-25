@@ -4,6 +4,7 @@ import com.venusta.app.data.AccountNature
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.data.Transaction
 import com.venusta.app.domain.BusinessMoment
 import com.venusta.app.domain.CanonicalId
 import com.venusta.app.domain.CurrencyUnit
@@ -113,12 +114,20 @@ class CanonicalFinanceProjection {
                     scheduleId = sourceTransaction?.scheduledPaymentId?.let { canonicalId("schedule", it) }
                 ),
                 tags = setOf(line.scope, line.type.name, factType.name).filter { it.isNotBlank() }.toSet(),
-                // Notes are searchable inside Finance but are never serialized to the model.
                 searchableTerms = setOf(line.note, line.paymentMethod, line.scope).filter { it.isNotBlank() }.map { it.take(120) }.toSet(),
                 evidenceRecordIds = listOf(canonicalId("record", recordKey)),
-                sourceRef = recordKey
+                sourceRef = recordKey,
+                note = userNote(state, line, sourceTransaction, loanId)
             )
         }
+    }
+
+    /** The user's own words. A report line can hold generated text instead, such as "Principal 96.52 • Interest 13.83". */
+    private fun userNote(state: FinanceState, line: ReportLine, transaction: Transaction?, loanId: String?): String = when {
+        transaction != null -> transaction.note
+        line.id.startsWith("loan-payment:") -> state.loanPayments.firstOrNull { "loan-payment:${it.id}" == line.id }?.note.orEmpty()
+        loanId != null -> state.loans.firstOrNull { it.id == loanId }?.note.orEmpty()
+        else -> line.note
     }
 
     private fun evidenceKey(line: ReportLine): String = line.parentTransactionId?.let { "transaction:$it" }

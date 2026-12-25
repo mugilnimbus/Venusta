@@ -1,19 +1,34 @@
 package com.venusta.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.Uri
+import android.os.IBinder
 import android.util.Base64
 import com.venusta.app.sync.ApiException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 /** Nimbus AI's local Responses endpoint on this phone (ADR 0013). */
 internal const val NIMBUS_BASE_URL = "http://127.0.0.1:8765"
+private const val NIMBUS_WAKE_ACTION = "com.nimbus.ai.action.WAKE"
+/** Connecting to a frozen app takes milliseconds; an older Nimbus AI without the wake service never connects. */
+private const val NIMBUS_CONNECT_TIMEOUT_MS = 1_500L
 private const val NIMBUS_ACCESS_ACTION = "com.nimbus.ai.action.REQUEST_ACCESS"
+/** How long the status check waits before Nimbus AI counts as frozen. It answers in milliseconds when awake. */
+private const val NIMBUS_CHECK_TIMEOUT_MS = 2_500
+/** Nimbus AI that answered this recently is not checked again. */
+private const val NIMBUS_AWAKE_NANOS = 2_000_000_000L
 /** Invoice photos above this size are refused before they are sent. */
 private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
@@ -50,6 +65,32 @@ object NimbusAccess {
     private fun preferences(context: Context) = context.applicationContext.getSharedPreferences("nimbus_access", Context.MODE_PRIVATE)
 }
 
+/**
+ * Wakes a frozen Nimbus AI by connecting to its wake service, and runs [whileAwake] on that connection. Unlike the
+ * access screen this does not bring Venusta back to the front, which makes some phones freeze Nimbus AI again at once.
+ * Returns false when Nimbus AI did not connect or [whileAwake] failed.
+ */
+internal suspend fun wakeNimbus(context: Context, whileAwake: suspend () -> Unit): Boolean {
+    val connected = CompletableDeferred<Unit>()
+    val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) { connected.complete(Unit) }
+        override fun onServiceDisconnected(name: ComponentName?) = Unit
+    }
+    val intent = Intent(NIMBUS_WAKE_ACTION).setPackage(AI_RUNTIME_PACKAGE)
+    return try {
+        if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) return false
+        withTimeoutOrNull(NIMBUS_CONNECT_TIMEOUT_MS) { connected.await() } ?: return false
+        whileAwake()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    } finally {
+        runCatching { context.unbindService(connection) }
+    }
+}
+
 /** Nimbus AI on this phone: the same Responses client as the private server, at the local address. */
 class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
     private val appContext = context.applicationContext
@@ -60,9 +101,9 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
         appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     } ?: false
 
-    override suspend fun generate(systemPrompt: String, prompt: String, imageUri: Uri?, maxOutputTokens: Int): String {
+    override suspend fun generate(systemPrompt: String, prompt: String, imageUri: Uri?, maxOutputTokens: Int, responseSchema: String?): String {
         val session = openSession(
-            AiRuntimeSessionConfig(clientName = "Venusta invoice", systemPrompt = systemPrompt, maxOutputTokens = maxOutputTokens)
+            AiRuntimeSessionConfig(clientName = "Venusta invoice", systemPrompt = systemPrompt, maxOutputTokens = maxOutputTokens, responseSchema = responseSchema)
         )
         return try {
             session.sendUserMessage(prompt, imageUri)
@@ -71,29 +112,56 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
         }
     }
 
-    /** Checks that the endpoint answers with a valid token, asking Nimbus AI for one first if needed. */
+    /**
+     * Checks that the endpoint answers with a valid token, asking Nimbus AI for one first if needed, and reads
+     * the context size Nimbus AI gives each chat, so the app can size what it sends.
+     */
     suspend fun openSession(config: AiRuntimeSessionConfig): AiInferenceSession {
         require(isInstalled()) { "Install or open Nimbus AI to use on-device inference" }
         val credentials = RemoteCredentials(NIMBUS_BASE_URL, NimbusAccess.token(appContext).orEmpty()) { rejected ->
             NimbusAccess.renew(appContext, rejected)
         }
         if (credentials.accessToken.isEmpty()) credentials.accessToken = NimbusAccess.renew(appContext, null)
-        val check: suspend () -> Unit = { credentials.call { token -> remoteJsonRequest("GET", "/v1/models", NIMBUS_BASE_URL, token, null, 1_500, 4_000) } }
+        val check: suspend () -> Int = {
+            credentials.call { token -> remoteJsonRequest("GET", "/v1/nimbus/status", NIMBUS_BASE_URL, token, null, 1_500, NIMBUS_CHECK_TIMEOUT_MS) }
+                .let { nimbusContextTokens(it) }
+        }
+        var contextTokens = 0
+        var answered = false
         try {
-            check()
-        } catch (refused: ConnectException) {
-            // The endpoint is not running (after an update or a restart); a renewal starts it while the user has it on.
-            credentials.accessToken = NimbusAccess.renew(appContext, credentials.accessToken)
-            runCatching { check() }.onFailure {
-                if (it is ConnectException) error("Turn on the local endpoint in Nimbus AI") else throw it
-            }
+            contextTokens = check()
+            answered = true
+        } catch (unreachable: IOException) {
+            // Refused: the endpoint is not running (after an update or a restart), and a renewal starts it while the
+            // user has it on. Timed out: Android froze Nimbus AI while it was idle. A network request does not wake a
+            // frozen app, but connecting to its service or opening its access screen does.
+            if (unreachable !is ConnectException && unreachable !is SocketTimeoutException) throw unreachable
+            answered = unreachable is SocketTimeoutException && wakeNimbus(appContext) { contextTokens = check() }
+            if (!answered) credentials.accessToken = NimbusAccess.renew(appContext, credentials.accessToken)
+            if (!answered) runCatching { check() }
+                .onSuccess { contextTokens = it; answered = true }
+                .onFailure {
+                    if (it is ConnectException) error("Turn on the local endpoint in Nimbus AI")
+                    // Awake but still slow; the request itself waits much longer.
+                    if (it !is SocketTimeoutException) throw it
+                }
         } catch (error: ApiException) {
             if (error.statusCode == 403) error("Allow Venusta again in Nimbus AI: it needs chat and vision access")
             throw error
         }
+        // A check that has just answered needs no second one before the first request.
+        var answeredAt = if (answered) System.nanoTime() else System.nanoTime() - NIMBUS_AWAKE_NANOS
         return ResponsesSession(
-            ResponsesEndpoint(credentials, label = "Nimbus AI", modelName = null, imageDataUrl = ::imageDataUrl),
-            config
+            ResponsesEndpoint(
+                credentials, label = "Nimbus AI", modelName = null, imageDataUrl = ::imageDataUrl,
+                // The access screen also starts the endpoint while the user has it on, so it follows when the service did not help.
+                wake = { if (!wakeNimbus(appContext) { check() }) credentials.accessToken = NimbusAccess.renew(appContext, credentials.accessToken) },
+                probe = {
+                    if (System.nanoTime() - answeredAt >= NIMBUS_AWAKE_NANOS) check()
+                    answeredAt = System.nanoTime()
+                }
+            ),
+            if (contextTokens > 0) config.copy(contextTokens = contextTokens) else config
         )
     }
 
@@ -107,3 +175,7 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
 
 suspend fun AiInferenceSession.sendUserMessage(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): String =
     sendUserMessageDetailed(prompt, attachmentUri, onDelta).text
+
+/** The context size in Nimbus AI's status, or 0 when an older Nimbus AI does not report it. */
+internal fun nimbusContextTokens(statusJson: String): Int =
+    runCatching { org.json.JSONObject(statusJson).optInt("contextTokens") }.getOrDefault(0).coerceAtLeast(0)

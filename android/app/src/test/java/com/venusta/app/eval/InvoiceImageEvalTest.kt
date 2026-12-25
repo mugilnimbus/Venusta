@@ -48,7 +48,7 @@ class InvoiceImageEvalTest {
             val draft = runCatching {
                 val text = chat(baseUrl, model!!, INVOICE_TRANSCRIPTION_SYSTEM_PROMPT, INVOICE_TRANSCRIPTION_PROMPT, image, 2048).also { transcription = it }
                 val analysis = analyseInvoiceText(text, null, state.availableExpenseCategories(), state.categoryHistoryExamples(),
-                    state.currencyCode, "", { system, prompt -> chat(baseUrl, model, system, prompt, null, 1024) })
+                    state.currencyCode, "", { system, prompt, _ -> chat(baseUrl, model, system, prompt, null, 1400) })
                 invoiceDraft(analysis, null, state)
             }
             val score = score(id, case.getJSONObject("expect"), draft, (System.nanoTime() - started) / 1_000_000).copy(transcription = transcription)
@@ -73,7 +73,7 @@ class InvoiceImageEvalTest {
         expect.optString("category").takeIf { it.isNotBlank() }?.let {
             // A receipt with mixed lines shows "Mixed"; the expected category must then be on a line.
             val categories = (listOf(draft.category) + draft.lines.map { line -> line.category }).map(String::lowercase)
-            if (it.lowercase() !in categories) problems += "category ${draft.category}≠$it"
+            if (it.lowercase().split("|").none(categories::contains)) problems += "category ${draft.category}≠$it"
         }
         expect.optString("merchant").takeIf { it.isNotBlank() }?.let { if (!draft.note.contains(it, ignoreCase = true)) problems += "merchant '${draft.note}'" }
         val warnings = draft.warnings

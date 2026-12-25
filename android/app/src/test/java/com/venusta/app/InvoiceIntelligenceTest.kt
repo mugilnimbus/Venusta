@@ -120,6 +120,7 @@ class InvoiceIntelligenceTest {
 
         assertTrue(prompt.contains("Prefer exactly one category"))
         assertTrue(prompt.contains("suggested_new_category"))
+        assertTrue(prompt.contains("CATEGORY_GUIDE=Food:") && !prompt.contains("Eating out"))
         assertTrue(prompt.contains("ALLOWED_CATEGORIES"))
         assertTrue(prompt.contains("Pets"))
     }

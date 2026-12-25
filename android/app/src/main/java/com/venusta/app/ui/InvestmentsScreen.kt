@@ -122,7 +122,8 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
 
 @Composable
 private fun InvestmentList(state: FinanceState, modifier: Modifier, onCreate: () -> Unit, onOpen: (Investment) -> Unit) {
-    val summaries = remember(state) { investmentSummaries(state) }
+    val today = LocalToday.current
+    val summaries = remember(state, today) { investmentSummaries(state, today) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Investments", "Passive holdings, startups, business cash and performance", Icons.Default.Assessment) }
         item {

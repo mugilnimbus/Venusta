@@ -52,13 +52,50 @@ class AssistantEntryTest {
         listOf(
             """{"type":"gift","amount":10,"category":"Food"}""",
             """{"type":"expense","amount":0,"category":"Food"}""",
-            """{"type":"expense","amount":10,"category":"Rockets"}""",
             """{"type":"expense","amount":10,"category":"Food","date":"${today.plusDays(1)}"}"""
         ).forEach { args ->
             val result = propose(args)
             assertNull(args, result.draft)
             assertEquals(args, "ERROR", JSONObject(result.resultJson).getString("status"))
         }
+    }
+
+    @Test
+    fun otherIsSentBackOnceForARealName() {
+        val args = """{"type":"expense","amount":45,"category":"Other","account":"Bank","note":"guitar strings"}"""
+        val first = propose(args)
+        assertNull(first.draft)
+        assertTrue(JSONObject(first.resultJson).toString().contains("VAGUE_CATEGORY"))
+        assertEquals("Other", propose(args).draft!!.category)
+    }
+
+    @Test
+    fun aNoteThatNamesAKnownKindReplacesOther() {
+        val draft = propose("""{"type":"expense","amount":3,"category":"Other","account":"Cash","note":"Coffee"}""").draft!!
+        assertEquals("Food", draft.category)
+        assertNull(draft.pendingCategory)
+    }
+
+    @Test
+    fun smallArgumentMistakesStillFindTheAnswer() {
+        fun status(tool: String, args: String) = JSONObject(tools.execute("c", tool, JSONObject(args)).resultJson).optString("status")
+        assertFalse("ERROR" == status("get_details", """{"area":"loans","name":"loans"}"""))
+        assertFalse("ERROR" == status("find_activity", """{"person":"A"}"""))
+        assertFalse("ERROR" == status("find_activity", """{"text":"petrol","amount":40}"""))
+        assertTrue(tools.execute("c", "edit_entry", JSONObject("""{"ref":"card_1","amount":15}""")).resultJson.contains("add tool again"))
+    }
+
+    @Test
+    fun aCategoryNothingMatchesIsAskedAboutOnTheCard() {
+        val draft = propose("""{"type":"expense","amount":10,"category":"rockets","account":"Cash"}""").draft!!
+        assertEquals("Rockets", draft.pendingCategory)
+        assertFalse(draft.canSaveDirectly)
+        val accepted = draft.withCategory("Rockets", "Rockets")
+        assertTrue(accepted.canSaveDirectly)
+        assertEquals("Rockets", accepted.category)
+        assertEquals("Fun", draft.withCategory("Rockets", "Fun").category)
+        // A name that clearly means an existing category needs no question.
+        assertEquals("Food", propose("""{"type":"expense","amount":10,"category":"Groceries","account":"Cash"}""").draft!!.category)
     }
 
     @Test

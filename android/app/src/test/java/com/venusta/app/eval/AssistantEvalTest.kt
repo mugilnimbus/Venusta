@@ -213,6 +213,7 @@ class AssistantEvalTest {
             "from" to draft.accountName,
             "to" to draft.toAccountName,
             "category" to draft.category,
+            "newCategory" to draft.suggestedNewCategory.orEmpty(),
             "date" to draft.date.toString(),
             "person" to (loan?.counterparty ?: draft.loanPayment?.counterparty).orEmpty(),
             "investment" to draft.investment?.name.orEmpty(),
@@ -230,6 +231,8 @@ class AssistantEvalTest {
         val ok = when (key) {
             "amount" -> got?.toDoubleOrNull()?.let { abs(it - want.toDouble()) < 0.001 } == true
             "person", "subject" -> got != null && got.contains(want, ignoreCase = true)
+            // "Food|Eating out": either is a fair choice.
+            "category" -> want.split("|").any { it.equals(got, ignoreCase = true) }
             else -> got.equals(want, ignoreCase = true)
         }
         if (ok) null else "$key ${got ?: "none"}≠$want"
