@@ -13,8 +13,8 @@ android {
         applicationId = "com.venusta.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 142
-        versionName = "1.4.2-beta.1"
+        versionCode = 150
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

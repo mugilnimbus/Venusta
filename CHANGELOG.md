@@ -4,6 +4,8 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+## 1.5.0
+
 ### Fixed
 
 - The assistant could state a wrong total from memory, for example one that still counted an entry you had undone. An amount that is in neither your question, the current overview nor a look-up is now looked up first. If the AI still does not look it up, Venusta says that it could not check the amount.

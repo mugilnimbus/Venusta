@@ -228,7 +228,7 @@ class ServerDatabaseTest {
     }
 
     private companion object {
-        val PASSWORD = "Aa1-${java.util.UUID.randomUUID()}"
+        val PASSWORD = listOf("Aa1", UUID.randomUUID()).joinToString("-")
         const val ADMIN_KEY = "test-admin-key-for-throwaway-databases"
         val protocol = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "docs/protocol") }.first { it.isDirectory }
     }

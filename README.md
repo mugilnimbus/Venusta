@@ -256,7 +256,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 
 ## Status and limitations
 
-- Version 1.4.1; see the [changelog](CHANGELOG.md). Update your server before you update the app. The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
+- Version 1.5.0; see the [changelog](CHANGELOG.md). Update your server before you update the app. The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
 - On-device AI needs Nimbus AI 1.1.0 or later. Version 1.2.0 is best: Venusta can wake it when Android has frozen it.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
 - Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
