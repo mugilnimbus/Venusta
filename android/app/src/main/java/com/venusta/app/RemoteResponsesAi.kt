@@ -159,14 +159,23 @@ internal fun responsesFunctionCall(response: JSONObject): String? {
     return null
 }
 
+/** A code block or tags that a model puts around its request. */
+private val directiveWrapper = Regex("(?s)(?:```\\w*|<tool_call>)\\s*(\\{.*\\})\\s*(?:```|</tool_call>)")
+
+/** Text that only a request has, whole or cut off. */
+private val directiveSign = Regex("\"type\"\\s*:\\s*\"(?:tool_call|final|clarification)\"|\\{\\s*\"tool_call\"|\"arguments\"\\s*:|<tool_call>")
+
 /**
  * A native text reply as a directive: a reply that ends with a question asks the user; anything else answers.
  * A model can still write a directive as JSON text, for example when the user's own prompt asks for it. That text
  * is the directive, never words for the user.
  */
 internal fun nativeTextDirective(text: String): String {
-    val clean = text.trim()
-    if (clean.startsWith("{") && runCatching { AssistantDirectiveParser.parse(clean) }.isSuccess) return clean
+    val clean = text.replace(Regex("(?s)<think>.*?</think>"), "").trim()
+    val bare = directiveWrapper.matchEntire(clean)?.groupValues?.get(1) ?: clean
+    if (bare.startsWith("{") && runCatching { AssistantDirectiveParser.parse(bare) }.isSuccess) return bare
+    // A request that cannot be read goes back as it is: the turn runner refuses it and asks the model to repair it.
+    if (directiveSign.containsMatchIn(clean)) return clean
     val type = if (clean.endsWith("?")) "clarification" else "final"
     return JSONObject().put("type", type).put("message", clean).toString()
 }

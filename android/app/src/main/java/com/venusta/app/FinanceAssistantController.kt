@@ -599,7 +599,7 @@ class FinanceAssistantController(
                     showCards(turnDrafts.toList())
                 }
             }
-        }) } catch (failure: Throwable) {
+        }, knownFacts = overview) } catch (failure: Throwable) {
             finishTurn("error", emptyList(), started)
             throw failure
         }
@@ -763,11 +763,23 @@ internal fun invoiceDraft(analysis: InvoiceAnalysis, uri: Uri?, state: FinanceSt
     )
 }
 
-internal fun numbersAreGrounded(message: String, toolResults: String): Boolean {
-    val source = toolResults.replace(",", "")
-    return Regex("\\d[\\d,]*(?:\\.\\d+)?").findAll(message)
-        .map { it.value.replace(",", "") }
-        .all { it in source }
+private val numberPattern = Regex("\\d[\\d,]*(?:\\.\\d+)?")
+
+private fun numbersIn(text: String): Set<java.math.BigDecimal> = numberPattern.findAll(text)
+    .mapNotNull { it.value.replace(",", "").toBigDecimalOrNull()?.stripTrailingZeros() }.toSet()
+
+/** Whether every number of [message] is a whole number of [toolResults]: 60 is not in 160.00, and 12 is 12.00. */
+internal fun numbersAreGrounded(message: String, toolResults: String): Boolean = numbersIn(toolResults).containsAll(numbersIn(message))
+
+/** An amount of money: a number beside a currency symbol or code, or one with two decimals. Dates and counts are not. */
+private val moneyPattern = Regex(
+    "(?:[€$£¥₹]|\\b[A-Z]{3})\\s?(\\d[\\d,]*(?:\\.\\d+)?)|(\\d[\\d,]*(?:\\.\\d+)?)\\s?(?:[€$£¥₹]|[A-Z]{3}\\b)|\\b(\\d[\\d,]*\\.\\d{2})\\b"
+)
+
+/** Whether [message] states an amount of money that [known] does not contain. */
+internal fun statesUnknownMoney(message: String, known: String): Boolean {
+    val amounts = moneyPattern.findAll(message).map { match -> match.groupValues.drop(1).first(String::isNotEmpty) }.joinToString(" ")
+    return amounts.isNotEmpty() && !numbersAreGrounded(amounts, known)
 }
 
 internal fun directiveRepairRequest(failure: Throwable?): String {

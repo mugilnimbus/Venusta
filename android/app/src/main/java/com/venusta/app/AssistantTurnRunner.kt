@@ -138,7 +138,9 @@ class AssistantTurnRunner(
         request: String,
         userText: String,
         conversationId: String,
-        listener: AssistantTurnListener = object : AssistantTurnListener {}
+        listener: AssistantTurnListener = object : AssistantTurnListener {},
+        /** What the model may state without a tool: the current ledger overview. */
+        knownFacts: String = ""
     ): AssistantTurnOutcome {
         suspend fun send(message: String): String =
             session.sendUserMessageDetailed(message) { listener.onDelta(it) }.also { listener.onUsage(it.usage) }.text
@@ -149,6 +151,7 @@ class AssistantTurnRunner(
         var awaitingToolCorrection = false
         var auditedUngroundedFinal = false
         var questionedAmount = false
+        var questionedUnknownAmount = false
         val drafts = mutableListOf<AssistantEntryDraft>()
         val preparedCalls = mutableSetOf<String>()
         fun entries(question: String? = null): AssistantTurnOutcome {
@@ -192,13 +195,25 @@ class AssistantTurnRunner(
                         raw = send(ungroundedFinalAuditRequest(userText))
                         return@repeat
                     }
+                    // From memory the model can add up entries that were undone or never saved, so such an amount is never shown.
+                    if (!usedFinanceData && statesUnknownMoney(directive.message, "$userText\n$knownFacts")) {
+                        if (questionedUnknownAmount) {
+                            listener.onTrace("Answer", "Withheld an amount that is not in the records")
+                            return AssistantTurnOutcome.Answer(UNCHECKED_AMOUNT_ANSWER, authoritative = false)
+                        }
+                        questionedUnknownAmount = true
+                        listener.onTrace("Grounding", "The answer has an amount from no tool result; asking for a look-up")
+                        raw = send(unknownAmountRequest(userText))
+                        return@repeat
+                    }
                     val grounded = usedFinanceData && numbersAreGrounded(directive.message, toolResults.toString())
                     listener.onTrace("Answer", when {
                         grounded -> "Answered from Finance tool results"
                         usedFinanceData -> "Answer contains numbers that are not in the Finance results"
                         else -> "Answered without a financial claim"
                     })
-                    return AssistantTurnOutcome.Answer(directive.message, authoritative = grounded)
+                    // The mark under the answer says that its numbers were checked, so an answer without a number gets none.
+                    return AssistantTurnOutcome.Answer(directive.message, authoritative = grounded && directive.message.any(Char::isDigit))
                 }
                 is AssistantModelDirective.ToolCall -> {
                     // A small model may repeat the add call it just made instead of finishing.

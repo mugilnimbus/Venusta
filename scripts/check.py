@@ -7,20 +7,24 @@
     uv run scripts/check.py            all checks
     uv run scripts/check.py --android  only the Android checks
     uv run scripts/check.py --server   only the server checks
-    uv run scripts/check.py --docs     only the documentation link check
+    uv run scripts/check.py --docs     only the documentation links and the version numbers
 
 Exit code 0 when every check passes, 1 when one fails.
 
 The Android checks need JDK 17 or newer, the Android SDK (ANDROID_HOME) and the Nimbus AI
 contract in the .packages folder beside this repository (see the README Development table).
-The server checks use a local JDK 17, or a JDK 17 container when the computer has none.
+The server checks use a local JDK 17, or a JDK 17 container when the computer has none. With Docker,
+they also test the server on a throwaway PostgreSQL, never on the real database.
 """
 import argparse
+import contextlib
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,11 +47,40 @@ def server() -> list[tuple[str, bool]]:
     spec.loader.exec_module(venusta)
     print("\n== Server tests and jar", flush=True)
     try:
-        venusta.build_server(skip_tests=False)
-        return [("Server tests and jar", True)]
+        with test_database(venusta) as database:
+            venusta.build_server(skip_tests=False, test_database=database)
+        return [("Server tests and jar" + (", with a real database" if database else " (database tests SKIPPED: Docker is not running)"), True)]
     except (subprocess.CalledProcessError, venusta.SetupError) as error:
         print(error)
         return [("Server tests and jar", False)]
+
+
+@contextlib.contextmanager
+def test_database(venusta):
+    """A PostgreSQL in memory, built like the server's own and removed afterwards. Yields its container and local address, or None without Docker."""
+    def docker(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["docker", *args], capture_output=True, text=True)
+
+    if not shutil.which("docker") or docker("info").returncode:
+        yield None
+        return
+    image, name = "venusta-postgres-test", f"venusta-test-db-{os.getpid()}"
+    subprocess.run(["docker", "build", "-q", "-t", image, "-f", str(ROOT / "server/infrastructure/postgres/Dockerfile"),
+                    "--build-arg", f"POSTGRES_BASE_IMAGE={venusta.PINNED_IMAGES['POSTGRES_BASE_IMAGE']}", str(ROOT / "server")], check=True)
+    start = "printf test > /tmp/password && exec venusta-postgres-entrypoint postgres"
+    try:
+        subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--tmpfs", "/var/lib/postgresql/data", "-p", "127.0.0.1::5432",
+                        "-e", "POSTGRES_PASSWORD_FILE=/tmp/password", "--entrypoint", "sh", image, "-c", start], check=True, stdout=subprocess.DEVNULL)
+        # Over TCP: the first start answers only on its socket while it creates the database.
+        for _ in range(60):
+            if docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "venusta").returncode == 0:
+                break
+            time.sleep(0.5)
+        else:
+            raise venusta.SetupError("The test database did not start:\n" + docker("logs", name).stderr)
+        yield name, docker("port", name, "5432/tcp").stdout.split()[0]
+    finally:
+        docker("rm", "-f", name)
 
 
 def docs() -> list[tuple[str, bool]]:
@@ -65,7 +98,22 @@ def docs() -> list[tuple[str, bool]]:
                 broken.append(f"{name}: {target}")
     for line in broken:
         print(f"   broken link {line}")
-    return [("Documentation links", not broken)]
+    return [("Documentation links", not broken), ("Version numbers", versions_agree())]
+
+
+def versions_agree() -> bool:
+    """The app and the server are released together, and the changelog describes that version."""
+    def find(pattern: str, name: str) -> str:
+        match = re.search(pattern, (ROOT / name).read_text(encoding="utf-8"), re.MULTILINE)
+        return match.group(1) if match else "not found"
+
+    app = find(r'versionName = "([^"]+)"', "android/app/build.gradle.kts")
+    server_version = find(r'^version = "([^"]+)"', "server/server/build.gradle.kts")
+    # A beta is described under Unreleased.
+    section = "Unreleased" if "-" in app else app
+    described = re.search(rf"^## \[?{re.escape(section)}\]?$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
+    print(f"\n== Versions: app {app}, server {server_version}, changelog section {section}: {'found' if described else 'missing'}", flush=True)
+    return app == server_version and bool(described)
 
 
 def step(command: list[str], cwd: Path) -> bool:

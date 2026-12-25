@@ -33,7 +33,7 @@ class InvoicePipelineDeviceTest {
             ).getOrThrow()
         }
 
-        assertTrue(analysis.merchant.contains("VENUSTA", ignoreCase = true))
+        assertTrue(analysis.merchant, analysis.merchant.contains("NIMBUS TEST MARKET", ignoreCase = true))
         assertEquals(LocalDate.of(2026, 8, 25), analysis.date)
         assertEquals(1_760L, analysis.totalMinor)
         assertEquals(1_760L, analysis.allocatedMinor)

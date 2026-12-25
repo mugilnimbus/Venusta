@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +39,7 @@ class SettingsUiDeviceTest {
         ).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithContentDescription("Back to Settings").assertExists()
-        compose.onNodeWithText("Venusta assistant").assertIsDisplayed()
+        compose.onAllNodesWithText("Venusta assistant").onFirst().assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
         compose.onNodeWithText("Invoice scanning").assertExists()
 

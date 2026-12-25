@@ -20,7 +20,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 
 /** Nimbus AI's local Responses endpoint on this phone (ADR 0013). */
-internal const val NIMBUS_BASE_URL = "http://127.0.0.1:8765"
+internal const val NIMBUS_BASE_URL = "http://127.0.0.1:${BuildConfig.NIMBUS_PORT}"
 private const val NIMBUS_WAKE_ACTION = "com.nimbus.ai.action.WAKE"
 /** Connecting to a frozen app takes milliseconds; an older Nimbus AI without the wake service never connects. */
 private const val NIMBUS_CONNECT_TIMEOUT_MS = 1_500L

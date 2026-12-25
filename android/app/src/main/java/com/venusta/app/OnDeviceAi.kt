@@ -7,7 +7,7 @@ import com.venusta.app.data.InvoiceScanMode
 import java.io.File
 import java.util.UUID
 
-const val AI_RUNTIME_PACKAGE = "com.nimbus.ai.runtime"
+const val AI_RUNTIME_PACKAGE = BuildConfig.NIMBUS_PACKAGE
 
 internal val INVOICE_TRANSCRIPTION_SYSTEM_PROMPT = """
     You are a private receipt transcription engine. Read only the supplied receipt image.

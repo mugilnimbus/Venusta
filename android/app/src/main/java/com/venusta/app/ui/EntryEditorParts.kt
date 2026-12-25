@@ -64,7 +64,7 @@ internal fun AmountHero(
             textStyle = style.copy(color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Amount in $currencyCode" },
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (value.isEmpty()) Text("0.00", style = style, color = accents.muted.copy(alpha = .45f))
@@ -159,9 +159,10 @@ internal fun LineValue(text: String, prompt: Boolean = false) {
     )
 }
 
-/** A borderless text box that fills the right side of a row. */
+/** A borderless text box that fills the right side of a row. [label] is its name for screen readers. */
 @Composable
 internal fun LineField(
+    label: String,
     value: String,
     onChange: (String) -> Unit,
     placeholder: String,
@@ -177,7 +178,7 @@ internal fun LineField(
         value = value, onValueChange = onChange, singleLine = singleLine, maxLines = if (singleLine) 1 else 4,
         textStyle = style, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.padding(vertical = 14.dp),
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 if (value.isEmpty()) Text(placeholder, style = style.copy(color = VenustaVisuals.accents.muted))
@@ -319,7 +320,7 @@ internal fun DateLine(date: LocalDate, label: String = "Date", divider: Boolean 
 
 @Composable
 internal fun NoteLine(note: String, onChange: (String) -> Unit, divider: Boolean = true, label: String = "Note") {
-    DetailLine(Icons.Default.EditNote, label, divider = divider) { LineField(note, { onChange(it.take(2_000)) }, "Add", singleLine = false) }
+    DetailLine(Icons.Default.EditNote, label, divider = divider) { LineField(label, note, { onChange(it.take(2_000)) }, "Add", singleLine = false) }
 }
 
 /** A row with a few fixed choices (such as Monthly or Yearly) in a small menu. */
@@ -348,8 +349,8 @@ internal fun MoneyLine(
 ) {
     DetailLine(icon, label, divider = divider) {
         // The amount at the top already names the currency; a second label here only adds noise.
-        Box(Modifier.widthIn(min = 64.dp, max = 160.dp).semantics { contentDescription = "$label in $currencyCode" }) {
-            LineField(value, { onChange(cleanAmountInput(it)) }, placeholder, isError = isError, keyboardType = KeyboardType.Decimal)
+        Box(Modifier.widthIn(min = 64.dp, max = 160.dp)) {
+            LineField("$label in $currencyCode", value, { onChange(cleanAmountInput(it)) }, placeholder, isError = isError, keyboardType = KeyboardType.Decimal)
         }
     }
 }
@@ -360,7 +361,7 @@ internal fun TextLine(
     icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, onChange: (String) -> Unit,
     placeholder: String = "Add", divider: Boolean = true, keyboardType: KeyboardType = KeyboardType.Text, isError: Boolean = false
 ) {
-    DetailLine(icon, label, divider = divider) { LineField(value, onChange, placeholder, isError = isError, keyboardType = keyboardType) }
+    DetailLine(icon, label, divider = divider) { LineField(label, value, onChange, placeholder, isError = isError, keyboardType = keyboardType) }
 }
 
 @Composable

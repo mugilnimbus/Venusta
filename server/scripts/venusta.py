@@ -292,12 +292,13 @@ def prepare_folders() -> None:
                  "chown", f"{uid}:{uid}", "/folder"])
 
 
-def build_server(skip_tests: bool) -> None:
+def build_server(skip_tests: bool, test_database: tuple[str, str] | None = None) -> None:
+    """Build the server jar. [test_database] is a throwaway PostgreSQL for the tests: its container and its local address."""
     tasks = [":server:buildFatJar"] if skip_tests else [":server:test", ":server:buildFatJar"]
     jdk = find_jdk17()
     if jdk:
         say(f"Building the server with the JDK 17 at {jdk} …")
-        env = {**os.environ, "JAVA_HOME": str(jdk), "PATH": str(jdk / "bin") + os.pathsep + os.environ["PATH"]}
+        env = {**os.environ, **({"VENUSTA_TEST_DATABASE": test_database[1]} if test_database else {}), "JAVA_HOME": str(jdk), "PATH": str(jdk / "bin") + os.pathsep + os.environ["PATH"]}
         gradlew = ROOT / ("gradlew.bat" if WINDOWS else "gradlew")
         run([str(gradlew), *tasks, "--dependency-verification=strict"], env=env)
         return
@@ -307,7 +308,9 @@ def build_server(skip_tests: bool) -> None:
     user = [] if WINDOWS else ["--user", f"{os.getuid()}:{os.getgid()}"]
     # The sync contract test (Issue #7) reads the shared fixtures in docs/protocol, outside the server folder.
     fixtures = ["-v", f"{ROOT.parent / 'docs' / 'protocol'}:/docs/protocol:ro"] if (ROOT.parent / "docs" / "protocol").is_dir() else []
-    run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/work", *fixtures, "-v", f"{gradle_home}:/gradle-home",
+    # The build shares the network of the test database, so it reaches the database at its own port.
+    database = ["--network", f"container:{test_database[0]}", "-e", "VENUSTA_TEST_DATABASE=127.0.0.1:5432"] if test_database else []
+    run(["docker", "run", "--rm", *user, *database, "-v", f"{ROOT}:/work", *fixtures, "-v", f"{gradle_home}:/gradle-home",
          "-e", "GRADLE_USER_HOME=/gradle-home", "-e", "HOME=/gradle-home", "-w", "/work", BUILD_IMAGE,
          "sh", "./gradlew", *tasks, "--dependency-verification=strict", "--no-daemon"])
 

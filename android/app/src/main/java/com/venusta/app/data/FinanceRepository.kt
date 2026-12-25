@@ -39,7 +39,6 @@ internal fun balanceLoanPaymentComponents(payment: LoanPayment): LoanPayment {
 class FinanceRepository private constructor(context: Context) {
     private val legacyPreferences = context.getSharedPreferences("venusta", Context.MODE_PRIVATE)
     private val database = FinanceDatabase.get(context)
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val localCipher = LocalCipher()
     /** Ledger rows use a data key wrapped by the Keystore key: one Keystore call per run instead of one per row. */
     private val rowCipher = DataKeyCipher(localCipher, PreferencesKeySlot(context))
@@ -227,31 +226,6 @@ class FinanceRepository private constructor(context: Context) {
         persist(nextState, nextSync)
         _state.value = nextState
         _syncState.value = nextSync
-    }
-
-    private fun allEntityOperations(state: FinanceState): List<PendingOperation> = buildList {
-        add(upsert("PROFILE", stableId("profile"), "PERSONAL", "SELF", json.encodeToString(ProfilePayload(state.ownerName, state.currencyCode, state.monthStartDay))))
-        state.financialAccounts.forEach { add(upsert("FINANCIAL_ACCOUNT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.categories.forEach { add(upsert("CATEGORY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.expenseSets.forEach { add(upsert("EXPENSE_SET", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.loans.forEach { add(upsert("LOAN", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.scheduledPayments.forEach { add(upsert("SCHEDULED_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.investments.forEach { add(upsert("INVESTMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.investmentAccounts.forEach { add(upsert("INVESTMENT_ACCOUNT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.transfers.forEach { add(upsert("TRANSFER", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.transactions.forEach { add(upsert("TRANSACTION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.loanPayments.forEach { add(upsert("LOAN_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.investmentEntries.forEach { add(upsert("INVESTMENT_ENTRY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.investmentValuations.forEach { add(upsert("INVESTMENT_VALUATION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.exchangeRates.forEach { add(upsert("EXCHANGE_RATE", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.balanceChecks.forEach { add(upsert("BALANCE_CHECK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.monthLocks.forEach { add(upsert("MONTH_LOCK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.budgets.forEach { add(upsert("BUDGET", stableId("budget:${it.category}"), "PERSONAL", "SELF", json.encodeToString(it))) }
-        state.groups.forEach { group ->
-            add(upsert("GROUP", group.id, "GROUP", group.id, json.encodeToString(group.copy(expenses = emptyList(), settlements = emptyList()))))
-            group.expenses.forEach { add(upsert("GROUP_EXPENSE", it.id, "GROUP", group.id, json.encodeToString(it))) }
-            group.settlements.forEach { add(upsert("SETTLEMENT", it.id, "GROUP", group.id, json.encodeToString(it))) }
-        }
     }
 
     private fun merge(state: FinanceState, change: SyncChange): FinanceState {
@@ -659,6 +633,7 @@ class FinanceRepository private constructor(context: Context) {
 
     companion object {
         private const val TAG = "FinanceRepository"
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         private const val TOTALS_CHECK_ATTEMPTS = 3
         @Volatile private var instance: FinanceRepository? = null
         fun get(context: Context): FinanceRepository = instance ?: synchronized(this) {
@@ -671,6 +646,32 @@ class FinanceRepository private constructor(context: Context) {
         fun upsert(type: String, id: String, scopeType: String, scopeId: String, payloadJson: String) = PendingOperation(
             UUID.randomUUID().toString(), type, id, "UPSERT", scopeType, scopeId, payloadJson
         )
+        /** Every record of the ledger as the changes of a first upload. */
+        internal fun allEntityOperations(state: FinanceState): List<PendingOperation> = buildList {
+            add(upsert("PROFILE", stableId("profile"), "PERSONAL", "SELF", json.encodeToString(ProfilePayload(state.ownerName, state.currencyCode, state.monthStartDay))))
+            state.financialAccounts.forEach { add(upsert("FINANCIAL_ACCOUNT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.categories.forEach { add(upsert("CATEGORY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.expenseSets.forEach { add(upsert("EXPENSE_SET", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.loans.forEach { add(upsert("LOAN", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.scheduledPayments.forEach { add(upsert("SCHEDULED_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.investments.forEach { add(upsert("INVESTMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.investmentAccounts.forEach { add(upsert("INVESTMENT_ACCOUNT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.transfers.forEach { add(upsert("TRANSFER", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.transactions.forEach { add(upsert("TRANSACTION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.loanPayments.forEach { add(upsert("LOAN_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.investmentEntries.forEach { add(upsert("INVESTMENT_ENTRY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.investmentValuations.forEach { add(upsert("INVESTMENT_VALUATION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.exchangeRates.forEach { add(upsert("EXCHANGE_RATE", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.balanceChecks.forEach { add(upsert("BALANCE_CHECK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.monthLocks.forEach { add(upsert("MONTH_LOCK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.budgets.forEach { add(upsert("BUDGET", stableId("budget:${it.category}"), "PERSONAL", "SELF", json.encodeToString(it))) }
+            state.groups.forEach { group ->
+                add(upsert("GROUP", group.id, "GROUP", group.id, json.encodeToString(group.copy(expenses = emptyList(), settlements = emptyList()))))
+                group.expenses.forEach { add(upsert("GROUP_EXPENSE", it.id, "GROUP", group.id, json.encodeToString(it))) }
+                group.settlements.forEach { add(upsert("SETTLEMENT", it.id, "GROUP", group.id, json.encodeToString(it))) }
+            }
+        }
+
         fun delete(type: String, id: String, scopeType: String, scopeId: String) = PendingOperation(
             UUID.randomUUID().toString(), type, id, "DELETE", scopeType, scopeId
         )

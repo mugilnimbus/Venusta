@@ -66,6 +66,65 @@ Install it:
 adb install -r ../Nimbus_Mobile_AI_Runtime/ai-runtime/build/outputs/apk/debug/ai-runtime-debug.apk
 ```
 
+## Dev app
+
+The dev app is a debug build that installs beside the released app, with its own records and settings. Test a change there first. Venusta Dev talks only to Nimbus AI Dev, so install both.
+
+Build Venusta Dev:
+
+```bash
+android/gradlew -p android :app:assembleDebug -Pdev
+```
+
+Install it:
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Build Nimbus AI Dev:
+
+```bash
+../Nimbus_Mobile_AI_Runtime/gradlew -p ../Nimbus_Mobile_AI_Runtime :ai-runtime:assembleDebug -Pdev
+```
+
+Install it:
+
+```bash
+adb install -r ../Nimbus_Mobile_AI_Runtime/ai-runtime/build/outputs/apk/debug/ai-runtime-debug.apk
+```
+
+| App | Package | Local endpoint port |
+|---|---|---|
+| Venusta Dev | `com.venusta.app.dev` | — |
+| Nimbus AI Dev | `com.nimbus.ai.runtime.dev` | 8766 |
+
+Nimbus AI Dev keeps its own model files, so it needs the storage for them a second time.
+
+### Device tests
+
+Run them in Venusta Dev, with the phone unlocked. Do not use `connectedDebugAndroidTest`: it uninstalls the app afterwards.
+
+Build the tests:
+
+```bash
+android/gradlew -p android :app:assembleDebugAndroidTest -Pdev
+```
+
+Install them:
+
+```bash
+adb install -r -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+Run them:
+
+```bash
+adb shell am instrument -w com.venusta.app.dev.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+A test that needs Nimbus AI Dev or a signed-in server is skipped when that is missing.
+
 ## Repository layout
 
 | Folder | Holds |
@@ -141,9 +200,17 @@ To run CI on GitHub, open the Actions tab, choose **CI**, then **Run workflow**.
 
 ## Publish a release
 
+| Step | Passes when |
+|---|---|
+| 1. [Dev app](#dev-app) | Every changed function works on a phone |
+| 2. Beta | The signed beta works as an update over the last release |
+| 3. Release | The same code, with the final version |
+
+For a beta, set `versionName` to a beta version, such as `1.4.2-beta.1`, and describe the changes under `Unreleased` in `CHANGELOG.md`. Its tag, such as `v1.4.2-beta.1`, publishes a pre-release that GitHub does not offer as the latest version.
+
 Pushing a version tag runs the [release workflow](../.github/workflows/release.yml). It runs the Android tests, builds the APK signed with the release key, and creates the GitHub Release with the APK, its checksum, and that version's section of `CHANGELOG.md`.
 
-1. Set `versionName` and a higher `versionCode` in `android/app/build.gradle.kts`, and name the version's section in `CHANGELOG.md`. Commit and push.
+1. Set `versionName` and a higher `versionCode` in `android/app/build.gradle.kts`, set the same `version` in `server/server/build.gradle.kts`, and name the version's section in `CHANGELOG.md`. Commit and push.
 2. Tag the commit and push the tag:
 
    ```bash

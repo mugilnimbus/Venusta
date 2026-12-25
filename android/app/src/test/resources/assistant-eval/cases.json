@@ -73,5 +73,7 @@
   {"id": "new-category", "say": "Paid 45 by bank for guitar strings, use category Music", "expect": {"outcome": "entries", "entries": [{"kind": "expense", "amount": 45, "account": "Bank", "newCategory": "Music"}]}, "group": "record"},
   {"id": "note-biggest", "group": "note", "say": "What was my biggest expense this month, and what was it for?", "expect": {"outcome": "answer", "contains": [["900"], ["rent", "Rent"]]}},
   {"id": "note-visa", "group": "note", "say": "What did I buy with my Visa on 12 December?", "expect": {"outcome": "answer", "contains": [["shoes", "Shoes"]]}},
-  {"id": "note-date", "group": "note", "say": "When did I last buy shoes, and how much were they?", "expect": {"outcome": "answer", "contains": [["2026-12-12", "12 December", "December 12", "12 Dec", "Dec 12"], ["120"]]}}
+  {"id": "note-date", "group": "note", "say": "When did I last buy shoes, and how much were they?", "expect": {"outcome": "answer", "contains": [["2026-12-12", "12 December", "December 12", "12 Dec", "Dec 12"], ["120"]]}},
+  {"id": "undo-then-total", "group": "saved-then-ask", "turns": [{"say": "Spent 48 from bank on concert tickets", "expect": {"outcome": "entries", "entries": [{"kind": "expense", "amount": 48, "account": "Bank"}]}, "save": true, "undo": true}, {"say": "How much did I spend this month?", "expect": {"outcome": "answer", "contains": [["1153.39"]], "notContains": ["1201.39"]}}]},
+  {"id": "undo-then-balance", "group": "saved-then-ask", "turns": [{"say": "Spent 30 from cash on a haircut", "expect": {"outcome": "entries", "entries": [{"kind": "expense", "amount": 30, "account": "Cash"}]}, "save": true, "undo": true}, {"say": "How much cash do I have?", "expect": {"outcome": "answer", "contains": [["{account:Cash}"]]}}]}
 ]

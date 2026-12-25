@@ -1,9 +1,10 @@
 package com.venusta.app
 
 import android.view.View
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -26,18 +27,16 @@ class AssistantUiDeviceTest {
 
     @Test
     fun assistantIsFullScreenAndComposerRemainsVisibleWithIme() {
-        compose.onNodeWithContentDescription("Open finance assistant").performClick()
-        compose.onNodeWithText("Finance assistant").assertIsDisplayed()
-        compose.onAllNodesWithText("Home").assertCountEquals(0)
-        compose.onAllNodesWithText("Activity").assertCountEquals(0)
-        compose.onAllNodesWithText("Reports").assertCountEquals(0)
+        compose.onNodeWithText("Ask, or add an entry…").performClick()
+        compose.onNodeWithContentDescription("Close assistant").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add entry").assertIsNotDisplayed()
 
-        val composer = compose.onNodeWithText("Ask about your finances…")
+        val composer = compose.onNode(hasSetTextAction())
         composer.performClick()
         composer.assertIsFocused()
         compose.waitUntil(timeoutMillis = 5_000) { imeIsVisible(compose.activity.findViewById(android.R.id.content)) }
         assertTrue("The software keyboard should be visible", imeIsVisible(compose.activity.findViewById(android.R.id.content)))
-        compose.onNodeWithText("Ask about your finances…").assertIsDisplayed()
+        composer.assertIsDisplayed()
     }
 
     @Test
@@ -49,19 +48,19 @@ class AssistantUiDeviceTest {
             SyncManager.get(context).isSignedIn() &&
                 FinanceAssistantSettingsStore(context).load().inferenceLocation == FinanceAssistantInferenceLocation.PRIVATE_SERVER
         )
-        compose.onNodeWithContentDescription("Open finance assistant").performClick()
-        val authoritativeBefore = compose.onAllNodesWithText("Calculated by Venusta").fetchSemanticsNodes().size
-        val emptyBefore = compose.onAllNodesWithText("The private model returned an empty response").fetchSemanticsNodes().size
+        compose.onNodeWithText("Ask, or add an entry…").performClick()
+        val authoritativeBefore = compose.onAllNodesWithText("Numbers checked", substring = true).fetchSemanticsNodes().size
+        val emptyBefore = compose.onAllNodesWithText("returned an empty response", substring = true).fetchSemanticsNodes().size
 
-        compose.onNodeWithText("Ask about your finances…").performClick().performTextInput("How much did I spend this cycle?")
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("How much did I spend this cycle?")
         compose.onNodeWithContentDescription("Send").performClick()
 
         compose.waitUntil(timeoutMillis = 120_000) {
-            compose.onAllNodesWithText("Calculated by Venusta").fetchSemanticsNodes().size > authoritativeBefore
+            compose.onAllNodesWithText("Numbers checked", substring = true).fetchSemanticsNodes().size > authoritativeBefore
         }
         assertEquals(
             emptyBefore,
-            compose.onAllNodesWithText("The private model returned an empty response").fetchSemanticsNodes().size
+            compose.onAllNodesWithText("returned an empty response", substring = true).fetchSemanticsNodes().size
         )
     }
 

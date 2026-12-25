@@ -266,11 +266,11 @@ fun TransactionEditorSheet(
                 DetailLine(Icons.Default.CalendarToday, "Date", onClick = { pickingDate = true }) { LineValue(friendlyDate(date)) }
             }
             DetailsGroup {
-                DetailLine(Icons.Default.EditNote, "Note", divider = false) { LineField(note, { note = it.take(2000) }, "Add", singleLine = false) }
+                DetailLine(Icons.Default.EditNote, "Note", divider = false) { LineField("Note", note, { note = it.take(2000) }, "Add", singleLine = false) }
                 DetailLine(Icons.Default.Schedule, "Time") {
-                    LineField(timeText, { timeText = it.take(5) }, "Add", isError = timeText.isNotBlank() && parseMinuteOfDay(timeText) == null, keyboardType = KeyboardType.Number)
+                    LineField("Time", timeText, { timeText = it.take(5) }, "Add", isError = timeText.isNotBlank() && parseMinuteOfDay(timeText) == null, keyboardType = KeyboardType.Number)
                 }
-                DetailLine(Icons.Default.CreditCard, "Paid with") { LineField(paymentMethod, { paymentMethod = it.take(80) }, "Add") }
+                DetailLine(Icons.Default.CreditCard, "Paid with") { LineField("Paid with", paymentMethod, { paymentMethod = it.take(80) }, "Add") }
                 FilesLine(attachments, { attachments = it })
                 if (expenseSets.isNotEmpty()) DetailLine(Icons.Default.FolderSpecial, "Expense set", onClick = { pickingSet = true }) {
                     Box {
@@ -719,7 +719,7 @@ fun LoanEditorSheet(currencyCode: String, accounts: List<FinancialAccount>, exis
                 ) { interestMode = it }
                 if (interestMode != LoanInterestMode.DERIVED_FROM_PAYMENT) {
                     DetailLine(Icons.Default.Percent, if (interestMode == LoanInterestMode.VARIABLE_RATE) "Current rate" else "Annual rate") {
-                        Box(Modifier.width(72.dp)) { LineField(apr, { apr = it }, "0", isError = enteredAnnualBps == null, keyboardType = KeyboardType.Decimal) }
+                        Box(Modifier.width(72.dp)) { LineField("Interest rate", apr, { apr = it }, "0", isError = enteredAnnualBps == null, keyboardType = KeyboardType.Decimal) }
                         Text(" %", style = MaterialTheme.typography.bodyLarge, color = VenustaVisuals.accents.muted)
                     }
                 } else {
@@ -1016,7 +1016,7 @@ fun ScheduledPaymentEditorSheet(
                 if (preset == SchedulePreset.CUSTOM) {
                     DetailLine(Icons.Default.Tune, "Every") {
                         Box(Modifier.width(56.dp)) {
-                            LineField(intervalCount, { intervalCount = it.filter(Char::isDigit).take(5) }, "1", isError = customCount == null || customCount < 1, keyboardType = KeyboardType.Number)
+                            LineField("Repeat every", intervalCount, { intervalCount = it.filter(Char::isDigit).take(5) }, "1", isError = customCount == null || customCount < 1, keyboardType = KeyboardType.Number)
                         }
                         var unitOpen by remember { mutableStateOf(false) }
                         Box {

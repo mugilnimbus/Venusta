@@ -1400,6 +1400,15 @@ internal fun ungroundedFinalAuditRequest(latestUserRequest: String): String = JS
     )
     .toString()
 
+internal fun unknownAmountRequest(latestUserRequest: String): String = JSONObject()
+    .put("protocol_error", "Your answer states an amount that is not in the ledger overview or in any tool result of this turn.")
+    .put("latest_user_request", latestUserRequest.take(2_000))
+    .put("instruction", "Entries can have been undone, changed or never saved, so amounts from earlier in this chat can be wrong. Call find_activity or get_details now, then answer from its result.")
+    .toString()
+
+/** Shown instead of an amount that the model gave twice without looking it up. */
+internal const val UNCHECKED_AMOUNT_ANSWER = "I couldn't check that amount in your records, so I won't guess. Please ask again in other words, or look in Activity."
+
 private fun JSONObject.requireOnly(vararg allowed: String) {
     val unknown = buildList {
         val iterator = keys()

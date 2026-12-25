@@ -18,6 +18,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["nimbusPackage"] = "com.nimbus.ai.runtime"
+        buildConfigField("String", "NIMBUS_PACKAGE", "\"com.nimbus.ai.runtime\"")
+        buildConfigField("int", "NIMBUS_PORT", "8765")
     }
 
     // Release signing comes from the environment, so the key never enters git. The release workflow
@@ -40,6 +44,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // The dev app: `assembleDebug -Pdev`. It installs beside the release app, with its own data, and uses Nimbus AI Dev.
+        if (providers.gradleProperty("dev").isPresent) debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Venusta Dev"
+            manifestPlaceholders["nimbusPackage"] = "com.nimbus.ai.runtime.dev"
+            buildConfigField("String", "NIMBUS_PACKAGE", "\"com.nimbus.ai.runtime.dev\"")
+            buildConfigField("int", "NIMBUS_PORT", "8766")
         }
     }
 
@@ -97,7 +110,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // Runs Room on the JVM in unit tests (in-memory SQLite); supports SDK 35 and 36.
     testImplementation("org.robolectric:robolectric:4.18.1")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

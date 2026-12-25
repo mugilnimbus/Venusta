@@ -87,7 +87,7 @@ class AssistantEvalTest {
             case.optJSONArray("before")?.let { before ->
                 for (b in 0 until before.length()) {
                     val text = before.getString(b)
-                    runCatching { runner.run(session, request(text), text, "eval-$id", object : AssistantTurnListener {}) }
+                    runCatching { runner.run(session, request(text), text, "eval-$id", object : AssistantTurnListener {}, knownFacts = overviewSent) }
                 }
                 session.resetCounters()
             }
@@ -104,7 +104,7 @@ class AssistantEvalTest {
                     runner.run(session, request(say), say, "eval-$id", object : AssistantTurnListener {
                         override fun onTrace(label: String, detail: String) { traces += "$label: $detail" }
                         override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
-                    })
+                    }, knownFacts = overviewSent)
                 }
                 val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(FinanceAssistantTools.ledgerOverview(state, today)), session, traces).let {
                     val trimmed = if (session.droppedExchanges == 0) it else it.copy(detail = "${it.detail} [history trimmed: ${session.droppedExchanges} exchanges]")
@@ -114,7 +114,12 @@ class AssistantEvalTest {
                 println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
                 if (!score.pass || !only.isNullOrBlank()) traces.forEach { println("    · $it") }
                 // The user taps Save on the cards of this turn.
-                if (turn.optBoolean("save")) { state = EvalLedger.save(state, drafts); appEvents = drafts.map { AssistantAppEvents.saved(it) } }
+                if (turn.optBoolean("save")) {
+                    val before = state
+                    state = EvalLedger.save(state, drafts); appEvents = drafts.map { AssistantAppEvents.saved(it) }
+                    // The user then taps Undo.
+                    if (turn.optBoolean("undo")) { state = before; appEvents = appEvents + drafts.map { AssistantAppEvents.undone(cardText(it)) } }
+                }
                 session.resetCounters()
             }
             session.close()

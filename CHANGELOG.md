@@ -4,6 +4,13 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+### Fixed
+
+- The assistant could state a wrong total from memory, for example one that still counted an entry you had undone. An amount that is in neither your question, the current overview nor a look-up is now looked up first. If the AI still does not look it up, Venusta says that it could not check the amount.
+- When a model put its tool request in a code block, repeated it, or cut it off, the chat could show the raw request. Venusta now runs the request or asks the model to repair it.
+- "Numbers checked against your records" compares whole numbers. It accepted 60 when the records held 160. An answer without a number no longer shows it.
+- Screen readers say the name of each box on the entry forms, such as "Amount in EUR". The amount and most detail boxes had no name.
+
 ## 1.4.1
 
 ### Fixed

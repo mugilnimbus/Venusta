@@ -61,13 +61,16 @@ Group records go only to the group's members. Personal records go only to the ow
 
 | Level | What it covers | How to run | Needs |
 |---|---|---|---|
-| Android unit tests | Money maths, reports, loans, sync merge, backup crypto, assistant tool contracts, Undo | `uv run scripts/check.py --android` | JDK, Android SDK, Nimbus AI contract |
+| Android unit tests | Money maths, reports, loans, sync merge, backup crypto, assistant tool contracts, Undo, replies that must never show a raw tool request | `uv run scripts/check.py --android` | JDK, Android SDK, Nimbus AI contract |
 | Android lint | Android API use, resources, accessibility warnings | Same command | Same |
+| App update test | A database of every earlier version opens and keeps its rows; a released schema never changes | `uv run scripts/check.py --android` | Same |
 | Server tests | Rate limits, sync request limits, wire protocol, configuration, inference relay | `uv run scripts/check.py --server` | JDK 17 or Docker |
+| Server integration tests | Sign-in, sync, conflicts, groups and server updates, through the real routes on a throwaway PostgreSQL. The server must accept [every kind of record](protocol/README.md#the-upload-file) that the app uploads | `uv run scripts/check.py --server` | Docker |
+| Version numbers | The app, the server and the changelog name the same version | `uv run scripts/check.py --docs` | Python through uv |
 | Documentation links | Every relative link in the Markdown files | `uv run scripts/check.py --docs` | Python through uv |
 | Assistant evaluation | Real model answers against a fixed ledger | `./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*'` with `VENUSTA_EVAL_URL` set | A running model endpoint |
-| Device tests | UI, assistant, invoice pipeline and sync on a phone | `./gradlew :app:connectedDebugAndroidTest` | A phone without real records |
+| Device tests | UI, assistant, invoice pipeline and sync on a phone | [Three commands](DEVELOPMENT.md#device-tests) | A phone with Venusta Dev |
 | Backup restore drill | The latest server backup restores into a throwaway database | `uv run scripts/venusta.py restore-drill` | The running server |
 
-- Do not run device tests on a phone that holds real records: they write test data.
+- Run device tests only in Venusta Dev, never in the released app: they can write test data.
 - A passing build, a mock test or a model reply is not proof that a feature works on a real phone.

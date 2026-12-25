@@ -1,0 +1,586 @@
+{
+  "operations": [
+    {
+      "operationId": "eb5d09b5-28b5-3437-887a-ad6509ce7fa6",
+      "entityType": "PROFILE",
+      "entityId": "7d97481b-1fe6-3f4b-91db-90da7e794d9f",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "ownerName": "Asha",
+        "currencyCode": "EUR",
+        "monthStartDay": 5
+      }
+    },
+    {
+      "operationId": "1e37ad53-4293-3349-8ee8-f6e07034da7c",
+      "entityType": "FINANCIAL_ACCOUNT",
+      "entityId": "00000000-0000-4000-8000-000000000001",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Bank",
+        "type": "BANK",
+        "active": true,
+        "openingBalanceMinor": 0,
+        "openingEpochDay": null,
+        "nature": "ASSET",
+        "liquidity": "LIQUID",
+        "currencyCode": null
+      }
+    },
+    {
+      "operationId": "7a831749-cb09-3e5e-aa7a-fc6a82da1454",
+      "entityType": "FINANCIAL_ACCOUNT",
+      "entityId": "00000000-0000-4000-8000-000000000002",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Cash",
+        "type": "CASH",
+        "active": true,
+        "openingBalanceMinor": 0,
+        "openingEpochDay": null,
+        "nature": "ASSET",
+        "liquidity": "LIQUID",
+        "currencyCode": null
+      }
+    },
+    {
+      "operationId": "a615b74b-92dc-37c4-8981-403278d9ec3d",
+      "entityType": "FINANCIAL_ACCOUNT",
+      "entityId": "00000000-0000-4000-8000-000000000003",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "Credit card",
+        "type": "CREDIT_CARD",
+        "active": true,
+        "openingBalanceMinor": 0,
+        "openingEpochDay": null,
+        "nature": "LIABILITY",
+        "liquidity": "NON_LIQUID",
+        "currencyCode": null
+      }
+    },
+    {
+      "operationId": "d29dd300-283c-3df0-a030-79ed78ee38fe",
+      "entityType": "FINANCIAL_ACCOUNT",
+      "entityId": "00000000-0000-4000-8000-000000000004",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "Savings",
+        "type": "SAVINGS",
+        "active": true,
+        "openingBalanceMinor": 0,
+        "openingEpochDay": null,
+        "nature": "ASSET",
+        "liquidity": "LIQUID",
+        "currencyCode": null
+      }
+    },
+    {
+      "operationId": "30b37e8a-d7fe-3775-acd3-2ecb48473520",
+      "entityType": "FINANCIAL_ACCOUNT",
+      "entityId": "da3794ff-f66a-3c4f-b575-cd2b71419672",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "da3794ff-f66a-3c4f-b575-cd2b71419672",
+        "name": "Dollar wallet",
+        "type": "DIGITAL_WALLET",
+        "active": true,
+        "openingBalanceMinor": 5000,
+        "openingEpochDay": 20400,
+        "nature": "ASSET",
+        "liquidity": "LIQUID",
+        "currencyCode": "USD"
+      }
+    },
+    {
+      "operationId": "bb788b2f-96d9-3642-a2db-404fc83f906d",
+      "entityType": "CATEGORY",
+      "entityId": "d70e333c-21d3-3fa5-94bd-016ac3f9afcf",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "d70e333c-21d3-3fa5-94bd-016ac3f9afcf",
+        "name": "Music",
+        "type": "EXPENSE",
+        "active": true
+      }
+    },
+    {
+      "operationId": "bd0a151a-1cb2-34fc-a1fe-9c9530ed79e6",
+      "entityType": "EXPENSE_SET",
+      "entityId": "975625b4-9492-3e67-b567-e0550abf3658",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "975625b4-9492-3e67-b567-e0550abf3658",
+        "name": "Trip",
+        "description": "Summer"
+      }
+    },
+    {
+      "operationId": "185e2933-3ef8-3fd0-ab7a-0cc34af8015b",
+      "entityType": "LOAN",
+      "entityId": "2b9baa36-2d50-36b2-8004-7c77abb1c7b5",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "2b9baa36-2d50-36b2-8004-7c77abb1c7b5",
+        "counterparty": "Car bank",
+        "direction": "BORROWED",
+        "principalMinor": 1000000,
+        "account": "00000000-0000-4000-8000-000000000001",
+        "startEpochDay": 20600,
+        "planType": "EMI",
+        "annualInterestBps": 950,
+        "interestMode": "KNOWN_RATE",
+        "termMonths": 60,
+        "dueDay": 5,
+        "monthlyPaymentMinor": 21000,
+        "note": "",
+        "firstDueEpochDay": null,
+        "reminderDaysBefore": 1,
+        "customRepayments": [],
+        "cashTreatment": "LIABILITY_ONLY",
+        "initialCashImpactMinor": 0,
+        "reconciledBalanceMinor": null,
+        "reconciledEpochDay": null,
+        "purpose": "VEHICLE",
+        "downPaymentMinor": 0,
+        "initialAccountChangeMinor": 0
+      }
+    },
+    {
+      "operationId": "e330fdd7-10b3-356b-ac73-e9ef46ea7eb1",
+      "entityType": "LOAN",
+      "entityId": "d5eb54ab-0979-36fb-9ee1-7cc2740d7e52",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "d5eb54ab-0979-36fb-9ee1-7cc2740d7e52",
+        "counterparty": "Ravi",
+        "direction": "LENT",
+        "principalMinor": 50000,
+        "account": "00000000-0000-4000-8000-000000000002",
+        "startEpochDay": 20740,
+        "planType": "CUSTOM",
+        "annualInterestBps": 0,
+        "interestMode": "KNOWN_RATE",
+        "termMonths": 1,
+        "dueDay": 1,
+        "monthlyPaymentMinor": 0,
+        "note": "",
+        "firstDueEpochDay": null,
+        "reminderDaysBefore": 1,
+        "customRepayments": [
+          {
+            "id": "ef1dba3a-28df-3c3d-99af-5816881b9a2f",
+            "dueEpochDay": 20830,
+            "amountMinor": 50000
+          }
+        ],
+        "cashTreatment": "FULL_HISTORY",
+        "initialCashImpactMinor": 50000,
+        "reconciledBalanceMinor": null,
+        "reconciledEpochDay": null,
+        "purpose": "CASH",
+        "downPaymentMinor": 0,
+        "initialAccountChangeMinor": -50000
+      }
+    },
+    {
+      "operationId": "3e52e1fe-8312-331c-b9b3-ed29e1ba2ed1",
+      "entityType": "SCHEDULED_PAYMENT",
+      "entityId": "8eb622a6-b729-3747-a454-d74c6b344eb7",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "8eb622a6-b729-3747-a454-d74c6b344eb7",
+        "title": "Phone bill",
+        "amountMinor": 899,
+        "category": "Bills",
+        "account": "00000000-0000-4000-8000-000000000003",
+        "startEpochDay": 20767,
+        "intervalCount": 1,
+        "intervalUnit": "MONTHS",
+        "reminderDaysBefore": 1,
+        "note": "",
+        "active": true,
+        "lastCompletedDueEpochDay": null,
+        "completedDueEpochDays": [
+          20767,
+          20797
+        ]
+      }
+    },
+    {
+      "operationId": "9d96f902-4f36-3863-a466-4e95256c2a83",
+      "entityType": "INVESTMENT",
+      "entityId": "4424c6d2-7c3d-365a-9fb8-0e0a801bb6a3",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "4424c6d2-7c3d-365a-9fb8-0e0a801bb6a3",
+        "name": "Cafe",
+        "kind": "STARTUP",
+        "ownershipBps": 2500,
+        "startEpochDay": 20600,
+        "description": "",
+        "archived": false,
+        "ledgerScope": "WHOLE_COMPANY"
+      }
+    },
+    {
+      "operationId": "167b38c9-0a19-333f-9935-e05a98dbb8aa",
+      "entityType": "INVESTMENT_ACCOUNT",
+      "entityId": "d5e950d1-0d9b-39c7-b7d2-7ae784c19de2",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "d5e950d1-0d9b-39c7-b7d2-7ae784c19de2",
+        "investmentId": "4424c6d2-7c3d-365a-9fb8-0e0a801bb6a3",
+        "name": "Till",
+        "type": "CASH",
+        "active": true
+      }
+    },
+    {
+      "operationId": "e92df0d2-453d-325d-883e-5340efc013d5",
+      "entityType": "TRANSFER",
+      "entityId": "9a6c1112-b9f8-33b5-b0f8-e4fbbf562991",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "9a6c1112-b9f8-33b5-b0f8-e4fbbf562991",
+        "amountMinor": 5000,
+        "fromAccount": "00000000-0000-4000-8000-000000000001",
+        "toAccount": "da3794ff-f66a-3c4f-b575-cd2b71419672",
+        "epochDay": 20797,
+        "note": "Top up",
+        "receivedMinor": 5400
+      }
+    },
+    {
+      "operationId": "3e9111f8-e288-3253-8112-08e54e4618ef",
+      "entityType": "TRANSACTION",
+      "entityId": "d3dbf08b-7126-3598-91ec-c940d316cbdc",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "d3dbf08b-7126-3598-91ec-c940d316cbdc",
+        "amountMinor": 250000,
+        "type": "INCOME",
+        "category": "Salary",
+        "account": "00000000-0000-4000-8000-000000000001",
+        "epochDay": 20790,
+        "note": "",
+        "expenseSetId": null,
+        "attachments": [],
+        "lineItems": [],
+        "scheduledPaymentId": null,
+        "scheduledDueEpochDay": null,
+        "minuteOfDay": null,
+        "paymentMethod": ""
+      }
+    },
+    {
+      "operationId": "2dd30c2f-5be0-38f3-be24-ecdb47722863",
+      "entityType": "TRANSACTION",
+      "entityId": "edbf05ff-c83d-300d-9c3c-d5313b852380",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "edbf05ff-c83d-300d-9c3c-d5313b852380",
+        "amountMinor": 1760,
+        "type": "EXPENSE",
+        "category": "Mixed",
+        "account": "00000000-0000-4000-8000-000000000001",
+        "epochDay": 20800,
+        "note": "Milk & Brot für 2 – ₹",
+        "expenseSetId": "975625b4-9492-3e67-b567-e0550abf3658",
+        "attachments": [
+          {
+            "id": "57049ca1-354d-38a3-a085-295cb7cdfbf6",
+            "fileName": "receipt.txt",
+            "mimeType": "image/png",
+            "sizeBytes": 8,
+            "base64Data": "iVBORw0KGgo="
+          }
+        ],
+        "lineItems": [
+          {
+            "id": "40fb6da5-fefa-3871-9169-ddadce9de2f3",
+            "description": "Milk",
+            "amountMinor": 420,
+            "category": "Food"
+          },
+          {
+            "id": "e9a685dc-6f72-3b2b-81ce-744460b2f32c",
+            "description": "Bus",
+            "amountMinor": 1340,
+            "category": "Transport"
+          }
+        ],
+        "scheduledPaymentId": null,
+        "scheduledDueEpochDay": null,
+        "minuteOfDay": 615,
+        "paymentMethod": "Card"
+      }
+    },
+    {
+      "operationId": "5920d464-c93f-398d-b6a5-5136653a9bbe",
+      "entityType": "TRANSACTION",
+      "entityId": "260330a8-5069-3740-8744-b387be7b896d",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "260330a8-5069-3740-8744-b387be7b896d",
+        "amountMinor": 899,
+        "type": "EXPENSE",
+        "category": "Bills",
+        "account": "00000000-0000-4000-8000-000000000003",
+        "epochDay": 20797,
+        "note": "",
+        "expenseSetId": null,
+        "attachments": [],
+        "lineItems": [],
+        "scheduledPaymentId": "8eb622a6-b729-3747-a454-d74c6b344eb7",
+        "scheduledDueEpochDay": 20797,
+        "minuteOfDay": null,
+        "paymentMethod": ""
+      }
+    },
+    {
+      "operationId": "144f7c2d-710c-36e2-a124-de809ba0d08b",
+      "entityType": "LOAN_PAYMENT",
+      "entityId": "82614a20-f88c-38ba-96d5-079c38bcb246",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "82614a20-f88c-38ba-96d5-079c38bcb246",
+        "loanId": "2b9baa36-2d50-36b2-8004-7c77abb1c7b5",
+        "amountMinor": 21000,
+        "principalMinor": 13000,
+        "interestMinor": 8000,
+        "account": "00000000-0000-4000-8000-000000000001",
+        "epochDay": 20795,
+        "note": "",
+        "scheduledDueEpochDay": null,
+        "affectsCashBalance": true,
+        "origin": "MANUAL"
+      }
+    },
+    {
+      "operationId": "c5ad395c-09ec-3d8b-91c8-f7679b58c8be",
+      "entityType": "INVESTMENT_ENTRY",
+      "entityId": "a3f92450-eb04-3b12-b43b-84bcf34250e5",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "a3f92450-eb04-3b12-b43b-84bcf34250e5",
+        "investmentId": "4424c6d2-7c3d-365a-9fb8-0e0a801bb6a3",
+        "type": "CONTRIBUTION",
+        "amountMinor": 100000,
+        "category": "Capital",
+        "personalAccountId": "00000000-0000-4000-8000-000000000001",
+        "investmentAccountId": "d5e950d1-0d9b-39c7-b7d2-7ae784c19de2",
+        "toInvestmentAccountId": null,
+        "basisMinor": 0,
+        "principalMinor": 0,
+        "counterparty": "",
+        "epochDay": 20600,
+        "note": "",
+        "attachments": []
+      }
+    },
+    {
+      "operationId": "70d856ad-b804-30b1-ab99-10493853552b",
+      "entityType": "INVESTMENT_VALUATION",
+      "entityId": "7b433fc5-838d-338c-890d-5a721bfb6638",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "7b433fc5-838d-338c-890d-5a721bfb6638",
+        "investmentId": "4424c6d2-7c3d-365a-9fb8-0e0a801bb6a3",
+        "valueMinor": 130000,
+        "epochDay": 20800,
+        "note": ""
+      }
+    },
+    {
+      "operationId": "c6eb1fc8-c5c7-30b4-bf17-d59b0f264a51",
+      "entityType": "EXCHANGE_RATE",
+      "entityId": "6f0c0288-e90b-36f3-b7f8-5e2d5df1f1d5",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "6f0c0288-e90b-36f3-b7f8-5e2d5df1f1d5",
+        "epochDay": 20800,
+        "base": "EUR",
+        "quote": "USD",
+        "rate": "1.08",
+        "note": "Card statement"
+      }
+    },
+    {
+      "operationId": "54912f82-e529-33e0-bd21-759956588781",
+      "entityType": "BALANCE_CHECK",
+      "entityId": "283a0137-2531-3147-b180-af72a0b88409",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "283a0137-2531-3147-b180-af72a0b88409",
+        "accountId": "00000000-0000-4000-8000-000000000001",
+        "epochDay": 20800,
+        "statedMinor": 90000,
+        "note": ""
+      }
+    },
+    {
+      "operationId": "10488fd7-97c8-362b-aa1a-79c4d5828a20",
+      "entityType": "MONTH_LOCK",
+      "entityId": "3b9d3b82-7e30-3d34-bb19-8ad4f2292b03",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "3b9d3b82-7e30-3d34-bb19-8ad4f2292b03",
+        "month": "2026-01",
+        "lockedAtEpochMillis": 1770000000000
+      }
+    },
+    {
+      "operationId": "5aa95d79-bede-35db-9211-96211136f24e",
+      "entityType": "BUDGET",
+      "entityId": "ba9addb7-eeeb-3b05-addf-ce70bf224a02",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "category": "Food",
+        "monthlyLimitMinor": 45000
+      }
+    },
+    {
+      "operationId": "fe80e5c9-3ef7-3320-8a16-d05729192e8c",
+      "entityType": "GROUP",
+      "entityId": "13797cbe-2198-342c-997c-a86e81facc0e",
+      "action": "UPSERT",
+      "scopeType": "GROUP",
+      "scopeId": "13797cbe-2198-342c-997c-a86e81facc0e",
+      "baseVersion": null,
+      "payload": {
+        "id": "13797cbe-2198-342c-997c-a86e81facc0e",
+        "name": "Flat",
+        "members": [
+          "You",
+          "Meera"
+        ],
+        "memberAccounts": [],
+        "expenses": [],
+        "settlements": []
+      }
+    },
+    {
+      "operationId": "42af7c5d-e8a2-3e44-be5d-ade1f4141b4d",
+      "entityType": "GROUP_EXPENSE",
+      "entityId": "ad4674f7-6aa6-3665-80c6-9becfeb636bb",
+      "action": "UPSERT",
+      "scopeType": "GROUP",
+      "scopeId": "13797cbe-2198-342c-997c-a86e81facc0e",
+      "baseVersion": null,
+      "payload": {
+        "id": "ad4674f7-6aa6-3665-80c6-9becfeb636bb",
+        "title": "Electricity",
+        "amountMinor": 3000,
+        "paidBy": "You",
+        "participants": [
+          "You",
+          "Meera"
+        ],
+        "epochDay": 20800,
+        "note": "",
+        "type": "EXPENSE",
+        "category": "Bills",
+        "account": "Bank",
+        "attachments": [],
+        "paidByUserId": null,
+        "participantUserIds": []
+      }
+    },
+    {
+      "operationId": "8f5482a2-37fa-3f15-a552-f93332356f37",
+      "entityType": "SETTLEMENT",
+      "entityId": "0669f954-b7c7-30e6-8ac7-69e7d38cf45d",
+      "action": "UPSERT",
+      "scopeType": "GROUP",
+      "scopeId": "13797cbe-2198-342c-997c-a86e81facc0e",
+      "baseVersion": null,
+      "payload": {
+        "id": "0669f954-b7c7-30e6-8ac7-69e7d38cf45d",
+        "from": "Meera",
+        "to": "You",
+        "amountMinor": 1000,
+        "epochDay": 20799,
+        "fromUserId": null,
+        "toUserId": null,
+        "account": "00000000-0000-4000-8000-000000000001"
+      }
+    }
+  ]
+}
