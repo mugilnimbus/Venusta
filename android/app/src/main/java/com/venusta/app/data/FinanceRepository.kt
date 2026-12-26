@@ -36,9 +36,8 @@ internal fun balanceLoanPaymentComponents(payment: LoanPayment): LoanPayment {
     )
 }
 
-class FinanceRepository private constructor(context: Context) {
+class FinanceRepository internal constructor(context: Context, private val database: FinanceDatabase = FinanceDatabase.get(context)) {
     private val legacyPreferences = context.getSharedPreferences("venusta", Context.MODE_PRIVATE)
-    private val database = FinanceDatabase.get(context)
     private val localCipher = LocalCipher()
     /** Ledger rows use a data key wrapped by the Keystore key: one Keystore call per run instead of one per row. */
     private val rowCipher = DataKeyCipher(localCipher, PreferencesKeySlot(context))
@@ -120,9 +119,8 @@ class FinanceRepository private constructor(context: Context) {
         val emptyState = FinanceState()
         val emptySync = LocalSyncState()
         if (_localDataError.value != null) rowCipher.replaceUnreadableKey()
-        persist(emptyState, emptySync)
-        // Erasing the ledger erases the earlier versions too.
-        ledgerStore.clearHistory()
+        // Erasing the ledger erases the earlier versions too, in the same transaction.
+        persist(emptyState, emptySync) { ledgerStore.clearHistory() }
         _state.value = emptyState
         _syncState.value = emptySync
         _localDataError.value = null
@@ -211,13 +209,19 @@ class FinanceRepository private constructor(context: Context) {
     }
 
     /** [advanceCursor] is false for changes from a group server, which keeps its own cursor (ADR 0011). */
+    fun applyRemote(changes: List<SyncChange>, cursor: Long, advanceCursor: Boolean = true) =
+        applyInOrder(changes.sortedBy { it.serverSeq }, cursor, advanceCursor)
+
+    /** Applies the server's whole copy, with all its pages together, so no record arrives without the group it belongs to. */
+    fun applySnapshot(records: List<SyncChange>, cursor: Long) = applyInOrder(snapshotOrder(records), cursor, advanceCursor = true)
+
     @Synchronized
-    fun applyRemote(changes: List<SyncChange>, cursor: Long, advanceCursor: Boolean = true) {
+    private fun applyInOrder(changes: List<SyncChange>, cursor: Long, advanceCursor: Boolean) {
         ensureWritable()
         var nextState = _state.value
         // A change still queued on this device wins until it is pushed; the push then rebases it on the server version.
         val queued = _syncState.value.pending.map { it.entityKey() }.toSet()
-        changes.sortedBy { it.serverSeq }.filterNot { it.entityKey() in queued }.forEach { change -> nextState = merge(nextState, change) }
+        changes.filterNot { it.entityKey() in queued }.forEach { change -> nextState = merge(nextState, change) }
         nextState = normalizeFinanceState(nextState)
         val versions = _syncState.value.entityVersions.toMutableMap()
         changes.forEach { versions[it.entityKey()] = it.serverVersion }
@@ -349,10 +353,10 @@ class FinanceRepository private constructor(context: Context) {
     }
 
     @Synchronized
-    private fun persist(state: FinanceState, sync: LocalSyncState) {
+    private fun persist(state: FinanceState, sync: LocalSyncState, afterWrite: () -> Unit = {}) {
         val nextTotals = runBlocking {
             withContext(Dispatchers.IO) {
-                ledgerStore.inTransaction { writeLedger(state, sync) }
+                ledgerStore.inTransaction { writeLedger(state, sync).also { afterWrite() } }
             }
         }
         rememberSaved(state, sync, nextTotals)
@@ -693,3 +697,10 @@ private fun SyncChange.entityKey(): String = "$scopeType:$scopeId:$entityType:$e
 
 @kotlinx.serialization.Serializable data class ProfilePayload(val ownerName: String, val currencyCode: String, val monthStartDay: Int = 1)
 @kotlinx.serialization.Serializable data class GroupMemberPayload(val userId: String, val username: String = "", val displayName: String)
+
+/**
+ * The server sends its copy in the order of the last change. A group that changed after its expenses comes later than
+ * they do, so groups go first; everything else keeps the server's order.
+ */
+internal fun snapshotOrder(records: List<SyncChange>): List<SyncChange> =
+    records.sortedWith(compareBy({ if (it.entityType == "GROUP" && it.action != "DELETE") 0 else 1 }, { it.serverSeq }))

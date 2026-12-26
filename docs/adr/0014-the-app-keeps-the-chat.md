@@ -29,6 +29,7 @@
 | Tool call and tool result | `function_call` and `function_call_output` |
 | A tool call whose result never came | Left out of an opening request |
 | Size | About 48,000 characters; the oldest whole exchanges drop first. Each engine trims further to fit its context |
+| Size on this phone | What fits the context that Nimbus AI reports: the oldest look-ups drop first, then the oldest exchanges. The kept chat stays whole, so a switch back to the server carries all of it |
 
 ## Engine side
 

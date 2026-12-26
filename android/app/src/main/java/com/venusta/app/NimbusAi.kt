@@ -161,7 +161,7 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
                     answeredAt = System.nanoTime()
                 }
             ),
-            if (contextTokens > 0) config.copy(contextTokens = contextTokens) else config
+            if (contextTokens > 0) config.copy(contextTokens = contextTokens, carriedCharacters = carriedChatLimit(config, contextTokens)) else config
         )
     }
 
@@ -175,6 +175,17 @@ class AiRuntimeClient(private val context: Context) : InvoiceAiGateway {
 
 suspend fun AiInferenceSession.sendUserMessage(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): String =
     sendUserMessageDetailed(prompt, attachmentUri, onDelta).text
+
+/**
+ * How much of an earlier chat fits when it moves to this phone, whose context is smaller than the server's. The
+ * instructions, the tools, the overview and the reply come first; the chat gets half of the rest, and this turn's
+ * look-ups the other half. Records are mostly numbers, so a token is counted as fewer characters than in plain text.
+ */
+internal fun carriedChatLimit(config: AiRuntimeSessionConfig, contextTokens: Int): Int {
+    val fixedCharacters = config.systemPrompt.length + (config.tools?.length ?: 0) + (config.contextMessage?.length ?: 0)
+    val freeTokens = contextTokens - (config.maxOutputTokens ?: 0) - fixedCharacters / 3
+    return (freeTokens / 2 * 5 / 2).coerceAtLeast(0)
+}
 
 /** The context size in Nimbus AI's status, or 0 when an older Nimbus AI does not report it. */
 internal fun nimbusContextTokens(statusJson: String): Int =

@@ -66,10 +66,25 @@ class ChatTranscript(private val maxCharacters: Int = DEFAULT_MAX_CHARACTERS) {
         while (items.size > 1 && items.sumOf { it.toString().length } > maxCharacters) dropOldestExchange()
     }
 
-    /** The items an opening request carries, without a tool call whose result never came. */
-    @Synchronized fun forOpening(): List<JSONObject> {
+    /**
+     * The items an opening request carries, without a tool call whose result never came. When they pass [maxCharacters],
+     * the oldest look-ups go first, because the replies already say what they found, and then the oldest exchanges.
+     * The transcript itself keeps everything, so an engine with more room still gets the whole chat.
+     */
+    @Synchronized fun forOpening(maxCharacters: Int = Int.MAX_VALUE): List<JSONObject> {
         val answered = items.filter { it.optString("type") == "function_call_output" }.map { it.optString("call_id") }.toSet()
-        return items.filterNot { it.optString("type") == "function_call" && it.optString("call_id") !in answered }.map { JSONObject(it.toString()) }
+        val exchanges = mutableListOf<MutableList<JSONObject>>()
+        items.filterNot { it.optString("type") == "function_call" && it.optString("call_id") !in answered }.forEach { item ->
+            if (exchanges.isEmpty() || item.isUserMessage()) exchanges += mutableListOf<JSONObject>()
+            exchanges.last() += item
+        }
+        fun tooLong() = exchanges.sumOf { exchange -> exchange.sumOf { it.toString().length } } > maxCharacters
+        for (exchange in exchanges) {
+            if (!tooLong()) break
+            exchange.removeAll { it.optString("type").startsWith("function_call") }
+        }
+        while (exchanges.isNotEmpty() && tooLong()) exchanges.removeAt(0)
+        return exchanges.flatten().map { JSONObject(it.toString()) }
     }
 
     /** An exchange starts at a user message; its replies and tool turns go with it. */
@@ -256,7 +271,7 @@ internal class ResponsesSession(
 
     private suspend fun sendOnce(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = withContext(Dispatchers.IO) {
         check(!closed) { "The assistant chat is closed" }
-        val earlier = if (previousResponseId == null) transcript.forOpening() else emptyList()
+        val earlier = if (previousResponseId == null) transcript.forOpening(config.carriedCharacters ?: Int.MAX_VALUE) else emptyList()
         val body = responsesRequestBody(config, previousResponseId, input, earlier).toString().encodeToByteArray()
         val startedAt = System.nanoTime()
         var firstTokenAt = 0L

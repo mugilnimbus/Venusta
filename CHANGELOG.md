@@ -4,6 +4,17 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+### Fixed
+
+- After a long chat on your server, a switch to this phone failed with "The runtime could not complete the request" until you cleared the chat. Venusta now carries over the part of the chat that fits the phone. The server still gets the whole chat when you switch back.
+- **Move account to Trash**, **Delete permanently now** and **Erase everything** stopped with a database error before the phone data was erased. They now erase it.
+- An erase also removes the assistant chat. It stayed on the phone before.
+- **Earlier versions** of an entry was always empty. It now shows what each edit replaced.
+- After a sign-in on a new phone, a shared group could miss expenses and settlements that were added before the group last changed, such as when a member joined. They were still on the server. To get them back on a phone that misses them, sign out and sign in again.
+- **Sync & backup** could stay on "Syncing…" with **Sync now** off, although the sync had finished.
+- When the phone had stopped the app three times, the server refused the assistant with "Close an existing inference session before opening another" for up to 30 minutes. It now closes your longest unused chat instead. Update the server to get this.
+- On a server that was restored from a backup, the permanent deletion of a person who shares a group could fail with a server error. It now works. Update the server to get this.
+
 ## 1.5.0
 
 ### Fixed

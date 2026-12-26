@@ -156,6 +156,29 @@ class ServerDatabaseTest {
 
     // ---------------------------------------------------------------- Helpers
 
+    // A restore from a backup creates the database's own clean-up rules in another order than the updates did.
+    @Test fun `a person who shares a group can be deleted on a restored server and the group keeps its entries`() {
+        val url = newDatabase()
+        server(url) { client ->
+            val asha = client.register("asha"); val ben = client.register("ben")
+            val groupId = newId()
+            client.push(asha, listOf(operation("GROUP", groupId, json.parseToJsonElement("""{"id":"$groupId","name":"Flat","members":["asha"]}"""), "GROUP", groupId)))
+            val invite = json.decodeFromString<InviteResponse>(client.send(HttpMethod.Post, "/v1/groups/$groupId/invites", "{}", asha, 201))
+            client.send(HttpMethod.Post, "/v1/group-invites/accept", """{"code":"${invite.code}"}""", ben, 200)
+            val dinner = newId()
+            val entry = json.parseToJsonElement("""{"id":"$dinner","title":"Dinner","amountMinor":3000,"paidBy":"ben","participants":["asha","ben"],"epochDay":20800}""")
+            assertEquals("ACCEPTED", client.push(ben, listOf(operation("GROUP_EXPENSE", dinner, entry, "GROUP", groupId))).single().status)
+            connect(url).use {
+                it.sql("ALTER TABLE device_sessions DROP CONSTRAINT device_sessions_user_id_fkey, ADD CONSTRAINT device_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE")
+            }
+
+            client.send(HttpMethod.Delete, "/v1/me/account", json.encodeToString(DeleteOwnAccountRequest("ben", PASSWORD, "PERMANENT")), ben, 200)
+
+            val kept = client.bootstrapAll(asha).single { it.entityId == dinner }.payload.toString()
+            assertTrue("3000" in kept && "\"ben\"" !in kept, kept)
+        }
+    }
+
     private fun server(url: String = newDatabase(), test: suspend (HttpClient) -> Unit) = testApplication {
         application { module(config(url)) }
         client.send(HttpMethod.Get, "/health/ready", null, null, 200)

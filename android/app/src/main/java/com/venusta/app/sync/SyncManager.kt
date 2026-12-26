@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -30,8 +31,8 @@ class SyncManager private constructor(context: Context) {
     init {
         scope.launch {
             repository.syncState.collect { local ->
-                val current = _uiState.value
-                _uiState.value = current.copy(pendingCount = local.pending.size)
+                // In one step: a sync that ends at the same moment must not get its old "Syncing…" status back.
+                _uiState.update { it.copy(pendingCount = local.pending.size) }
             }
         }
     }
@@ -94,7 +95,7 @@ class SyncManager private constructor(context: Context) {
                 return@runCatching
             }
             require(sessions.serverUrl.isNotBlank()) { "Enter the server address" }
-            _uiState.value = _uiState.value.copy(phase = SyncPhase.SYNCING, accountName = session.user.displayName, message = "Syncing…")
+            _uiState.update { it.copy(phase = SyncPhase.SYNCING, accountName = session.user.displayName, message = "Syncing…") }
             repository.queueInitialUploadIfNeeded()
 
             val hostedElsewhere = groupServers.hostedGroupIds()
@@ -123,7 +124,7 @@ class SyncManager private constructor(context: Context) {
             val signedIn = sessions.load() != null
             val needsAttention = (error is ApiException && error.statusCode in 400..499) ||
                 error.message in setOf("NOT_GROUP_MEMBER", "NOT_GROUP_ADMIN", "STALE_VERSION", "ENTITY_MISSING")
-            _uiState.value = _uiState.value.copy(
+            _uiState.update { it.copy(
                 phase = when {
                     !signedIn -> SyncPhase.SIGNED_OUT
                     needsAttention -> SyncPhase.ATTENTION
@@ -136,7 +137,7 @@ class SyncManager private constructor(context: Context) {
                     signedIn -> "Offline — changes are safely queued"
                     else -> error.message ?: "Sign in to sync"
                 }
-            )
+            ) }
         }
     }
 
@@ -213,7 +214,7 @@ class SyncManager private constructor(context: Context) {
                 GroupServer(url, StoredSession(response.accessToken, response.refreshToken, response.user)).also(groupServers::upsert)
             }
             syncGroupServer(server.copy(cursor = 0))
-            _uiState.value = _uiState.value.copy(message = "Shared group joined")
+            _uiState.update { it.copy(message = "Shared group joined") }
         }
     }
 
@@ -230,7 +231,7 @@ class SyncManager private constructor(context: Context) {
     suspend fun joinGroup(code: String): Result<String> = runCatching {
         val accepted = withAccess { api, token -> api.acceptGroupInvite(token, code.trim()) }
         bootstrapAll()
-        _uiState.value = _uiState.value.copy(phase = SyncPhase.UP_TO_DATE, message = "Shared group joined")
+        _uiState.update { it.copy(phase = SyncPhase.UP_TO_DATE, message = "Shared group joined") }
         accepted.groupId
     }
 
@@ -260,7 +261,7 @@ class SyncManager private constructor(context: Context) {
         val session = sessions.load() ?: error("Sign in first")
         sessions.save(session.copy(user = updated))
         repository.adoptAuthenticatedUser(updated)
-        _uiState.value = _uiState.value.copy(accountName = updated.displayName, accountUsername = updated.username, accountUserId = updated.id)
+        _uiState.update { it.copy(accountName = updated.displayName, accountUsername = updated.username, accountUserId = updated.id) }
         syncNow().getOrThrow()
     }
 
@@ -331,11 +332,13 @@ class SyncManager private constructor(context: Context) {
 
     private suspend fun bootstrapAll() {
         var after = 0L
+        val records = mutableListOf<SyncChange>()
         do {
             val page = withAccess { api, token -> api.bootstrap(token, after) }
-            repository.applyRemote(page.records, page.cursor)
+            records += page.records
             after = page.cursor
         } while (page.hasMore)
+        repository.applySnapshot(records, after)
     }
 
     private fun initialUiState(): SyncUiState {

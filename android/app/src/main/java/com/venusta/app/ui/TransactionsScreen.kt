@@ -41,7 +41,7 @@ fun TransactionsScreen(
     onEditLoanPayment: (Loan, LoanPayment) -> Unit,
     onDeleteInvestmentEntry: (String) -> Unit,
     onEditInvestmentEntry: (InvestmentEntry) -> Unit,
-    history: (String, String) -> List<Pair<Long, com.venusta.app.RecordChange>> = { _, _ -> emptyList() }
+    history: suspend (String, String) -> List<Pair<Long, com.venusta.app.RecordChange>> = { _, _ -> emptyList() }
 ) {
     var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -143,7 +143,9 @@ fun TransactionsScreen(
             activity.loanId != null -> "LOAN" to activity.loanId
             else -> null
         }
-        val versions = remember(activity, state) { record?.let { (type, id) -> history(type, id) }.orEmpty() }
+        val versions by produceState(emptyList<Pair<Long, com.venusta.app.RecordChange>>(), activity, state) {
+            value = record?.let { (type, id) -> history(type, id) }.orEmpty()
+        }
         ActivityDetailSheet(
             activity = activity, state = state, onDismiss = { selectedActivity = null }, onEdit = edit, history = versions,
             onDelete = { selectedActivity = null; pendingDelete = activity }

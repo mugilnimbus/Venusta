@@ -72,7 +72,9 @@ data class AiRuntimeSessionConfig(
     val contextTokens: Int? = null,
     val sessionId: String = UUID.randomUUID().toString(),
     /** The chat kept by the app, so a new engine chat starts with the whole conversation. */
-    val transcript: ChatTranscript? = null
+    val transcript: ChatTranscript? = null,
+    /** The most characters of [transcript] that an opening request carries; null when the engine fits the chat itself. */
+    val carriedCharacters: Int? = null
 )
 
 data class AiInferenceUsage(

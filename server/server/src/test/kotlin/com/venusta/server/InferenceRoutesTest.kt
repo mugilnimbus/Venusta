@@ -85,6 +85,32 @@ class InferenceRoutesTest {
     private val owner = UUID.fromString("00000000-0000-0000-0000-000000000011")
     private val otherOwner = UUID.fromString("00000000-0000-0000-0000-000000000012")
 
+    private fun numbered(number: Int) = request().copy(sessionId = "00000000-0000-0000-0000-0000000001%02d".format(number))
+
+    @Test
+    fun aNewChatClosesTheLongestUnusedOneInsteadOfBeingRefused() {
+        var now = 1_000L
+        val registry = InferenceSessionRegistry(60_000, 3) { now }
+        val chats = (1..3).map { number -> now += 10; registry.open(owner, numbered(number), "gemma-4-e2b-it").also { registry.rememberResponse(it, "resp_$number") } }
+        registry.open(otherOwner, numbered(9), "gemma-4-e2b-it").also { registry.rememberResponse(it, "resp_9") }
+        now += 10
+        registry.open(owner, numbered(4), "gemma-4-e2b-it")
+        assertEquals(null, registry.sessionForResponse(owner, "resp_1"))
+        assertEquals(chats[1].id, registry.sessionForResponse(owner, "resp_2"))
+        assertEquals(numbered(9).sessionId, registry.sessionForResponse(otherOwner, "resp_9"))
+    }
+
+    @Test
+    fun aChatThatIsAnsweringIsNeverClosedForANewOne() {
+        val registry = InferenceSessionRegistry(60_000, 2)
+        val chats = (1..2).map { registry.open(owner, numbered(it), "gemma-4-e2b-it") }
+        registry.begin(owner, chats[0].id, JsonPrimitive("hello"))
+        registry.open(owner, numbered(3), "gemma-4-e2b-it")
+        registry.begin(owner, numbered(3).sessionId, JsonPrimitive("hello"))
+        assertFailsWith<IllegalArgumentException> { registry.open(owner, numbered(4), "gemma-4-e2b-it") }
+        assertFailsWith<IllegalArgumentException> { registry.begin(owner, chats[1].id, JsonPrimitive("hello")) }
+    }
+
     @Test
     fun retainedSessionIsOwnerIsolatedAndSingleGeneration() {
         val registry = InferenceSessionRegistry(60_000, 3)

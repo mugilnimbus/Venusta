@@ -211,8 +211,7 @@ internal class InferenceSessionRegistry(
         val existing = sessions[request.sessionId]
         require(existing == null || existing.ownerUserId == ownerUserId) { "Session belongs to another user" }
         require(existing?.generating?.get() != true) { "Session is currently generating" }
-        val ownedCount = sessions.values.count { it.ownerUserId == ownerUserId && it.id != request.sessionId }
-        require(ownedCount < maxSessionsPerUser) { "Close an existing inference session before opening another" }
+        makeRoom(ownerUserId, request.sessionId)
         existing?.activeStream?.close()
         return InferenceSession(
             id = request.sessionId,
@@ -335,6 +334,21 @@ internal class InferenceSessionRegistry(
             } ?: 0,
             contextLimit = contextLimit
         )
+    }
+
+    /**
+     * Closes the user's longest unused sessions until one more fits. A phone that stops the app never closes its
+     * session, so a refusal here would lock the user out until the idle time ends. The app keeps the whole chat and
+     * opens it again (ADR 0014). A session that is answering is never closed.
+     */
+    private fun makeRoom(ownerUserId: UUID, openingId: String) {
+        fun owned() = sessions.values.filter { it.ownerUserId == ownerUserId && it.id != openingId }
+        for (oldest in owned().sortedBy { it.lastAccessMillis }) {
+            if (owned().size < maxSessionsPerUser) return
+            // Claims the session, so no answer can start in it while it closes.
+            if (oldest.generating.compareAndSet(false, true)) close(ownerUserId, oldest.id)
+        }
+        require(owned().size < maxSessionsPerUser) { "Wait for a running answer to finish before opening another chat" }
     }
 
     private fun cleanupExpired() {

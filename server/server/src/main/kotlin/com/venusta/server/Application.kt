@@ -510,6 +510,11 @@ class Database(config: ServerConfig) : AutoCloseable {
         connection.prepareStatement("DELETE FROM change_log WHERE scope_type='PERSONAL' AND scope_id=?").use { it.setObject(1, userId); it.executeUpdate() }
         connection.prepareStatement("DELETE FROM sync_entities WHERE scope_type='PERSONAL' AND scope_id=?").use { it.setObject(1, userId); it.executeUpdate() }
         connection.prepareStatement("DELETE FROM audit_events WHERE user_id=?").use { it.setObject(1, userId); it.executeUpdate() }
+        // Both links go in one step. PostgreSQL would clear them one after the other, in an order that a restore changes,
+        // and refuse a group entry that still names a session of this user.
+        connection.prepareStatement("UPDATE change_log SET actor_user_id=NULL,device_session_id=NULL WHERE actor_user_id=? OR device_session_id IN (SELECT id FROM device_sessions WHERE user_id=?)").use {
+            it.setObject(1, userId); it.setObject(2, userId); it.executeUpdate()
+        }
         connection.prepareStatement("DELETE FROM users WHERE id=?").use { it.setObject(1, userId); it.executeUpdate() }
         true
     }

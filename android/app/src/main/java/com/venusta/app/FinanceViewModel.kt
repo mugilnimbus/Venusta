@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.venusta.app.data.*
 import com.venusta.app.domain.ledgerCurrencyCodeOrNull
 import com.venusta.app.sync.SyncManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -425,8 +427,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun clearRefusedChange() = repository.clearRefusedChange()
 
     /** Earlier versions of one record, newest first, with the time each was replaced. */
-    fun recordHistory(type: String, id: String, scopeId: String = "SELF"): List<Pair<Long, RecordChange>> =
-        runCatching { repository.recordHistory(type, scopeId, id) }.getOrDefault(emptyList())
+    suspend fun recordHistory(type: String, id: String, scopeId: String = "SELF"): List<Pair<Long, RecordChange>> =
+        withContext(Dispatchers.IO) {
+            runCatching { repository.recordHistory(type, scopeId, id) }
+                .onFailure { android.util.Log.w("Venusta", "Earlier versions could not be read", it) }
+                .getOrDefault(emptyList())
+        }
 
     private fun upsertPersonal(type: String, id: String, raw: String, transform: (FinanceState) -> FinanceState) {
         repository.update(listOf(FinanceRepository.upsert(type, id, "PERSONAL", "SELF", raw)), transform)
@@ -1034,7 +1040,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun importJson(raw: String): Result<Unit> = repository.replaceFromJson(raw).onSuccess {
         entryDrafts.clearAll(); repository.queueInitialUploadIfNeeded(); syncManager.schedule()
     }
-    fun reset() { entryDrafts.clearAll(); repository.reset(); viewModelScope.launch { syncManager.logout() } }
+    fun reset() {
+        entryDrafts.clearAll()
+        repository.reset()
+        // The chat holds amounts and names from the ledger, so it goes with it.
+        assistant.clearConversation()
+        viewModelScope.launch { syncManager.logout() }
+    }
 
     fun serverUrl(): String = syncManager.serverUrl()
     fun register(serverUrl: String, invite: String, username: String, displayName: String, password: String, done: (Result<Unit>) -> Unit) {
@@ -1069,7 +1081,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun createGroupInvite(groupId: String, done: (Result<String>) -> Unit) { viewModelScope.launch { done(syncManager.createGroupInvite(groupId)) } }
     fun createAccountInvite(done: (Result<InviteResponse>) -> Unit) { viewModelScope.launch { done(syncManager.createAccountInvite()) } }
     fun deleteCloudAccount(username: String, password: String, permanent: Boolean, done: (Result<AccountDeletionResponse>) -> Unit) {
-        viewModelScope.launch { done(syncManager.deleteAccount(username, password, permanent).onSuccess { entryDrafts.clearAll() }) }
+        viewModelScope.launch { done(syncManager.deleteAccount(username, password, permanent).onSuccess { entryDrafts.clearAll(); assistant.clearConversation() }) }
     }
 
     override fun onCleared() {

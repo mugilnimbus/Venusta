@@ -101,6 +101,36 @@ adb install -r ../Nimbus_Mobile_AI_Runtime/ai-runtime/build/outputs/apk/debug/ai
 
 Nimbus AI Dev keeps its own model files, so it needs the storage for them a second time.
 
+### Dev server
+
+The dev app can use its own server, so tests never touch the live one. The dev server has its own containers (`venusta-dev`), port, database and secrets in `var/dev-server`. It shares only the model files with the live server, and only reads them.
+
+The graphics cards may hold only one server's model. Stop the dev server when the tests are done, or the live server's AI may not load.
+
+Build and start it:
+
+```bash
+uv run scripts/dev_server.py start
+```
+
+Print a registration code. In Venusta Dev, create an account with it at `http://127.0.0.1:18080`:
+
+```bash
+uv run scripts/dev_server.py invite
+```
+
+Stop it and keep its data:
+
+```bash
+uv run scripts/dev_server.py stop
+```
+
+Delete it with all its data:
+
+```bash
+uv run scripts/dev_server.py reset
+```
+
 ### Device tests
 
 Run them in Venusta Dev, with the phone unlocked. Do not use `connectedDebugAndroidTest`: it uninstalls the app afterwards.
@@ -131,7 +161,7 @@ A test that needs Nimbus AI Dev or a signed-in server is skipped when that is mi
 |---|---|
 | `android/` | Venusta Android app (`com.venusta.app`), unit and device tests, Room schemas |
 | `server/` | Ktor sync and inference API, PostgreSQL migrations, Docker and Tailscale files, `venusta.py` |
-| `scripts/` | `setup.py`, which prepares a new computer, and `check.py`, which runs every check |
+| `scripts/` | `setup.py`, which prepares a new computer, `check.py`, which runs every check, and `dev_server.py`, which runs a separate server for tests |
 | `.github/` | Manual-start CI (Linux and Windows) and Dependabot updates |
 | `docs/` | Requirements, architecture, API, decisions, security, guides, sync format fixtures |
 | `bench/` | Assistant benchmark: runs the eval on each model and keeps the results |
