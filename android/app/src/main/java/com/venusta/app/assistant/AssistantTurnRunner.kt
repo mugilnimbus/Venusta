@@ -17,6 +17,8 @@ sealed interface AssistantTurnOutcome {
     /** A plain answer. [authoritative] means every number came from a Finance tool result. */
     data class Answer(val text: String, val authoritative: Boolean) : AssistantTurnOutcome
     data class Clarification(val text: String) : AssistantTurnOutcome
+    /** The charts of [AssistantTurnListener.onChart] are the whole answer. */
+    data object ChartShown : AssistantTurnOutcome
     /**
      * Unsaved entries for the user to check, one card each. [question] is the model's follow-up when it
      * prepared some entries and needs a detail for another.
@@ -52,6 +54,7 @@ interface AssistantTurnListener {
     fun onTrace(label: String, detail: String) {}
     fun onToolCall(name: String, arguments: JSONObject) {}
     fun onToolResult(draft: AssistantEntryDraft?) {}
+    fun onChart(chart: AssistantChart) {}
     /** A tool call ended: its result size and status, for the turn trace (AI-03). */
     fun onToolDone(name: String, arguments: JSONObject, resultCharacters: Int, status: String) {}
 }
@@ -172,6 +175,9 @@ class AssistantTurnRunner(
         var auditedUngroundedFinal = isGreeting(userText)
         var questionedAmount = false
         var questionedUnknownAmount = false
+        // Set while a chart was refused and none was shown since.
+        var chartMissing = false
+        var questionedMissingChart = false
         val drafts = mutableListOf<AssistantEntryDraft>()
         /** The result of each call since the first card, by name and arguments. */
         val preparedCalls = mutableMapOf<String, String>()
@@ -207,6 +213,14 @@ class AssistantTurnRunner(
                         raw = send(
                             "{\"protocol_error\":\"The previous tool call failed.\",\"instruction\":\"Use the supplied mistake and correction, then send a corrected tool_call before answering.\"}"
                         )
+                        return@repeat
+                    }
+                    // The model says "here is your chart" also when the chart was refused.
+                    if (chartMissing) {
+                        if (questionedMissingChart) return AssistantTurnOutcome.Answer(NO_CHART_ANSWER, authoritative = false)
+                        questionedMissingChart = true
+                        listener.onTrace("Correction", "The model ended the turn without the chart")
+                        raw = send(missingChartRequest())
                         return@repeat
                     }
                     // A tool-free answer is checked once: the model may describe an entry it never prepared. An answer whose
@@ -246,6 +260,7 @@ class AssistantTurnRunner(
                     // A small model may repeat the add call it just made instead of finishing.
                     if (drafts.isNotEmpty() && calls.all { (it.name + it.arguments) in preparedCalls }) return entries()
                     awaitingToolCorrection = false
+                    var chartsShown = 0
                     val results = calls.map { call ->
                         // The same call twice is a repeat, not a second entry.
                         preparedCalls[call.name + call.arguments]?.let { return@map call.id to it }
@@ -259,13 +274,20 @@ class AssistantTurnRunner(
                                     "Never invent an amount. If the user gave it in words or earlier in this chat, send the same call again. Otherwise ask the user how much it was.",
                                     retryable = false
                                 ).toString(), authoritative = false)
-                            } else tools.execute(call.name, call.arguments, toolSet)
+                            } else if (call.name == "show_chart" && !ownNumbersWereGiven(call.arguments, userText)) AssistantToolResult(assistantToolError(
+                                call.name, "NUMBERS_NOT_GIVEN", "The user's message does not have these numbers.",
+                                "For the user's records, send data=${AssistantChartTool.DATA.dropLast(1).joinToString(" or ")} without y; Venusta fills in the values."
+                            ).toString(), authoritative = false)
+                            else tools.execute(call.name, call.arguments, toolSet)
                         }
                         val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit / calls.size)
                         val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
                         val draft = result.draft?.takeIf { status == "OK" }
                         listener.onToolDone(call.name, call.arguments, delivered.length, status)
                         listener.onToolResult(draft)
+                        if (call.name == "show_chart") chartMissing = result.charts.isEmpty() && JSONObject(delivered).optBoolean("retryable")
+                        if (result.charts.isNotEmpty()) chartsShown++
+                        result.charts.forEach(listener::onChart)
                         if (draft != null) {
                             drafts += draft
                             if (drafts.size >= MAX_ENTRIES_PER_TURN) return entries()
@@ -283,6 +305,12 @@ class AssistantTurnRunner(
                         }
                         if (drafts.isNotEmpty()) preparedCalls[call.name + call.arguments] = delivered
                         call.id to delivered
+                    }
+                    // A chart is the answer. The model could only announce it, so it is not asked for a reply.
+                    if (chartsShown == calls.size && drafts.isEmpty()) {
+                        session.keepToolResults(results)
+                        listener.onTrace("Answer", "The chart is the answer")
+                        return AssistantTurnOutcome.ChartShown
                     }
                     raw = read(session.sendToolResultsDetailed(results) { listener.onDelta(it) })
                 }

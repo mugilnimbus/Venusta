@@ -30,6 +30,7 @@ class AssistantTurnRunnerTest {
         }
         override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) = next()
         override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) = next()
+        override fun keepToolResults(results: List<Pair<String, String>>) = Unit
         override suspend fun close() {}
     }
     private class ManyCallsSession(vararg replies: AiInferenceResponse) : AiInferenceSession {
@@ -42,6 +43,7 @@ class AssistantTurnRunnerTest {
             this.results += results
             return replies.removeFirst()
         }
+        override fun keepToolResults(results: List<Pair<String, String>>) = Unit
         override suspend fun close() = Unit
     }
     private fun expense(id: String, amount: String, note: String) =
@@ -58,6 +60,7 @@ class AssistantTurnRunnerTest {
         override val sessionId = "test"
         override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) = replies.removeFirst()
         override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) = replies.removeFirst()
+        override fun keepToolResults(results: List<Pair<String, String>>) = Unit
         override suspend fun close() = Unit
     }
     private fun textReply(text: String, cutOff: Boolean = false) =
@@ -88,6 +91,7 @@ class AssistantTurnRunnerTest {
         private fun next() = AiInferenceResponse(nativeTextDirective(replies.removeFirstOrNull() ?: "Here is your spending."), AiInferenceUsage("m", "m", "Test", 0, 0, 0, 0, 0))
         override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) = next()
         override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) = next()
+        override fun keepToolResults(results: List<Pair<String, String>>) = Unit
         override suspend fun close() = Unit
     }
     private fun shownText(vararg replies: String): String = runBlocking {
@@ -103,10 +107,12 @@ class AssistantTurnRunnerTest {
     private class RecordingSession(vararg replies: String) : AiInferenceSession {
         private val replies = ArrayDeque(replies.toList())
         val sent = mutableListOf<String>()
+        val kept = mutableListOf<String>()
         override val sessionId = "test"
         private fun next(input: String): AiInferenceResponse { sent += input; return AiInferenceResponse(replies.removeFirst(), AiInferenceUsage("m", "m", "Test", 0, 0, 0, 0, 0)) }
         override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) = next(prompt)
         override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) = next(resultJson)
+        override fun keepToolResults(results: List<Pair<String, String>>) { kept += results.map { it.second } }
         override suspend fun close() = Unit
     }
     private val question = "How much did I spend this month"
@@ -266,5 +272,46 @@ class AssistantTurnRunnerTest {
         assertTrue(AssistantAppEvents.photoCard(lunch).contains("invoice photo"))
         assertTrue(AssistantAppEvents.replaced(lunch).contains("without saving"))
         assertTrue(AssistantAppEvents.undone("Saved lunch").endsWith("Saved lunch"))
+    }
+
+    private fun chartCall(arguments: String) = """{"type":"tool_call","id":"1","name":"show_chart","arguments":$arguments}"""
+    private val spendingChart = chartCall("""{"type":"bar","title":"Spending","data":"spending","period":"THIS_MONTH"}""")
+    private val planChart = chartCall("""{"type":"bar","title":"Plan","data":"own_numbers","x":["Rent","Fun"],"y":[900,150]}""")
+    private fun chartTurn(session: RecordingSession, text: String): Pair<List<AssistantChart>, AssistantTurnOutcome> = runBlocking {
+        val charts = mutableListOf<AssistantChart>()
+        val outcome = AssistantTurnRunner(tools, 6, 20_000, AssistantToolSet.CORE).run(session, "{}", text, "c", object : AssistantTurnListener {
+            override fun onChart(chart: AssistantChart) { charts += chart }
+        })
+        charts to outcome
+    }
+
+    @Test fun `a chart ends the turn, and the model is not asked to describe it`() {
+        val session = RecordingSession(spendingChart)
+        val (charts, outcome) = chartTurn(session, "Chart my spending")
+        assertEquals(90_000L, charts.single().points.first().valueMinor)
+        assertEquals(AssistantTurnOutcome.ChartShown, outcome)
+        assertEquals("only the question was sent", listOf("{}"), session.sent)
+        assertTrue("the chat keeps the chart for a follow-up", "Housing EUR 900.00" in session.kept.single())
+    }
+
+    @Test fun `own numbers must be in the users message`() {
+        assertEquals(2, chartTurn(RecordingSession(planChart), "Chart my plan: rent 900, fun 150").first.single().points.size)
+        val session = RecordingSession(planChart, spendingChart)
+        assertEquals("Spending", chartTurn(session, "Chart my spending").first.single().title)
+        assertTrue(session.sent[1], "NUMBERS_NOT_GIVEN" in session.sent[1])
+    }
+
+    @Test fun `an answer about a chart that was refused goes back, and the second one is replaced`() {
+        val session = RecordingSession(planChart, lookUp.text, final("Here is your chart."), final("Here is your chart."))
+        val (charts, outcome) = chartTurn(session, "Chart my spending")
+        assertEquals(emptyList<AssistantChart>(), charts)
+        assertEquals(AssistantTurnOutcome.Answer(NO_CHART_ANSWER, authoritative = false), outcome)
+        assertEquals(missingChartRequest(), session.sent.last())
+    }
+
+    @Test fun `when there is nothing to draw, the models explanation is the answer`() {
+        val empty = chartCall("""{"type":"bar","title":"t","data":"spending","start":"2020-01-01","end":"2020-01-31"}""")
+        val (_, outcome) = chartTurn(RecordingSession(empty, final("There was no spending then."), final("There was no spending then.")), "Chart my spending in January")
+        assertEquals("There was no spending then.", (outcome as AssistantTurnOutcome.Answer).text)
     }
 }

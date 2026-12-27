@@ -1,9 +1,15 @@
 package com.venusta.app.ui
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import com.venusta.app.data.EntryAttachment
 import com.venusta.app.invoice.InvoiceImageReader
@@ -86,6 +92,30 @@ fun shareCsv(context: Context, fileName: String, csv: String): Result<Unit> = ru
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }, "Export report CSV"))
+}
+
+/** Saves [picture] in the gallery, in the folder Pictures/Venusta. Android 10 and later let an app add its own pictures without a permission. */
+@RequiresApi(Build.VERSION_CODES.Q)
+suspend fun savePictureToGallery(context: Context, picture: Bitmap, title: String): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(80) + ".png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Venusta")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("The gallery did not accept the picture")
+        try {
+            val written = resolver.openOutputStream(uri)?.use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: false
+            check(written) { "The picture could not be written" }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            Unit
+        } catch (failure: Throwable) {
+            resolver.delete(uri, null, null)
+            throw failure
+        }
+    }
 }
 
 fun backupFileName(): String = "venusta-backup-${java.time.LocalDate.now()}.venustabackup"

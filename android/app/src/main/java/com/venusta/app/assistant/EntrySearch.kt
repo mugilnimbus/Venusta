@@ -7,6 +7,7 @@ import com.venusta.app.reports.ReportLineType
 import com.venusta.app.reports.ReportQuery
 import com.venusta.app.reports.reportLines
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** One entry of the ledger as the assistant finds it. Amounts are positive hundredths. */
 internal data class LedgerEntry(
@@ -95,4 +96,13 @@ internal fun LedgerEntry.matches(text: String): Boolean {
     val needle = text.trim()
     val words = listOf(title, counterparty, category, account, searchText).joinToString("\n")
     return words.contains(needle, ignoreCase = true) || (needle.matches(Regex("""\d+([.,]\d{1,2})?""")) && parseMinor(needle) == amountMinor)
+}
+
+/** The name of the group that the entry is in, when entries are grouped by category, account, month, day or year. */
+internal fun LedgerEntry.groupName(group: String): String = when (group) {
+    "day" -> date.toString()
+    "month" -> YearMonth.from(date).toString()
+    "year" -> date.year.toString()
+    "account" -> account.ifBlank { "Unassigned" }
+    else -> category.ifBlank { "Uncategorized" }
 }

@@ -43,6 +43,7 @@ window.ARCH_MODEL = {
     { id: 'model_request', name: 'Model request', fields: { system_prompt: 'text', messages: 'json', tools: 'json', context: 'json' } },
     { id: 'model_reply', name: 'Model reply', fields: { type: 'enum', tool: 'string', arguments: 'json', text: 'text' } },
     { id: 'tool_call', name: 'Tool call', fields: { tool: 'string', arguments: 'json' } },
+    { id: 'chart', name: 'Chart', fields: { type: 'enum', title: 'string', currency: 'string', labels: 'json', values: 'json' } },
     { id: 'tool_result', name: 'Tool result', fields: { status: 'enum', facts: 'json', next: 'text' } },
     { id: 'change_card', name: 'Change card', fields: { id: 'uuid', action: 'enum', rows: 'json', command: 'json', expires_at: 'timestamp' } },
     { id: 'setting_change', name: 'Setting change', fields: { key: 'string', before: 'string', after: 'string' } },
@@ -233,9 +234,15 @@ window.ARCH_MODEL = {
               code: 'android/app/src/main/java/com/venusta/app/assistant/FinanceAssistantTools.kt',
               children: [
                 { id: 'kind', kind: 'decision', name: 'What does the tool do?', test: 'the tool only reads',
-                  branches: { reads: 'phone.assistant.tools.read', 'changes a setting': 'phone.assistant.tools.allowed', otherwise: 'phone.assistant.tools.card' } },
+                  branches: { reads: 'phone.assistant.tools.read', 'changes a setting': 'phone.assistant.tools.allowed', 'draws a chart': 'phone.assistant.tools.chart', otherwise: 'phone.assistant.tools.card' } },
                 { id: 'read', kind: 'step', name: 'Read facts', in: 'tool_call', out: 'tool_result',
                   does: 'Calculates the answer from the ledger, the same way the screens do.' },
+                { id: 'chart', kind: 'step', name: 'Draw chart', in: 'tool_call', out: 'chart',
+                  does: 'Takes the labels and values of the named records from the ledger and draws them in the chat.',
+                  rules: ['One chart for each currency', 'At most 7 parts in a pie, 15 bars, or 31 days or months'],
+                  choice: 'The model names the records and the app fills in the values', why: 'A small model copies totals wrongly, and a wrong chart looks convincing.',
+                  rejected: ['The model sends the values: it gave one entry as the total of its category'],
+                  code: 'android/app/src/main/java/com/venusta/app/assistant/AssistantChartTool.kt' },
                 { id: 'allowed', kind: 'decision', name: 'Setting allowed?', test: 'the setting is not sign-in, server, sync, backup, app lock or erase',
                   choice: 'Security settings stay with the user', why: 'An assistant mistake must not lock the user out or move data.',
                   branches: { allowed: 'phone.assistant.tools.setting', otherwise: 'phone.assistant.turn.context (error)' } },
@@ -643,6 +650,9 @@ window.ARCH_MODEL = {
     'phone.assistant.turn.answer -> app.chat.messages : chat_message (ui)',
     'phone.db -> phone.assistant.tools.read : ledger_state (store)',
     'phone.assistant.tools.read -> phone.assistant.turn.context : tool_result (result)',
+    'phone.db -> phone.assistant.tools.chart : ledger_state (store)',
+    'phone.assistant.tools.chart -> app.chat.messages : chart (ui)',
+    'phone.assistant.tools.chart -> phone.assistant.turn.context : chart shown (result)',
     'phone.assistant.tools.setting -> phone.db : undo_record (store)',
     'phone.assistant.tools.setting -> phone.assistant.turn.context : setting changed (result)',
     'phone.assistant.tools.card -> phone.db : change_card (store)',
@@ -782,6 +792,11 @@ window.ARCH_MODEL = {
       'phone.assistant.turn.answer -> phone.assistant.turn.trace',
       'phone.assistant.turn.check -> phone.assistant.turn.context'
     ], notes: { 'phone.assistant.tools.read': 'The app calculates the facts; the model only words the answer.', 'phone.assistant.turn.check': 'A wrong tool call goes back to the model with the exact mistake.' } },
+
+    { id: 'ask_chart', name: 'The user asks for a chart', type: 'user', requirements: ['US-010'], paths: [
+      'app.chat.ask -> phone.assistant.turn.context -> phone.assistant.turn.route -> phone.assistant.turn.local -> nimbus -> phone.assistant.turn.check -> phone.assistant.tools.kind -> phone.assistant.tools.chart -> app.chat.messages',
+      'phone.db -> phone.assistant.tools.chart -> phone.assistant.turn.context'
+    ], notes: { 'phone.assistant.tools.chart': 'The model names the records; the app fills in every value.' } },
 
     { id: 'dictate', name: 'The user dictates a message', type: 'user', paths: [
       'app.chat.speak -> phone.assistant.voice.where -> phone.assistant.voice.record -> server.edge.tls -> server.edge.proxy -> server.api.speech.size -> server.api.speech.relay -> server.speech.whisper -> phone.assistant.voice.fill',

@@ -1,20 +1,21 @@
 # Assistant tools
 
-The Venusta assistant uses 15 tools to read the ledger and prepare changes. Venusta calculates every amount. The model only chooses a tool and its arguments.
+The Venusta assistant uses 16 tools to read the ledger and prepare changes. Venusta calculates every amount. The model only chooses a tool and its arguments.
 
 | Tool kind | Tools | What happens |
 |---|---|---|
 | Add | `add_expense`, `add_income`, `add_transfer`, `add_loan`, `add_loan_payment`, `add_investment`, `add_shared_expense`, `add_settlement`, `add_schedule`, `set_budget` | Venusta checks the values and shows a card. Nothing is saved until the user taps Save. |
 | Change | `edit_entry`, `delete_entry` | Venusta shows a before → after card. The user confirms it. |
 | Read | `find_activity`, `get_details` | Venusta returns calculated values. The model copies them. |
+| Chart | `show_chart` | Venusta draws a chart in the chat, with values from the records. |
 | Setting | `change_setting` | Venusta applies a basic setting at once. The chat offers Undo. |
 
 Each place where the model runs gets its own tool set:
 
 | Where | Tools | Why |
 |---|---|---|
-| This phone (Nimbus AI) | Add tools except `set_budget`, `find_activity`, `get_details` | A small model with a short context adds entries and looks things up |
-| Your server | All 15 tools | A larger model with a longer context also changes saved entries, budgets and settings |
+| This phone (Nimbus AI) | Add tools except `set_budget`, `find_activity`, `get_details`, `show_chart` | A small model with a short context adds entries and looks things up |
+| Your server | All 16 tools | A larger model with a longer context also changes saved entries, budgets and settings |
 
 On the phone, the system prompt lists only the phone's tools, and it tells the model to say that the server assistant or the app can make other changes. A call to a server-only tool returns `NOT_ON_THIS_PHONE`.
 
@@ -199,6 +200,23 @@ An amount is in the currency of its account. A total names every currency that h
 | `budgets` | Budgets and the amount used this month |
 | `settings` | The settings that `change_setting` can change |
 
+## Chart tool
+
+The model names the records, and Venusta fills in the values ([ADR 0018](adr/0018-venusta-fills-in-the-charts.md)). The chart is the whole answer: it ends the turn, and the model writes nothing about it.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `show_chart` | `type`, `title`, `data`, `by?`, `period?`, `start?`, `end?`, `x?`, `y?`, `currency?` | A chart in the chat for each currency, with **Save to gallery** |
+
+| Argument | Values |
+|---|---|
+| `type` | `bar`, `line`, `pie`. A pie with a negative value becomes bars |
+| `data` | `spending`, `income`, `income_and_spending`, `balances`, `loans`, `investments`, `own_numbers` |
+| `by` | `category`, `account`, `month`, `day`, for `spending` and `income`. Without it: `month` for a line, `category` otherwise |
+| `period`, `start`, `end` | As in `find_activity` |
+| `x` | The names to compare, such as two accounts. Without it, all of them |
+| `y`, `currency` | Only for `own_numbers`: one value for each label in `x`, from the user's message |
+
 ## Setting tool
 
 | Tool | Arguments | Result |
@@ -231,6 +249,8 @@ A refused call returns `status: ERROR` with a code, the mistake and the correcti
 | `NOT_ON_THIS_PHONE` | The tool runs only on the server assistant | No |
 | `NO_CHANGE` | The value is already set | No |
 | `NOTHING_OWED` | The loan is already paid off | No |
+| `NOTHING_TO_CHART` | The records have no such values | No |
+| `NUMBERS_NOT_GIVEN` | `own_numbers` has a number that the user did not write | Yes |
 | `INTERNAL_TOOL_ERROR` | Venusta could not complete the read | No |
 
 ## Photos are not a tool

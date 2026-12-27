@@ -33,6 +33,7 @@ class AssistantFlowTest {
         private fun reply() = AiInferenceResponse("""{"type":"tool_call","id":"1","name":"$name","arguments":$arguments}""", AiInferenceUsage("m", "m", "Test", 0, 0, 0, 0, 0))
         override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) = reply()
         override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) = reply()
+        override fun keepToolResults(results: List<Pair<String, String>>) = Unit
         override suspend fun close() = Unit
     }
 

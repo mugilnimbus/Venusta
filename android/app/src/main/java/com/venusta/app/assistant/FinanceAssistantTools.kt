@@ -13,7 +13,9 @@ data class AssistantToolResult(
     val resultJson: String,
     val authoritative: Boolean = true,
     /** A prepared entry; the user saves it from a card, never the model. */
-    val draft: AssistantEntryDraft? = null
+    val draft: AssistantEntryDraft? = null,
+    /** Charts for the chat, one for each currency. */
+    val charts: List<AssistantChart> = emptyList()
 )
 
 /**
@@ -25,7 +27,7 @@ enum class AssistantToolSet { CORE, FULL }
 /**
  * Every tool the assistant can call. The look-up tools calculate all values in Venusta. The add, edit and delete
  * tools only prepare a checked change; the user confirms it on a card in the chat. change_setting
- * applies a basic setting at once and records the old value for Undo.
+ * applies a basic setting at once and records the old value for Undo. show_chart puts a chart in the chat.
  */
 class FinanceAssistantTools(
     private val currentState: () -> FinanceState,
@@ -65,6 +67,7 @@ class FinanceAssistantTools(
             "change_setting" -> changeSetting(args, state, day)
             "find_activity" -> AssistantLookupTools(state, day).findActivity(args.withAlias("person", "text").withAlias("amount", "text"))
             "get_details" -> AssistantLookupTools(state, day).getDetails(args)
+            "show_chart" -> AssistantChartTool(state, day).showChart(args)
             else -> throw ToolContractException("UNKNOWN_TOOL", "You called '$name', but that tool does not exist.", "Call one of: ${TOOL_NAMES.joinToString()}.")
         }.also { result ->
             if (result.draft != null) arguments.opt("amount")?.toString()?.toBigDecimalOrNull()?.let { preparedAmounts += it.stripTrailingZeros() }

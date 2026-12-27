@@ -177,6 +177,15 @@ class ChatTranscript(private val maxCharacters: Int = DEFAULT_MAX_CHARACTERS) {
     }
 }
 
+internal fun userMessage(text: String): JSONObject = JSONObject().put("role", "user")
+    .put("content", JSONArray().put(JSONObject().put("type", "input_text").put("text", text)))
+
+/** Tool results as input items. A call that came [asText] is unknown to the engine, so its result goes as text too. */
+internal fun toolResultItems(results: List<Pair<String, String>>, asText: Boolean): JSONArray = JSONArray(results.map { (id, result) ->
+    if (asText) userMessage(JSONObject().put("tool_call_id", id).put("tool_result", result).toString())
+    else JSONObject().put("type", "function_call_output").put("call_id", id).put("output", result)
+})
+
 /**
  * One chat on a Responses endpoint. The first request opens it with the instructions, the tools, the ledger
  * overview and the [ChatTranscript] so far; each later request names the previous response, so the engine keeps
@@ -201,20 +210,20 @@ internal class ResponsesSession(
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse {
         check(attachmentUri == null) { "This assistant reads text only" }
-        val content = JSONArray().put(JSONObject().put("type", "input_text").put("text", prompt))
         lastInputWasToolResult = false
-        return send(JSONArray().put(JSONObject().put("role", "user").put("content", content)), onDelta)
+        return send(JSONArray().put(userMessage(prompt)), onDelta)
     }
 
     override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse {
         check(nativeTools) { "Tool results need a chat opened with tools" }
         lastInputWasToolResult = true
-        if (toolCallWasText) {
-            val result = JSONObject().put("tool_call_id", toolCallId).put("tool_result", resultJson).toString()
-            return send(JSONArray().put(JSONObject().put("role", "user").put("content",
-                JSONArray().put(JSONObject().put("type", "input_text").put("text", result)))), onDelta)
-        }
-        return send(JSONArray().put(JSONObject().put("type", "function_call_output").put("call_id", toolCallId).put("output", resultJson)), onDelta)
+        return send(toolResultItems(listOf(toolCallId to resultJson), toolCallWasText), onDelta)
+    }
+
+    override fun keepToolResults(results: List<Pair<String, String>>) {
+        transcript.record(toolResultItems(results, toolCallWasText), null, "")
+        // The engine's chat still waits for these results, so the next message opens the chat again from the transcript.
+        previousResponseId = null
     }
 
     private suspend fun send(input: JSONArray, onDelta: (String) -> Unit): AiInferenceResponse = try {

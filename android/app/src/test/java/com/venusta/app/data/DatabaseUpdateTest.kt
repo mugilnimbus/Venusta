@@ -88,7 +88,8 @@ class DatabaseUpdateTest {
             7 to "dc0b3ae637f44b52a4a6943a40f23ccf",
             8 to "8c3400469d03c5019588bc4a1baf31d7",
             9 to "a5eae2de665424498e245182df971091",
-            10 to "a5eae2de665424498e245182df971091"
+            10 to "a5eae2de665424498e245182df971091",
+            11 to "bcd196268f5c1ab242f0ed0cbc4240e0"
         )
         assertEquals(released, versions.associateWith { schema(it).getString("identityHash") })
     }

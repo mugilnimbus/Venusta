@@ -39,6 +39,39 @@ internal fun JSONObject.optionalDate(key: String): LocalDate? {
     }
 }
 
+/**
+ * The dates to search. Small models fill in dates next to a named period. When one contains the other, the narrower
+ * one is meant. A start of today only repeats today's date, so the period counts. The result states the range that was used.
+ */
+internal fun JSONObject.dateRange(today: LocalDate): Pair<LocalDate, LocalDate>? {
+    val start = optionalDate("start")
+    val end = optionalDate("end")
+    if (start != null && end != null && end < start) throw ToolContractException("INVALID_DATE_RANGE", "end is before start.", "Use a start date on or before the end date.")
+    val name = optionalReference("period")?.uppercase()?.replace(' ', '_')
+    if (name == null) {
+        if (start == null && end != null) throw ToolContractException("INCOMPLETE_DATE_RANGE", "end was sent without start.", "Send start and end, or a period.")
+        return start?.let { it to (end ?: maxOf(it, today)) }
+    }
+    val period = when (name) {
+        "TODAY" -> today to today
+        "THIS_MONTH" -> today.withDayOfMonth(1) to today
+        "LAST_MONTH" -> today.minusMonths(1).withDayOfMonth(1).let { it to it.withDayOfMonth(it.lengthOfMonth()) }
+        "LAST_30_DAYS" -> today.minusDays(29) to today
+        "THIS_YEAR" -> today.withDayOfYear(1) to today
+        else -> throw ToolContractException("INVALID_ENUM", "period '$name' is not valid.", "Use one of: TODAY, THIS_MONTH, LAST_MONTH, LAST_30_DAYS, THIS_YEAR.")
+    }
+    if (start == null || start == today) return period
+    val sent = start to (end ?: today)
+    return when {
+        sent.first <= period.first && sent.second >= period.second -> period
+        sent.first >= period.first && sent.second <= period.second -> sent
+        else -> throw ToolContractException(
+            "CONFLICTING_DATES", "period=$name is ${period.first} to ${period.second}, but start and end say ${sent.first} to ${sent.second}.",
+            "Send only period, or only start and end."
+        )
+    }
+}
+
 /** An amount in normal units, such as 500 or "12.50", stored as ledger hundredths. */
 internal fun JSONObject.optionalAmount(key: String): Long? {
     if (!has(key) || isNull(key)) return null

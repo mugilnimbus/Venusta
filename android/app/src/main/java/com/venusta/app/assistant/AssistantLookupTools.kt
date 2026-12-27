@@ -21,7 +21,6 @@ import com.venusta.app.ledger.nextScheduledDue
 import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ledger.upcomingPayments
 import java.time.LocalDate
-import java.time.YearMonth
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,7 +30,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     /** Past entries and totals. */
     fun findActivity(args: JSONObject): AssistantToolResult {
         args.requireOnly("period", "start", "end", "kind", "category", "account", "text", "group_by", "sort")
-        val range = dateRange(args)
+        val range = args.dateRange(today)
         val sort = args.optionalReference("sort")?.lowercase()
         val order: Comparator<LedgerEntry> = when (sort) {
             null, "newest", "latest", "date" -> compareByDescending<LedgerEntry> { it.date }.thenByDescending { it.minuteOfDay ?: -1 }
@@ -88,47 +87,6 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     /** "all" means no filter, unless something has that name. */
     private fun JSONObject.filter(key: String, names: List<String>): String? =
         optionalReference(key)?.takeUnless { word -> word.lowercase() in setOf("all", "any", "*") && names.none { it.equals(word, ignoreCase = true) } }
-
-    private fun LedgerEntry.groupName(group: String): String = when (group) {
-        "day" -> date.toString()
-        "month" -> YearMonth.from(date).toString()
-        "year" -> date.year.toString()
-        "account" -> account.ifBlank { "Unassigned" }
-        else -> category.ifBlank { "Uncategorized" }
-    }
-
-    /**
-     * The dates to search. Small models fill in dates next to a named period. When one contains the other, the narrower
-     * one is meant. A start of today only repeats today's date, so the period counts. The result states the range that was used.
-     */
-    private fun dateRange(args: JSONObject): Pair<LocalDate, LocalDate>? {
-        val start = args.optionalDate("start")
-        val end = args.optionalDate("end")
-        if (start != null && end != null && end < start) throw ToolContractException("INVALID_DATE_RANGE", "end is before start.", "Use a start date on or before the end date.")
-        val name = args.optionalReference("period")?.uppercase()?.replace(' ', '_')
-        if (name == null) {
-            if (start == null && end != null) throw ToolContractException("INCOMPLETE_DATE_RANGE", "end was sent without start.", "Send start and end, or a period.")
-            return start?.let { it to (end ?: maxOf(it, today)) }
-        }
-        val period = when (name) {
-            "TODAY" -> today to today
-            "THIS_MONTH" -> today.withDayOfMonth(1) to today
-            "LAST_MONTH" -> today.minusMonths(1).withDayOfMonth(1).let { it to it.withDayOfMonth(it.lengthOfMonth()) }
-            "LAST_30_DAYS" -> today.minusDays(29) to today
-            "THIS_YEAR" -> today.withDayOfYear(1) to today
-            else -> throw ToolContractException("INVALID_ENUM", "period '$name' is not valid.", "Use one of: TODAY, THIS_MONTH, LAST_MONTH, LAST_30_DAYS, THIS_YEAR.")
-        }
-        if (start == null || start == today) return period
-        val sent = start to (end ?: today)
-        return when {
-            sent.first <= period.first && sent.second >= period.second -> period
-            sent.first >= period.first && sent.second <= period.second -> sent
-            else -> throw ToolContractException(
-                "CONFLICTING_DATES", "period=$name is ${period.first} to ${period.second}, but start and end say ${sent.first} to ${sent.second}.",
-                "Send only period, or only start and end."
-            )
-        }
-    }
 
     /** One read tool for everything that is not a list of entries. */
     fun getDetails(args: JSONObject): AssistantToolResult {

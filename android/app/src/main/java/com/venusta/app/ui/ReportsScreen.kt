@@ -213,7 +213,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 if (categories.isEmpty()) Text("No expenses in this report", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DonutChart(categories, currency, reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
+                        DonutChart(categories.map { it.amount }, money(-categories.sumOf { it.amount }, currency, signed = true), reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             categories.take(7).forEach { category -> Text("${category.category} • ${category.amount * 100 / expense.coerceAtLeast(1)}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
                         }
@@ -320,18 +320,18 @@ private fun CustomRangeDialog(initialStart: String, initialEnd: String, onDismis
 internal fun reportChartColors(): List<Color> = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, Color(0xFF4FC3F7), Color(0xFFFFB74D), Color(0xFFFF6F91), Color(0xFF66D19E), Color(0xFFFFD166))
 
 @Composable private fun ReportStat(label: String, amount: Long, currency: String, color: Color, modifier: Modifier, onClick: () -> Unit) { AppCard(modifier.clickable(onClick = onClick)) { Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(amount, currency, signed = true), fontWeight = FontWeight.Bold, color = color, style = MaterialTheme.typography.titleLarge) } }
-@Composable private fun LegendDot(color: Color, text: String) { Row { Canvas(Modifier.size(10.dp)) { drawCircle(color) }; Spacer(Modifier.width(6.dp)); Text(text, style = MaterialTheme.typography.bodySmall) } }
+@Composable internal fun LegendDot(color: Color, text: String) { Row { Canvas(Modifier.size(10.dp)) { drawCircle(color) }; Spacer(Modifier.width(6.dp)); Text(text, style = MaterialTheme.typography.bodySmall) } }
 
 @Composable
-internal fun DonutChart(items: List<CategorySpend>, currency: String, colors: List<Color>, modifier: Modifier = Modifier, centreLabel: String = "spent") {
-    val total = items.sumOf { it.amount }.coerceAtLeast(1L); val secondary = MaterialTheme.colorScheme.onSurfaceVariant; val primaryText = MaterialTheme.colorScheme.onSurface
+internal fun DonutChart(amounts: List<Long>, centre: String, colors: List<Color>, modifier: Modifier = Modifier, centreLabel: String = "spent") {
+    val total = amounts.sum().coerceAtLeast(1L); val secondary = MaterialTheme.colorScheme.onSurfaceVariant; val primaryText = MaterialTheme.colorScheme.onSurface
     Canvas(modifier) {
         var startAngle = -90f
-        items.forEachIndexed { index, item -> val sweep = item.amount.toFloat() / total * 360f; drawArc(colors[index % colors.size], startAngle, sweep, false, style = Stroke(25.dp.toPx())); startAngle += sweep }
+        amounts.forEachIndexed { index, amount -> val sweep = amount.toFloat() / total * 360f; drawArc(colors[index % colors.size], startAngle, sweep, false, style = Stroke(25.dp.toPx())); startAngle += sweep }
         drawIntoCanvas { canvas ->
             val amountPaint = android.graphics.Paint().apply { color = primaryText.toArgb(); textSize = 15.dp.toPx(); isFakeBoldText = true; textAlign = android.graphics.Paint.Align.CENTER }
             val labelPaint = android.graphics.Paint().apply { color = secondary.toArgb(); textSize = 10.dp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
-            canvas.nativeCanvas.drawText(money(-total, currency, signed = true), size.width / 2, size.height / 2, amountPaint); canvas.nativeCanvas.drawText(centreLabel, size.width / 2, size.height / 2 + 16.dp.toPx(), labelPaint)
+            canvas.nativeCanvas.drawText(centre, size.width / 2, size.height / 2, amountPaint); canvas.nativeCanvas.drawText(centreLabel, size.width / 2, size.height / 2 + 16.dp.toPx(), labelPaint)
         }
     }
 }

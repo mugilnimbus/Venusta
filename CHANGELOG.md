@@ -6,6 +6,10 @@ Each version lists what was added, changed, fixed and removed.
 
 **Breaking for AI on this phone:** Venusta now needs Nimbus AI 2.0 (2.0.0-beta.1 or later), which needs Android 15. Update both apps. The server assistant and everything else work as before.
 
+### Added
+
+- Charts in the chat. Ask for a bar, line or pie chart of your spending, income, balances, loans or investments, such as "Show my spending this month by category as a pie chart", or of numbers that you type. Venusta takes the values from your records. **Save to gallery** saves the chart as a picture in Pictures/Venusta (Android 10 or later).
+
 ### Changed
 
 - Venusta connects to Nimbus AI through its SDK instead of a local network address. If you allowed Venusta in Nimbus AI before, it stays allowed.

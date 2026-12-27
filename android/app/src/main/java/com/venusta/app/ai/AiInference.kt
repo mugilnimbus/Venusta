@@ -57,6 +57,8 @@ interface AiInferenceSession {
     /** Answers every call of one reply, as pairs of call id and result. */
     suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit = {}): AiInferenceResponse =
         results.single().let { (id, result) -> sendToolResultDetailed(id, result, onDelta) }
+    /** Keeps the results in the chat without asking for a reply, for a turn that they end. The next message follows them. */
+    fun keepToolResults(results: List<Pair<String, String>>)
     suspend fun close()
 
 }

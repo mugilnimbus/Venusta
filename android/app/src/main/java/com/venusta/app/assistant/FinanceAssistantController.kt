@@ -92,7 +92,7 @@ class FinanceAssistantController(
                     "ASSISTANT" -> AssistantMessageRole.ASSISTANT
                     else -> null
                 } ?: return@mapNotNull null
-                AssistantUiMessage(stored.id, role, stored.content, stored.state == "AUTHORITATIVE", SavedRecordRef.decode(stored.savedRecord), AssistantUndo.decode(stored.undo))
+                AssistantUiMessage(stored.id, role, stored.content, stored.state == "AUTHORITATIVE", SavedRecordRef.decode(stored.savedRecord), AssistantUndo.decode(stored.undo), AssistantChart.decode(stored.chart))
             }
             // Confirmations from older builds used a different command path. Retire them;
             // entries prepared now live only in memory until the user taps Save.
@@ -463,6 +463,8 @@ class FinanceAssistantController(
         )
         // Cards from this turn replace unsaved cards from an earlier one.
         val turnDrafts = mutableListOf<AssistantEntryDraft>()
+        // A small model may send the same chart twice.
+        val turnCharts = linkedSetOf<AssistantChart>()
         val started = System.currentTimeMillis()
         currentTurn = AssistantTurnTrace(
             id = UUID.randomUUID().toString(), startedAtMillis = started,
@@ -503,6 +505,7 @@ class FinanceAssistantController(
                     showCards(turnDrafts.toList())
                 }
             }
+            override fun onChart(chart: AssistantChart) { turnCharts += chart }
         }, knownFacts = checkedReply.knownFacts(overview, financeState)) } catch (failure: Throwable) {
             finishTurn("error", emptyList(), started)
             throw failure
@@ -512,13 +515,16 @@ class FinanceAssistantController(
             when (outcome) {
                 is AssistantTurnOutcome.Answer -> "answer"
                 is AssistantTurnOutcome.Clarification -> "clarification"
+                AssistantTurnOutcome.ChartShown -> "chart"
                 is AssistantTurnOutcome.Entries -> "entries"
             },
             (outcome as? AssistantTurnOutcome.Entries)?.drafts?.filter { it.setting == null }.orEmpty(), started
         )
+        turnCharts.forEach { addAssistantMessage(it.title, authoritative = true, chart = it) }
         when (outcome) {
             is AssistantTurnOutcome.Answer -> addAssistantMessage(outcome.text, outcome.authoritative)
             is AssistantTurnOutcome.Clarification -> addAssistantMessage(outcome.text, false)
+            AssistantTurnOutcome.ChartShown -> Unit
             is AssistantTurnOutcome.Entries -> {
                 val cards = outcome.drafts.filter { it.setting == null }
                 showCards(cards)
@@ -551,13 +557,13 @@ class FinanceAssistantController(
         changeTraces { AssistantTraces.edited(it, recordId, now) }
     }
 
-    private suspend fun addAssistantMessage(text: String, authoritative: Boolean, saved: SavedRecordRef? = null, undo: AssistantUndo? = null, id: String = UUID.randomUUID().toString()) {
+    private suspend fun addAssistantMessage(text: String, authoritative: Boolean, saved: SavedRecordRef? = null, undo: AssistantUndo? = null, id: String = UUID.randomUUID().toString(), chart: AssistantChart? = null) {
         val clean = text.trim().take(4_000)
         if (clean.isBlank()) return
-        val message = AssistantUiMessage(id, AssistantMessageRole.ASSISTANT, clean, authoritative, saved, undo)
+        val message = AssistantUiMessage(id, AssistantMessageRole.ASSISTANT, clean, authoritative, saved, undo, chart)
         _state.value = _state.value.copy(messages = _state.value.messages + message)
         withContext(Dispatchers.IO) {
-            store.saveMessage(message.id, _state.value.conversationId, "ASSISTANT", clean, if (authoritative) "AUTHORITATIVE" else "DELIVERED", null, System.currentTimeMillis(), saved?.encode(), undo?.encode())
+            store.saveMessage(message.id, _state.value.conversationId, "ASSISTANT", clean, if (authoritative) "AUTHORITATIVE" else "DELIVERED", null, System.currentTimeMillis(), saved?.encode(), undo?.encode(), chart?.encode())
         }
     }
 

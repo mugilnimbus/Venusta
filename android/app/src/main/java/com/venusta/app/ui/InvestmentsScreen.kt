@@ -277,9 +277,8 @@ private fun InvestmentDetail(
         item { SectionTitle("Expense categories", icon = Icons.Default.PieChart, description = "Operating expenses in the selected period") }
         item { AppCard(Modifier.fillMaxWidth()) {
             if (categories.isEmpty()) Text("No operating expenses in this period") else {
-                val chartItems = categories.map { CategorySpend(it.key, it.value) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    DonutChart(chartItems, state.currencyCode, reportChartColors(), Modifier.size(138.dp))
+                    DonutChart(categories.map { it.value }, money(-categories.sumOf { it.value }, state.currencyCode, signed = true), reportChartColors(), Modifier.size(138.dp))
                     Column(Modifier.weight(1f)) { categories.take(6).forEach { MetricRow(it.key, it.value, state.currencyCode, ExpenseRed) } }
                 }
             }

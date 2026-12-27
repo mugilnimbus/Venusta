@@ -38,6 +38,7 @@ internal object AssistantStage {
     fun forTool(name: String): String = when {
         name == "find_activity" -> "Searching your entries"
         name == "get_details" -> "Checking your records"
+        name == "show_chart" -> "Drawing the chart"
         name == "edit_entry" || name == "delete_entry" -> "Preparing the change"
         name == "set_budget" -> "Setting the budget"
         name == "change_setting" -> "Changing the setting"

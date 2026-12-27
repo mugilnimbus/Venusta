@@ -520,7 +520,7 @@ class LedgerStoreTest {
             for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "record_history")) {
                 assertTrue("expected table $table after migration, actual $tables", table in tables)
             }
-            assertEquals("expected database version 10", 10, migrated.openHelper.readableDatabase.version)
+            assertEquals("expected database version 11", 11, migrated.openHelper.readableDatabase.version)
             assertNull("expected no ledger rows yet, so the app runs the move", LedgerStore(migrated, cipher, files).load())
         } finally {
             migrated.close()

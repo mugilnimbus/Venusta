@@ -41,6 +41,7 @@ class PhoneEvalSession(baseUrl: String, model: String, config: AiRuntimeSessionC
         inner.sendToolResultDetailed(toolCallId, resultJson, onDelta)
     override suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit): AiInferenceResponse =
         inner.sendToolResultsDetailed(results, onDelta)
+    override fun keepToolResults(results: List<Pair<String, String>>) = inner.keepToolResults(results)
     override suspend fun close() = inner.close()
     override fun resetCounters() = client.resetCounters()
 }

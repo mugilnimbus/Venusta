@@ -56,6 +56,37 @@ class ResponsesAiTest {
         assertEquals(1, later.getJSONArray("input").length())
     }
 
+    @Test fun `after a kept tool result the next message opens the chat again with the whole chat`() {
+        val requests = mutableListOf<JSONObject>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/v1/responses") { exchange ->
+                requests += JSONObject(exchange.requestBody.readBytes().decodeToString())
+                val output = if (requests.size == 1) """[{"type":"function_call","call_id":"c1","name":"show_chart","arguments":"{}"}]"""
+                    else """[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Yes"}]}]"""
+                val stream = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r${requests.size}\",\"status\":\"completed\",\"output\":$output}}\n\n".encodeToByteArray()
+                exchange.sendResponseHeaders(200, stream.size.toLong())
+                exchange.responseBody.use { it.write(stream) }
+            }
+            start()
+        }
+        val endpoint = ResponsesEndpoint(RemoteCredentials("http://127.0.0.1:${server.address.port}", "token") { it }, label = "Server", modelName = null)
+        try {
+            runBlocking {
+                val session = ResponsesSession(endpoint, AiRuntimeSessionConfig(clientName = "test", systemPrompt = "", tools = "[]"))
+                session.sendUserMessageDetailed("Chart my spending")
+                session.keepToolResults(listOf("c1" to "{}"))
+                session.sendUserMessageDetailed("Now as a pie")
+                session.sendUserMessageDetailed("Thanks")
+            }
+        } finally {
+            server.stop(0)
+        }
+        assertEquals(listOf("", "", "r2"), requests.map { it.optString("previous_response_id") })
+        val reopened = requests[1].getJSONArray("input").let { items -> (0 until items.length()).map(items::getJSONObject) }
+        assertEquals(listOf("message", "function_call", "function_call_output", "message"), reopened.map { it.optString("type", "message") })
+        assertTrue("Now as a pie" in reopened.last().toString())
+    }
+
     @Test fun `an empty reply after a tool result ends the turn but an empty first reply is an error`() {
         val empty = JSONObject().put("output", org.json.JSONArray())
         assertTrue(AssistantDirectiveParser.parse(responseDirective(empty, "", nativeTools = true, afterToolResult = true)) is AssistantModelDirective.Final)

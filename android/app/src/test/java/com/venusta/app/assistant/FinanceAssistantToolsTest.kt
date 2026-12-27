@@ -16,7 +16,7 @@ class FinanceAssistantToolsTest {
                 "add_expense", "add_income", "add_transfer", "add_loan", "add_loan_payment", "add_investment",
                 "add_shared_expense", "add_settlement", "add_schedule", "set_budget",
                 "edit_entry", "delete_entry", "change_setting",
-                "find_activity", "get_details"
+                "find_activity", "get_details", "show_chart"
             ),
             FinanceAssistantTools.TOOL_NAMES
         )

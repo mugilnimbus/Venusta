@@ -57,6 +57,19 @@ internal fun statesUnknownMoney(message: String, known: String): Boolean {
     return amounts.isNotEmpty() && !numbersAreGrounded(amounts, known)
 }
 
+/** Whether the user typed every number of a chart that is not from the records. */
+internal fun ownNumbersWereGiven(chart: JSONObject, userText: String): Boolean =
+    chart.optString("data") != "own_numbers" || numbersAreGrounded(chart.optJSONArray("y")?.join(" ").orEmpty(), userText)
+
+/** Sent once when the model ends the turn although its chart was refused. */
+internal fun missingChartRequest(): String = JSONObject()
+    .put("protocol_error", "The user sees no chart, because your show_chart call was refused.")
+    .put("instruction", "Correct the show_chart call and send it again now.")
+    .toString()
+
+/** Shown when the model says twice that there is a chart and there is none. */
+internal const val NO_CHART_ANSWER = "I couldn't draw that chart from your records. Please ask again, and name what to compare, such as spending by category this month."
+
 internal fun directiveRepairRequest(failure: Throwable?): String {
     val error = jsonString(failure?.message?.take(160) ?: "Invalid assistant directive")
     val instruction = jsonString(

@@ -33,7 +33,9 @@ data class AssistantMessageEntity(
     /** The ledger record this message saved, as "KIND:id", so the chat can show and edit it later. */
     val savedRecord: String? = null,
     /** What Undo puts back for this message's change, encrypted; kept until the chat is cleared. */
-    val undoCiphertext: String? = null
+    val undoCiphertext: String? = null,
+    /** The chart this message shows, encrypted. */
+    val chartCiphertext: String? = null
 )
 
 @Dao
@@ -60,7 +62,8 @@ interface AssistantDao {
     fun deleteMessages(conversationId: String)
 }
 
-data class StoredAssistantMessage(val id: String, val role: String, val content: String, val state: String, val createdAtMillis: Long, val savedRecord: String? = null, val undo: String? = null)
+data class StoredAssistantMessage(val id: String, val role: String, val content: String, val state: String, val createdAtMillis: Long, val savedRecord: String? = null, val undo: String? = null, val chart: String? = null)
+
 class AssistantLocalStore(context: Context) {
     private val database = FinanceDatabase.get(context)
     private val dao = database.assistant()
@@ -72,15 +75,17 @@ class AssistantLocalStore(context: Context) {
 
     fun latestConversationId(): String? = dao.latestOpenConversation()?.id
 
-    fun saveMessage(id: String, conversationId: String, role: String, content: String, state: String, requestId: String?, now: Long, savedRecord: String? = null, undo: String? = null) {
-        dao.saveMessage(AssistantMessageEntity(id, conversationId, role, cipher.encrypt(content.take(20_000)), state, requestId, now, savedRecord, undo?.let(cipher::encrypt)))
+    fun saveMessage(id: String, conversationId: String, role: String, content: String, state: String, requestId: String?, now: Long, savedRecord: String? = null, undo: String? = null, chart: String? = null) {
+        dao.saveMessage(AssistantMessageEntity(id, conversationId, role, cipher.encrypt(content.take(20_000)), state, requestId, now, savedRecord, undo?.let(cipher::encrypt), chart?.let(cipher::encrypt)))
         dao.latestOpenConversation()?.takeIf { it.id == conversationId }?.let { dao.saveConversation(it.copy(updatedAtMillis = now)) }
     }
 
     fun messages(conversationId: String): List<StoredAssistantMessage> = dao.messages(conversationId).map {
         StoredAssistantMessage(it.id, it.role, cipher.decrypt(it.contentCiphertext), it.deliveryState, it.createdAtMillis, it.savedRecord,
-            it.undoCiphertext?.let { value -> runCatching { cipher.decrypt(value) }.getOrNull() })
+            it.undoCiphertext?.let(::readable), it.chartCiphertext?.let(::readable))
     }
+
+    private fun readable(ciphertext: String): String? = runCatching { cipher.decrypt(ciphertext) }.getOrNull()
 
     /** Marks a message's change as undone, so its Undo button turns into "Undone". */
     fun saveUndo(messageId: String, undo: String) = dao.updateUndo(messageId, cipher.encrypt(undo))

@@ -164,18 +164,16 @@ internal class NimbusSession(
 
     override suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit): AiInferenceResponse {
         check(nativeTools) { "Tool results need a chat opened with tools" }
-        val input = JSONArray()
-        results.forEach { (id, result) ->
-            input.put(
-                if (toolCallWasText) userMessage(JSONObject().put("tool_call_id", id).put("tool_result", result).toString())
-                else JSONObject().put("type", "function_call_output").put("call_id", id).put("output", result)
-            )
-        }
-        return send(input, emptyList(), afterTool = true, onDelta)
+        return send(toolResultItems(results, toolCallWasText), emptyList(), afterTool = true, onDelta)
     }
 
-    private fun userMessage(text: String) = JSONObject().put("role", "user")
-        .put("content", JSONArray().put(JSONObject().put("type", "input_text").put("text", text)))
+    override fun keepToolResults(results: List<Pair<String, String>>) {
+        val input = toolResultItems(results, toolCallWasText)
+        transcript.record(input, null, "")
+        chat.record(input, null, "")
+        // The engine has not counted these yet, so the check for room must.
+        if (usedTokens > 0) usedTokens += input.toString().length / 3
+    }
 
     private suspend fun send(input: JSONArray, images: List<Attachment>, afterTool: Boolean, onDelta: (String) -> Unit): AiInferenceResponse {
         // An almost full context is accepted, but the answer then stops after a few words, so make room first.

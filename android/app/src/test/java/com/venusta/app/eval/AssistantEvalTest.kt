@@ -4,6 +4,7 @@ import com.venusta.app.ai.AiRuntimeSessionConfig
 import com.venusta.app.assistant.ASSISTANT_CONTEXT_TOKENS
 import com.venusta.app.assistant.ASSISTANT_REPLY_TOKENS
 import com.venusta.app.assistant.AssistantAppEvents
+import com.venusta.app.assistant.AssistantChart
 import com.venusta.app.assistant.AssistantEntryDraft
 import com.venusta.app.assistant.AssistantEntryKind
 import com.venusta.app.assistant.AssistantPrompt
@@ -105,14 +106,16 @@ class AssistantEvalTest {
                 val turnId = if (turns.size == 1) id else "$id#${turnIndex + 1}"
                 val traces = mutableListOf<String>()
                 val drafts = mutableListOf<AssistantEntryDraft>()
+                val charts = mutableListOf<AssistantChart>()
                 val say = turn.getString("say")
                 val outcome = runCatching {
                     runner.run(session, request(say), say, "eval-$id", object : AssistantTurnListener {
                         override fun onTrace(label: String, detail: String) { traces += "$label: $detail" }
                         override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
+                        override fun onChart(chart: AssistantChart) { charts += chart }
                     }, knownFacts = checked.knownFacts(overviewSent, state)).also { checked.record(it, state) }
                 }
-                val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(AssistantPrompt.ledgerOverview(state, today)), session, traces).let {
+                val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, charts, placeholders(AssistantPrompt.ledgerOverview(state, today)), session, traces).let {
                     it.copy(group = group, conversation = id)
                 }
                 scores += score
@@ -153,7 +156,7 @@ class AssistantEvalTest {
     }
 
     private fun score(
-        id: String, expect: JSONObject, outcome: Result<AssistantTurnOutcome>, drafts: List<AssistantEntryDraft>,
+        id: String, expect: JSONObject, outcome: Result<AssistantTurnOutcome>, drafts: List<AssistantEntryDraft>, charts: List<AssistantChart>,
         placeholders: Map<String, String>, session: EvalSession, traces: List<String>
     ): Score {
         val repairs = traces.count { it.startsWith("Protocol") }
@@ -185,13 +188,26 @@ class AssistantEvalTest {
                 val text = textOf(value)
                 val problems = mutableListOf<String>()
                 // "any": the form of the reply does not matter, only what it must not claim.
-                if (value !is AssistantTurnOutcome.Answer && expect.getString("outcome") != "any") problems += "expected an answer"
+                if (expect.getString("outcome") == "chart") { if (value != AssistantTurnOutcome.ChartShown) problems += "expected only a chart" }
+                else if (value !is AssistantTurnOutcome.Answer && expect.getString("outcome") != "any") problems += "expected an answer"
                 val plain = text.replace(Regex("(?<=\\d),(?=\\d{3})"), "")
                 expect.optJSONArray("contains")?.let { groups ->
                     for (g in 0 until groups.length()) {
                         val options = groups.getJSONArray(g).let { a -> (0 until a.length()).map { a.getString(it) } }
                             .map { placeholders[it] ?: it }
                         if (options.none { plain.contains(it, ignoreCase = true) }) problems += "lacks ${options.first()}"
+                    }
+                }
+                if (expect.optBoolean("noChart") && charts.isNotEmpty()) problems += "a chart nobody asked for"
+                expect.optJSONObject("chart")?.let { wanted ->
+                    val values = wanted.getJSONArray("values").let { a -> (0 until a.length()).map { Math.round(a.getDouble(it) * 100) } }
+                    val shown = charts.lastOrNull()
+                    if (charts.size < wanted.optInt("count", 1)) problems += "${charts.size} charts"
+                    if (shown == null) problems += "no chart"
+                    else {
+                        if (wanted.has("type") && !shown.type.name.equals(wanted.getString("type"), ignoreCase = true)) problems += "a ${shown.type.name.lowercase()} chart"
+                        if (shown.points.map { it.valueMinor }.sorted() != values.sorted()) problems += "chart values ${shown.points}"
+                        if (!wanted.has("anyCurrency") && shown.currencyCode != "EUR") problems += "chart currency ${shown.currencyCode}"
                     }
                 }
                 expect.optJSONArray("notContains")?.let { words ->
@@ -258,12 +274,14 @@ class AssistantEvalTest {
         is AssistantTurnOutcome.Answer -> "answer"
         is AssistantTurnOutcome.Clarification -> "clarification"
         is AssistantTurnOutcome.Entries -> "entries(${value.drafts.size})"
+        AssistantTurnOutcome.ChartShown -> "chart"
     }
 
     private fun textOf(value: AssistantTurnOutcome) = when (value) {
         is AssistantTurnOutcome.Answer -> value.text
         is AssistantTurnOutcome.Clarification -> value.text
         is AssistantTurnOutcome.Entries -> value.question.orEmpty()
+        AssistantTurnOutcome.ChartShown -> ""
     }
 
     private fun clip(text: String) = "“" + text.replace('\n', ' ').replace('|', '/').take(110) + "”"

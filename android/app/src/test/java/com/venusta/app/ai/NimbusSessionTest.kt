@@ -70,6 +70,17 @@ class NimbusSessionTest {
         )
     }
 
+    @Test fun `a kept tool result goes with the next message, without a request of its own`() = runBlocking {
+        val session = session()
+        nimbus.willCallTools("show_chart" to "{}")
+        nimbus.willAnswer("Yes")
+        session.sendUserMessageDetailed("Chart my spending")
+        session.keepToolResults(listOf("call_1" to "{}"))
+        session.sendUserMessageDetailed("Now as a pie")
+        assertEquals(2, nimbus.requests.size)
+        assertEquals(listOf(Turn.ToolCall("call_1", "show_chart", "{}"), Turn.ToolResult("call_1", "{}"), Turn.User("Now as a pie")), nimbus.requests.last().conversation.takeLast(3))
+    }
+
     private fun request(question: String, overview: String? = null) = JSONObject().put("session_context", JSONObject().put("today", "2026-12-26"))
         .apply { if (overview != null) put("ledger_update", overview) }.put("user_message", question).toString()
 

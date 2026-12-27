@@ -118,7 +118,7 @@ interface LedgerRowsDao {
         SyncSettingsRow::class,
         RecordHistoryRow::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -134,7 +134,7 @@ abstract class FinanceDatabase : RoomDatabase() {
 
         internal fun open(context: Context, name: String): FinanceDatabase =
             Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -199,6 +199,13 @@ abstract class FinanceDatabase : RoomDatabase() {
         private val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DELETE FROM ledger_records WHERE listKey = 'exchange_rate'")
+            }
+        }
+
+        /** A chat message can hold a chart. */
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assistant_messages ADD COLUMN chartCiphertext TEXT")
             }
         }
 

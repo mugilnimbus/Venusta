@@ -48,7 +48,7 @@ internal fun ChatWelcome() {
     }
 }
 
-/** One message, or the card of the record it saved. */
+/** One message, its chart, or the card of the record it saved. */
 @Composable
 internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, ledger: FinanceState?, onEditSaved: (SavedRecordRef) -> Unit, onUndo: (String) -> Unit) {
     val user = message.role == AssistantMessageRole.USER
@@ -59,6 +59,7 @@ internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, l
         if (undo != null) UndoLine(undo.undone, state.busy) { onUndo(message.id) }
         return
     }
+    if (message.chart != null) return ChartCard(message.chart)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         val bubble = if (user) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
         Column(

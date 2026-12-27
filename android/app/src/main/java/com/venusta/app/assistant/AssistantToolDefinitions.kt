@@ -19,6 +19,8 @@ object AssistantToolDefinitions {
 
     private fun oneOf(vararg values: String) = """{"type":"string","enum":[${values.joinToString(",") { JSONObject.quote(it) }}]}"""
 
+    private val PERIOD = oneOf("TODAY", "THIS_MONTH", "LAST_MONTH", "LAST_30_DAYS", "THIS_YEAR")
+
     /** An argument schema, written as text so its properties keep their order. */
     private fun arguments(required: List<String>, vararg properties: Pair<String, String>): String =
         """{"type":"object","properties":{${properties.joinToString(",") { (name, schema) -> "${JSONObject.quote(name)}:$schema" }}},""" +
@@ -56,12 +58,18 @@ object AssistantToolDefinitions {
         tool("find_activity", "Past entries and totals. text matches words or an exact amount. sort=largest puts the biggest entry first. Each entry has a ref; its note is the user's own words about it.",
             // The kind is a choice for every search: left out, "largest" once meant a salary or an investment.
             arguments(listOf("kind"),
-                "period" to oneOf("TODAY", "THIS_MONTH", "LAST_MONTH", "LAST_30_DAYS", "THIS_YEAR"), "start" to TEXT, "end" to TEXT,
+                "period" to PERIOD, "start" to TEXT, "end" to TEXT,
                 "kind" to oneOf("spending", "income", "transfer", "loan", "investment", "all"), "category" to TEXT, "account" to TEXT,
                 "text" to TEXT, "group_by" to oneOf("category", "account", "month"), "sort" to oneOf("newest", "largest"))),
         tool("get_details", "Details of one area. status: balances, totals and what is due. loans: who owes whom, how much and when. schedules: the next payment dates. name: one person or item; leave it out for all.",
             arguments(listOf("area"),
                 "area" to oneOf("status", "loans", "cards", "schedules", "investments", "groups", "budgets", "settings"), "name" to TEXT)),
+        tool("show_chart", "Draws a chart in the chat when the user asks for one. Venusta takes the values from the records, so no look-up is needed. pie: parts of a whole. line: change over time. by: only for spending and income. x: only the names to compare, such as two accounts; leave it out for all. own_numbers: only for numbers in the user's message; send labels in x, values in y.",
+            arguments(listOf("type", "title", "data"),
+                "type" to oneOf("bar", "line", "pie"), "title" to TEXT, "data" to oneOf(*AssistantChartTool.DATA.toTypedArray()),
+                "by" to oneOf("category", "account", "month", "day"),
+                "period" to PERIOD, "start" to TEXT, "end" to TEXT,
+                "x" to """{"type":"array","items":{"type":"string"}}""", "y" to """{"type":"array","items":{"type":"number"}}""", "currency" to TEXT)),
         tool("edit_entry", "Change a saved entry. Send its ref and only the fields that change.",
             arguments(listOf("ref"),
                 "ref" to TEXT, "amount" to AMOUNT, "category" to TEXT, "account" to TEXT, "date" to DATE, "note" to TEXT, "title" to TEXT,

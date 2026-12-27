@@ -14,7 +14,9 @@ data class AssistantUiMessage(
     /** The record this message saved; the chat shows it as a card that opens the record for editing. */
     val saved: SavedRecordRef? = null,
     /** What Undo puts back for the change this message reports, until the chat is cleared. */
-    val undo: AssistantUndo? = null
+    val undo: AssistantUndo? = null,
+    /** The chart this message shows; [text] is then its title. */
+    val chart: AssistantChart? = null
 )
 
 enum class SavedRecordKind { TRANSACTION, LOAN, TRANSFER, LOAN_PAYMENT, INVESTMENT_ENTRY }
