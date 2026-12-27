@@ -1,23 +1,22 @@
 package com.venusta.app.data
 
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.SecureRandom
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 class DataKeyCipherTest {
     private val keystore = CountingKeyCipher()
     private val slot = MemorySlot()
 
-    @Test
-    fun aRowRoundTripsAndUsesTheKeystoreOnlyToWrapTheKey() {
+    @Test fun `a row round trips and uses the keystore only to wrap the key`() {
         val cipher = DataKeyCipher(keystore, slot)
         val rows = List(1_000) { "row $it with note ✓" }
         val sealed = rows.map(cipher::encrypt)
@@ -26,8 +25,7 @@ class DataKeyCipherTest {
         assertEquals("one Keystore call wraps the new key", 1, keystore.calls)
     }
 
-    @Test
-    fun theSameCiphertextNeverRepeatsAndHoldsNoPlaintext() {
+    @Test fun `the same ciphertext never repeats and holds no plaintext`() {
         val cipher = DataKeyCipher(keystore, slot)
         val a = cipher.encrypt("MARKERQX 12345")
         val b = cipher.encrypt("MARKERQX 12345")
@@ -35,8 +33,7 @@ class DataKeyCipherTest {
         assertFalse(a.contains("MARKERQX"))
     }
 
-    @Test
-    fun aNewRunUnwrapsTheSavedKeyOnceAndReadsEarlierRows() {
+    @Test fun `a new run unwraps the saved key once and reads earlier rows`() {
         val sealed = DataKeyCipher(keystore, slot).encrypt("kept")
         val callsBefore = keystore.calls
         val nextRun = DataKeyCipher(keystore, slot)
@@ -45,14 +42,12 @@ class DataKeyCipherTest {
         assertEquals("one unwrap per run", callsBefore + 1, keystore.calls)
     }
 
-    @Test
-    fun aRowWrittenWithTheKeystoreKeyDirectlyStillDecrypts() {
+    @Test fun `a row written with the keystore key directly still decrypts`() {
         val older = keystore.encrypt("older row")
         assertEquals("older row", DataKeyCipher(keystore, slot).decrypt(older))
     }
 
-    @Test
-    fun anUnreadableSavedKeyThrowsAndIsNeverReplacedByAnEncrypt() {
+    @Test fun `an unreadable saved key throws and is never replaced by an encrypt`() {
         slot.write("not a wrapped key")
         val cipher = DataKeyCipher(keystore, slot)
         assertThrows(Exception::class.java) { cipher.encrypt("x") }
@@ -60,8 +55,7 @@ class DataKeyCipherTest {
         assertEquals("the saved key stays as it was", "not a wrapped key", slot.read())
     }
 
-    @Test
-    fun eraseOrRestoreReplacesOnlyAnUnreadableKey() {
+    @Test fun `erase or restore replaces only an unreadable key`() {
         val good = DataKeyCipher(keystore, slot)
         val sealed = good.encrypt("kept")
         val saved = slot.read()
@@ -76,8 +70,7 @@ class DataKeyCipherTest {
         assertEquals("fresh", DataKeyCipher(keystore, slot).decrypt(locked.encrypt("fresh")))
     }
 
-    @Test
-    fun aKeyThatDoesNotReadBackIsNotUsed() {
+    @Test fun `a key that does not read back is not used`() {
         val lossy = object : KeySlot {
             override fun read(): String? = null
             override fun write(wrapped: String) = Unit

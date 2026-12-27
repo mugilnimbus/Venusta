@@ -1,6 +1,7 @@
 package com.venusta.app.data
 
 import android.database.sqlite.SQLiteDatabase
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,10 +10,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 
 /**
- * An app update opens the database that an earlier version left, and keeps every row.
+ * An app update opens the database that an earlier version left, and keeps every row of the tables that still exist.
  * Each earlier database is built from its exported schema in android/app/schemas.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -21,8 +21,7 @@ class DatabaseUpdateTest {
     private val context = RuntimeEnvironment.getApplication()
     private val versions = schemas.listFiles { file -> file.extension == "json" }!!.map { it.nameWithoutExtension.toInt() }.sorted()
 
-    @Test
-    fun everyEarlierDatabaseOpensAndKeepsItsRows() {
+    @Test fun `every earlier database opens and keeps its rows`() {
         for (version in versions.dropLast(1)) {
             val name = "update-from-$version.db"
             val entities = schema(version).getJSONArray("entities")
@@ -52,7 +51,8 @@ class DatabaseUpdateTest {
             database.close()
             assertEquals("update from version $version: ${opened.exceptionOrNull()?.message}", versions.last(), opened.getOrNull())
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { updated ->
-                before.forEach { (table, row) ->
+                val kept = schema(versions.last()).getJSONArray("entities").let { list -> (0 until list.length()).map { list.getJSONObject(it).getString("tableName") } }
+                before.filterKeys { it in kept }.forEach { (table, row) ->
                     val now = updated.firstRow(table)
                     assertEquals("update from version $version changed a row of $table", row, now.filterKeys(row::containsKey))
                 }
@@ -64,8 +64,7 @@ class DatabaseUpdateTest {
      * Changed tables need a new database version and an update step. Without them, every installed app fails to open its ledger.
      * If this fails: put the released schema file back, raise the version in FinanceDatabase, add its Migration, then add the new line here.
      */
-    @Test
-    fun aReleasedSchemaNeverChanges() {
+    @Test fun `a released schema never changes`() {
         val released = mapOf(
             1 to "96da4389013b14ae869501367ceb7383",
             2 to "86022e7cbcfa5db2da283d98397dc526",
@@ -74,7 +73,8 @@ class DatabaseUpdateTest {
             5 to "a594ea84bb57c5a56b19edfb9c24a6c0",
             6 to "6a516af24a298784c65535a3fc7edabe",
             7 to "dc0b3ae637f44b52a4a6943a40f23ccf",
-            8 to "8c3400469d03c5019588bc4a1baf31d7"
+            8 to "8c3400469d03c5019588bc4a1baf31d7",
+            9 to "a5eae2de665424498e245182df971091"
         )
         assertEquals(released, versions.associateWith { schema(it).getString("identityHash") })
     }

@@ -36,55 +36,6 @@ data class AssistantMessageEntity(
     val undoCiphertext: String? = null
 )
 
-@Entity(
-    tableName = "assistant_pending_confirmations",
-    indices = [Index(value = ["commandId"], unique = true), Index(value = ["conversationId", "state"])]
-)
-data class AssistantPendingConfirmationEntity(
-    @PrimaryKey val id: String,
-    val conversationId: String,
-    val commandId: String,
-    val toolName: String,
-    val argumentsCiphertext: String,
-    val previewCiphertext: String,
-    val expiresAtMillis: Long,
-    val state: String,
-    val createdAtMillis: Long
-)
-
-@Entity(tableName = "assistant_action_receipts", indices = [Index(value = ["conversationId", "createdAtMillis"])])
-data class AssistantActionReceiptEntity(
-    @PrimaryKey val commandId: String,
-    val conversationId: String,
-    val toolName: String,
-    val argumentsHash: String,
-    val previewCiphertext: String,
-    val state: String,
-    val resultCiphertext: String,
-    val affectedEntityIds: String,
-    val reversalCommandId: String? = null,
-    val createdAtMillis: Long,
-    val updatedAtMillis: Long
-)
-
-@Entity(tableName = "journal_entries", indices = [Index(value = ["commandId"], unique = true)])
-data class JournalEntryEntity(
-    @PrimaryKey val id: String,
-    val commandId: String,
-    val descriptionCiphertext: String,
-    val epochDay: Long,
-    val createdAtMillis: Long
-)
-
-@Entity(tableName = "journal_postings", indices = [Index("journalEntryId")])
-data class JournalPostingEntity(
-    @PrimaryKey val id: String,
-    val journalEntryId: String,
-    val accountRef: String,
-    val direction: String,
-    val amountMinor: Long
-)
-
 @Dao
 interface AssistantDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -102,37 +53,14 @@ interface AssistantDao {
     @Query("SELECT * FROM assistant_messages WHERE conversationId = :conversationId ORDER BY createdAtMillis ASC")
     fun messages(conversationId: String): List<AssistantMessageEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun savePending(value: AssistantPendingConfirmationEntity)
-
-    @Query("SELECT * FROM assistant_pending_confirmations WHERE id = :id LIMIT 1")
-    fun pending(id: String): AssistantPendingConfirmationEntity?
-
-    @Query("SELECT * FROM assistant_pending_confirmations WHERE conversationId = :conversationId AND state = 'AWAITING_CONFIRMATION' ORDER BY createdAtMillis DESC LIMIT 1")
-    fun activePending(conversationId: String): AssistantPendingConfirmationEntity?
-
-    @Query("UPDATE assistant_pending_confirmations SET state = :state WHERE id = :id")
-    fun updatePendingState(id: String, state: String)
-
     @Query("UPDATE assistant_conversations SET closedAtMillis = :closedAt, updatedAtMillis = :closedAt WHERE id = :conversationId")
     fun closeConversation(conversationId: String, closedAt: Long)
 
     @Query("DELETE FROM assistant_messages WHERE conversationId = :conversationId")
     fun deleteMessages(conversationId: String)
-
-    @Query("DELETE FROM assistant_pending_confirmations WHERE conversationId = :conversationId")
-    fun deletePending(conversationId: String)
 }
 
 data class StoredAssistantMessage(val id: String, val role: String, val content: String, val state: String, val createdAtMillis: Long, val savedRecord: String? = null, val undo: String? = null)
-data class StoredPendingConfirmation(val id: String, val conversationId: String, val commandId: String, val toolName: String, val argumentsJson: String, val preview: String, val expiresAtMillis: Long)
-
-data class AssistantJournalPostingDraft(
-    val accountRef: String,
-    val direction: String,
-    val amountMinor: Long
-)
-
 class AssistantLocalStore(context: Context) {
     private val database = FinanceDatabase.get(context)
     private val dao = database.assistant()
@@ -154,27 +82,12 @@ class AssistantLocalStore(context: Context) {
             it.undoCiphertext?.let { value -> runCatching { cipher.decrypt(value) }.getOrNull() })
     }
 
-    fun savePending(id: String, conversationId: String, commandId: String, toolName: String, argumentsJson: String, preview: String, expiresAt: Long, now: Long) {
-        dao.savePending(AssistantPendingConfirmationEntity(id, conversationId, commandId, toolName, cipher.encrypt(argumentsJson), cipher.encrypt(preview), expiresAt, "AWAITING_CONFIRMATION", now))
-    }
-
-    fun pending(id: String): StoredPendingConfirmation? = dao.pending(id)?.takeIf { it.state == "AWAITING_CONFIRMATION" }?.let {
-        StoredPendingConfirmation(it.id, it.conversationId, it.commandId, it.toolName, cipher.decrypt(it.argumentsCiphertext), cipher.decrypt(it.previewCiphertext), it.expiresAtMillis)
-    }
-
-    fun activePending(conversationId: String): StoredPendingConfirmation? = dao.activePending(conversationId)?.let {
-        StoredPendingConfirmation(it.id, it.conversationId, it.commandId, it.toolName, cipher.decrypt(it.argumentsCiphertext), cipher.decrypt(it.previewCiphertext), it.expiresAtMillis)
-    }
-
-    fun setPendingState(id: String, state: String) = dao.updatePendingState(id, state)
-
     /** Marks a message's change as undone, so its Undo button turns into "Undone". */
     fun saveUndo(messageId: String, undo: String) = dao.updateUndo(messageId, cipher.encrypt(undo))
 
     fun closeAndClear(conversationId: String, now: Long) {
         database.runInTransaction {
             dao.deleteMessages(conversationId)
-            dao.deletePending(conversationId)
             dao.closeConversation(conversationId, now)
         }
     }

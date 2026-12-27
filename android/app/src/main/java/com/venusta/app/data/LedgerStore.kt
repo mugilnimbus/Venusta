@@ -1,14 +1,15 @@
 package com.venusta.app.data
 
-import com.venusta.app.MonthKey
-import com.venusta.app.MonthTotals
-import com.venusta.app.TotalsChange
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import com.venusta.app.ledger.RecordChange
+import com.venusta.app.ledger.accountBalances
+import com.venusta.app.ledger.firstRecordDay
+import com.venusta.app.ledger.loanOutstandingPrincipal
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Callable
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** Encrypts and decrypts one value. LocalCipher implements it; tests use a JVM AES-GCM key. */
 internal interface RecordCipher {
@@ -126,55 +127,27 @@ internal class LedgerStore(
 
     /** Every account balance and loan amount still owed, as of the latest date in the ledger. */
     private fun balancesOf(finance: FinanceState): Map<String, Long> {
-        val asOf = java.time.LocalDate.ofEpochDay(maxOf(java.time.LocalDate.now().toEpochDay(), com.venusta.app.firstRecordDay(finance) ?: 0L, latestDay(finance)))
-        return com.venusta.app.accountBalances(finance, asOf) + finance.loans.associate { "loan:${it.id}" to com.venusta.app.loanOutstandingPrincipal(it, finance) }
+        val asOf = java.time.LocalDate.ofEpochDay(maxOf(java.time.LocalDate.now().toEpochDay(), firstRecordDay(finance) ?: 0L, latestDay(finance)))
+        return accountBalances(finance, asOf) + finance.loans.associate { "loan:${it.id}" to loanOutstandingPrincipal(it, finance) }
     }
 
     private fun latestDay(finance: FinanceState): Long =
         (finance.transactions.map { it.epochDay } + finance.transfers.map { it.epochDay } + finance.loanPayments.map { it.epochDay }).maxOrNull() ?: 0L
 
-    // ------------------------------------------------------------------ monthly totals
-
-    /**
-     * The saved monthly totals, or null when there are none or a row cannot be read or decoded. Totals are derived
-     * from the records, so the caller rebuilds them; an unreadable totals row never locks the ledger.
-     */
-    fun loadTotals(): List<MonthTotals>? = try {
-        inTransaction { rows.allTotals() }.takeIf { it.isNotEmpty() }
-            ?.map { json.decodeFromString(MonthTotals.serializer(), cipher.decrypt(it.ciphertext)) }
-    } catch (_: Exception) {
-        null
-    }
-
-    /** Writes and deletes the changed account-months, inside the caller's transaction when there is one. Returns rows written. */
-    fun saveTotals(change: TotalsChange): Int = inTransaction {
-        change.deleted.map(::totalsKey).chunked(IN_LIMIT).forEach { rows.deleteTotals(it) }
-        change.written.chunked(IN_LIMIT).forEach { chunk ->
-            rows.upsertTotals(chunk.map { LedgerTotalsRow(totalsKey(it.key), cipher.encrypt(json.encodeToString(MonthTotals.serializer(), it))) })
-        }
-        change.written.size
-    }
-
-    /** Replaces every saved total with [all]. */
-    fun replaceTotals(all: List<MonthTotals>) = inTransaction {
-        rows.clearTotals()
-        saveTotals(TotalsChange(all, emptyList(), rebuilt = true))
-    }
-
     /** Keeps the earlier version of each edited or deleted record (M-08), inside the caller's transaction. */
-    fun saveHistory(changes: List<com.venusta.app.RecordChange>, changedAtMillis: Long) = inTransaction {
+    fun saveHistory(changes: List<RecordChange>, changedAtMillis: Long) = inTransaction {
         val replaced = changes.filter { it.before != null }
         if (replaced.isNotEmpty()) rows.insertHistory(replaced.map {
             RecordHistoryRow(recordKey = historyKey(it.type, it.scopeId, it.id), changedAtMillis = changedAtMillis,
-                ciphertext = cipher.encrypt(json.encodeToString(com.venusta.app.RecordChange.serializer(), it)))
+                ciphertext = cipher.encrypt(json.encodeToString(RecordChange.serializer(), it)))
         })
     }
 
     fun clearHistory() = inTransaction { rows.clearHistory() }
 
     /** Earlier versions of one record, newest first, each with the time it was replaced. */
-    fun history(type: String, scopeId: String, id: String): List<Pair<Long, com.venusta.app.RecordChange>> = inTransaction {
-        rows.history(historyKey(type, scopeId, id)).map { it.changedAtMillis to json.decodeFromString(com.venusta.app.RecordChange.serializer(), cipher.decrypt(it.ciphertext)) }
+    fun history(type: String, scopeId: String, id: String): List<Pair<Long, RecordChange>> = inTransaction {
+        rows.history(historyKey(type, scopeId, id)).map { it.changedAtMillis to json.decodeFromString(RecordChange.serializer(), cipher.decrypt(it.ciphertext)) }
     }
 
     private fun historyKey(type: String, scopeId: String, id: String) = "h:" + digest("$type\u0000$scopeId\u0000$id", 32)
@@ -534,7 +507,6 @@ internal class LedgerStore(
         }
 
         /** Reveals no amount: the account ID and month only, hashed. */
-        fun totalsKey(key: MonthKey): String = "t:" + digest("${key.accountId}\u0000${key.month}", 32)
 
         fun childListKey(kind: Kind<*>, groupKey: String): String = kind.name + "@" + groupKey.substringAfter(':')
 

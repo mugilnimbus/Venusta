@@ -10,8 +10,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import org.junit.Rule
+import com.venusta.app.sync.SyncManager
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 
 class SyncUiDeviceTest {
@@ -23,7 +24,7 @@ class SyncUiDeviceTest {
         // Issue #11: this test needs a phone signed in to a Venusta server.
         assumeTrue(
             "Sign in to a Venusta server before this device test",
-            com.venusta.app.sync.SyncManager.get(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext).isSignedIn()
+            SyncManager.get(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext).isSignedIn()
         )
         compose.onNodeWithContentDescription("Open settings").performClick()
         compose.onNodeWithText("Sync & backup").performScrollTo()

@@ -1,6 +1,23 @@
 package com.venusta.app.eval
 
-import com.venusta.app.data.*
+import com.venusta.app.assistant.AssistantEntryDraft
+import com.venusta.app.assistant.AssistantEntryKind
+import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
+import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
+import com.venusta.app.data.DEFAULT_SAVINGS_ACCOUNT_ID
+import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.data.FriendGroup
+import com.venusta.app.data.Investment
+import com.venusta.app.data.InvestmentEntry
+import com.venusta.app.data.InvestmentEntryType
+import com.venusta.app.data.InvestmentKind
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.ScheduledPayment
+import com.venusta.app.data.Transaction
+import com.venusta.app.data.TransactionType
 import java.time.LocalDate
 
 /**
@@ -57,9 +74,9 @@ object EvalLedger {
      * [state] after the user taps Save on [drafts]. The eval saves only expense and income cards.
      * A card of another kind is a wrong answer in a save turn, and that turn already fails.
      */
-    fun save(state: FinanceState, drafts: List<com.venusta.app.AssistantEntryDraft>): FinanceState = state.copy(
+    fun save(state: FinanceState, drafts: List<AssistantEntryDraft>): FinanceState = state.copy(
         transactions = state.transactions + drafts.filter {
-            it.kind == com.venusta.app.AssistantEntryKind.EXPENSE || it.kind == com.venusta.app.AssistantEntryKind.INCOME
+            it.kind == AssistantEntryKind.EXPENSE || it.kind == AssistantEntryKind.INCOME
         }.mapIndexed { index, draft ->
             Transaction("saved-${state.transactions.size + index}", draft.amountMinor, draft.type, draft.category, draft.accountId,
                 draft.date.toEpochDay(), draft.note)

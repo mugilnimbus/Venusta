@@ -5,14 +5,15 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
+import com.venusta.app.data.PendingOperation
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 /**
  * A group guest account on another person's server (ADR 0011). It syncs only the groups that server hosts;
@@ -91,9 +92,9 @@ class GroupServerStore(context: Context) {
 fun normalizeServerUrl(value: String): String = value.trim().trimEnd('/')
 
 /** Pending changes that belong to [server]: the group records of the groups it hosts. */
-internal fun pendingForServer(pending: List<com.venusta.app.data.PendingOperation>, groupIds: Set<String>) =
+internal fun pendingForServer(pending: List<PendingOperation>, groupIds: Set<String>) =
     pending.filter { it.scopeType.equals("GROUP", true) && it.scopeId in groupIds }
 
 /** Pending changes for the main server: everything except the groups that group servers host. */
-internal fun pendingForMain(pending: List<com.venusta.app.data.PendingOperation>, hostedElsewhere: Set<String>) =
+internal fun pendingForMain(pending: List<PendingOperation>, hostedElsewhere: Set<String>) =
     if (hostedElsewhere.isEmpty()) pending else pending.filterNot { it.scopeType.equals("GROUP", true) && it.scopeId in hostedElsewhere }

@@ -1,14 +1,14 @@
 package com.venusta.app.eval
 
 import android.net.Uri
-import com.venusta.app.AiInferenceResponse
-import com.venusta.app.AiInferenceSession
-import com.venusta.app.AiRuntimeSessionConfig
-import com.venusta.app.RemoteCredentials
-import com.venusta.app.openRemoteResponsesSession
-import com.venusta.app.remoteJsonRequest
-import org.json.JSONObject
+import com.venusta.app.ai.AiInferenceResponse
+import com.venusta.app.ai.AiInferenceSession
+import com.venusta.app.ai.AiRuntimeSessionConfig
+import com.venusta.app.ai.RemoteCredentials
+import com.venusta.app.ai.openRemoteResponsesSession
+import com.venusta.app.ai.remoteJsonRequest
 import java.io.File
+import org.json.JSONObject
 
 /** A model session that counts what the eval reports for each scored turn. */
 interface EvalSession : AiInferenceSession {
@@ -16,8 +16,6 @@ interface EvalSession : AiInferenceSession {
     val promptTokens: Int
     val outputTokens: Int
     val milliseconds: Long
-    /** Exchanges removed to fit the context. Only the LM Studio session knows; the server trims on its own. */
-    val droppedExchanges: Int
     /** Starts counting again, so earlier turns do not count toward the next scored one. */
     fun resetCounters()
 }
@@ -36,7 +34,6 @@ class ServerEvalSession private constructor(private val inner: AiInferenceSessio
         private set
     override var milliseconds = 0L
         private set
-    override val droppedExchanges = 0
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit) =
         count { inner.sendUserMessageDetailed(prompt, attachmentUri, onDelta) }

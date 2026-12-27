@@ -8,15 +8,17 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.venusta.app.data.*
+import com.venusta.app.assistant.FinanceAssistantInferenceLocation
+import com.venusta.app.data.TransactionType
+import com.venusta.app.data.accountName
+import java.io.File
+import java.time.LocalDate
+import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.time.LocalDate
-import java.util.UUID
 
 /**
  * Talks to the real models: a signed-in dev server and Nimbus AI Dev on this phone. Runs only in Venusta Dev.
@@ -40,7 +42,7 @@ class AssistantFullDeviceTest {
         instrumentation.runOnMainSync { model.clearAssistantConversation() }
         // A test that failed half way leaves its entry, and the app then warns about a duplicate.
         instrumentation.runOnMainSync {
-            ledger.transactions.filter { it.category == "Eating out" && it.amountMinor in setOf(1_240L, 1_560L) }.forEach { model.deleteTransaction(it.id) }
+            ledger.transactions.filter { it.category == "Eating out" && it.amountMinor in setOf(1_240L, 1_560L) }.forEach { model.edits.entries.deleteTransaction(it.id) }
         }
         waitFor(10, "an empty chat") { chat.messages.isEmpty() && chat.conversationId.isNotBlank() }
     }

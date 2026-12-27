@@ -1,0 +1,296 @@
+package com.venusta.app.ui.assistant
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import com.venusta.app.ai.ServerSpeechClient
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+// Constants from newer Android versions, so the app also compiles their meaning on older ones.
+internal const val ERROR_CLIENT = 5
+
+/** Ours: the phone has no on-device recognizer. */
+internal const val ERROR_NO_ON_DEVICE = -1
+
+internal const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
+
+internal const val ERROR_LANGUAGE_UNAVAILABLE = 13
+
+/** A speech engine for the message bar. Create, use and destroy it on the main thread. */
+internal interface VoiceEngine {
+    interface Events {
+        fun onReady()
+        /** The voice level, 0 to 1, from [VoiceLevelMeter]. */
+        fun onLevel(level: Float)
+        fun onHeard(text: String)
+        /** Returns true to keep listening for the next piece of speech. [last] means the engine has stopped. */
+        fun onFinished(text: String?, last: Boolean): Boolean
+        /** Returns true to keep listening, after a pause with no words. */
+        fun onError(code: Int): Boolean
+    }
+
+    fun start()
+    /** Stops listening; the engine still returns what it heard. */
+    fun stop()
+    fun cancel()
+    fun destroy()
+}
+
+/** Android's on-device recognizer. */
+internal class OnDeviceSpeech(private val context: Context, private val events: VoiceEngine.Events) : VoiceEngine {
+    private var recognizer: SpeechRecognizer? = null
+    private var lastLevelAt = 0L
+    private val meter = VoiceLevelMeter()
+    /** The loudest reading since the last one sent, so short syllables are not lost. */
+    private var loudest = 0f
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val micMeter = VoiceLevelMeter.forMicrophone()
+    @Volatile private var micLoudest = 0f
+    @Volatile private var micChunks = 0
+    /**
+     * From Android 13 the app records the microphone itself and gives the audio to the recognizer, which
+     * reports loudness only about every 0.6 s. Null when the recognizer opens the microphone.
+     */
+    private var capture: MicCapture? = null
+    private var handedStream: android.os.ParcelFileDescriptor? = null
+
+    override fun start() {
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            events.onError(ERROR_NO_ON_DEVICE)
+            return
+        }
+        val active = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { created ->
+            created.setRecognitionListener(listener)
+            recognizer = created
+        }
+        val own = ownMicrophone()
+        if (own == null) { active.startListening(intent()); return }
+        val stream = own.newStream()
+        active.startListening(intent().apply {
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, stream)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, MicCapture.RATE)
+        })
+        // startListening sends the request later, so keep the read end open until the recognizer is ready.
+        closeHandedStream()
+        handedStream = stream
+    }
+
+    private fun closeHandedStream() {
+        runCatching { handedStream?.close() }
+        handedStream = null
+    }
+
+    override fun stop() {
+        capture?.endStream()
+        recognizer?.stopListening()
+    }
+
+    override fun cancel() {
+        endCapture()
+        recognizer?.cancel()
+    }
+
+    override fun destroy() {
+        endCapture()
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun ownMicrophone(): MicCapture? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        capture?.let { return it }
+        val created = MicCapture(onAudio = null) { db ->
+            // On the recording thread: keep the loudest 20 ms reading, and hand one to the screen every 40 ms.
+            micLoudest = maxOf(micLoudest, micMeter.feed(db))
+            if (++micChunks % 2 == 0) {
+                val level = micLoudest
+                micLoudest = 0f
+                main.post { if (capture != null) events.onLevel(level) }
+            }
+        }
+        if (!created.start()) return null
+        capture = created
+        return created
+    }
+
+    private fun endCapture() {
+        closeHandedStream()
+        capture?.stop()
+        capture = null
+    }
+
+    private fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            // The recognizer now holds its own copy of the audio stream.
+            closeHandedStream()
+            events.onReady()
+        }
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(rmsdB: Float) {
+            if (capture != null) return
+            val now = android.os.SystemClock.uptimeMillis()
+            loudest = maxOf(loudest, meter.feed(rmsdB))
+            if (now - lastLevelAt >= LEVEL_INTERVAL_MS) { lastLevelAt = now; events.onLevel(loudest); loudest = 0f }
+        }
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onPartialResults(partialResults: Bundle?) = events.onHeard(best(partialResults).orEmpty())
+        override fun onResults(results: Bundle?) { if (events.onFinished(best(results), last = false)) start() else endCapture() }
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        override fun onError(error: Int) {
+            if (error == ERROR_LANGUAGE_UNAVAILABLE && Build.VERSION.SDK_INT >= 33) {
+                // Ask Android to fetch the language pack; the user tries again when it is there.
+                runCatching { recognizer?.triggerModelDownload(intent()) }
+            }
+            if (events.onError(error)) start() else endCapture()
+        }
+    }
+
+    private fun best(bundle: Bundle?): String? =
+        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+
+    companion object {
+        private const val SILENCE_MS = 8_000L
+        private const val LEVEL_INTERVAL_MS = 30L
+
+        fun available(context: Context): Boolean =
+            Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    }
+}
+
+/** Ours: the server's speech engine did not answer, and no words came back. */
+internal const val ERROR_SERVER_SPEECH = -2
+
+/**
+ * Speech to text on the user's own server. The app records the microphone and, about every 1.5 seconds
+ * while the user speaks, sends the whole recording so far; the server's Whisper model returns the text of
+ * all of it, so earlier words can still be corrected and none are lost. Listening ends after
+ * [KEEP_LISTENING_MS] without voice, at [MAX_SERVER_SPEECH_BYTES], or when the user stops.
+ */
+internal class ServerSpeech(
+    private val client: ServerSpeechClient,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val events: VoiceEngine.Events,
+    private val language: String? = Locale.getDefault().language.takeIf { it.length in 2..3 }
+) : VoiceEngine {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val meter = VoiceLevelMeter.forMicrophone()
+    private val audio = java.io.ByteArrayOutputStream()
+    private var capture: MicCapture? = null
+    private var loop: kotlinx.coroutines.Job? = null
+    @Volatile private var loudest = 0f
+    @Volatile private var chunks = 0
+    @Volatile private var lastVoiceAt = 0L
+    @Volatile private var spoke = false
+    private var sentBytes = 0
+    private var text = ""
+    private var failed = false
+    private var finishing = false
+
+    override fun start() {
+        synchronized(audio) { audio.reset() }
+        sentBytes = 0; text = ""; failed = false; finishing = false; spoke = false
+        lastVoiceAt = android.os.SystemClock.uptimeMillis()
+        val mic = MicCapture(onAudio = { bytes -> synchronized(audio) { if (audio.size() < MAX_SERVER_SPEECH_BYTES) audio.write(bytes) } }) { db ->
+            val level = meter.feed(db)
+            if (level >= VOICE_LEVEL) { lastVoiceAt = android.os.SystemClock.uptimeMillis(); spoke = true }
+            loudest = maxOf(loudest, level)
+            if (++chunks % 2 == 0) {
+                val shown = loudest
+                loudest = 0f
+                main.post { if (capture != null) events.onLevel(shown) }
+            }
+        }
+        if (!mic.start()) { events.onError(SpeechRecognizer.ERROR_AUDIO); return }
+        capture = mic
+        events.onReady()
+        loop = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(SEND_EVERY_MS)
+                val quiet = android.os.SystemClock.uptimeMillis() - lastVoiceAt >= KEEP_LISTENING_MS
+                if (quiet || recorded() >= MAX_SERVER_SPEECH_BYTES) break
+                if (spoke && !failed && recorded() - sentBytes >= MIN_NEW_BYTES) send()
+            }
+            finish()
+        }
+    }
+
+    private fun recorded(): Int = synchronized(audio) { audio.size() }
+
+    private suspend fun send() {
+        val pcm = synchronized(audio) { audio.toByteArray() }
+        if (pcm.size < MIN_SERVER_SPEECH_BYTES) return
+        try {
+            val words = client.transcribe(pcm, language)
+            sentBytes = pcm.size
+            if (words.isNotBlank() && words != text) { text = words; events.onHeard(words) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+
+    private suspend fun finish() {
+        if (finishing) return
+        finishing = true
+        capture?.stop()
+        capture = null
+        if (spoke && !failed && recorded() > sentBytes) send()
+        synchronized(audio) { audio.reset() }
+        if (failed && text.isBlank()) events.onError(ERROR_SERVER_SPEECH) else events.onFinished(text.ifBlank { null }, last = true)
+    }
+
+    override fun stop() {
+        if (finishing) return
+        val running = loop ?: return
+        loop = null
+        scope.launch {
+            // Finish here rather than in the loop, so a stop is not delayed by the loop's wait.
+            running.cancel()
+            running.join()
+            finish()
+        }
+    }
+
+    override fun cancel() {
+        finishing = true
+        loop?.cancel()
+        loop = null
+        capture?.stop()
+        capture = null
+        synchronized(audio) { audio.reset() }
+    }
+
+    override fun destroy() = cancel()
+
+    companion object {
+        private const val SEND_EVERY_MS = 1_500L
+        /** The meter's output, 0 to 1, that counts as speaking rather than room noise. */
+        private const val VOICE_LEVEL = .18f
+        /** Half a second of new audio before the next request. */
+        private const val MIN_NEW_BYTES = MicCapture.RATE
+        /** Half a second: anything shorter is a tap, not speech. */
+        private const val MIN_SERVER_SPEECH_BYTES = MicCapture.RATE
+    }
+}
+
+/** The server accepts up to 120 seconds; the app stops a little before. */
+internal const val MAX_SERVER_SPEECH_BYTES = 115 * MicCapture.RATE * 2

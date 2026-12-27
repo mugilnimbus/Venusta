@@ -12,15 +12,15 @@ import com.nimbus.ai.sdk.Permission
 import com.nimbus.ai.sdk.Priority
 import com.nimbus.ai.sdk.Turn
 import com.nimbus.ai.sdk.Usage
-import com.venusta.app.AiInferenceResponse
-import com.venusta.app.AiRuntimeSessionConfig
-import com.venusta.app.NimbusSession
+import com.venusta.app.ai.AiInferenceResponse
+import com.venusta.app.ai.AiRuntimeSessionConfig
+import com.venusta.app.ai.NimbusSession
+import java.net.HttpURLConnection
+import java.net.URI
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URI
 
 /**
  * The chat session that the phone uses, with a model on this computer in place of Nimbus AI. So the eval also covers
@@ -34,7 +34,6 @@ class PhoneEvalSession(baseUrl: String, model: String, config: AiRuntimeSessionC
     override val promptTokens get() = client.promptTokens
     override val outputTokens get() = client.outputTokens
     override val milliseconds get() = client.milliseconds
-    override val droppedExchanges = 0
 
     override suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri?, onDelta: (String) -> Unit): AiInferenceResponse =
         inner.sendUserMessageDetailed(prompt, attachmentUri, onDelta)

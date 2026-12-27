@@ -50,55 +50,55 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 
 | ID | Story | Given | When | Then |
 |---|---|---|---|---|
-| AC-001.1 | US-001 | Any amount | It is stored | It is a whole number of hundredths and sums never round (`domain/CanonicalFinanceDomainTest.kt`: money parses exactly, money bag conserves exact totals) |
-| AC-001.2 | US-001 | An amount with three decimals | The user types it | The field refuses it (`ui/AmountFormatTest.kt`: enteredAmountsRejectMoreThanTwoDecimals) |
+| AC-001.1 | US-001 | Any amount | It is stored | It is a whole number of hundredths and sums never round (`ledger/MoneyTest.kt`: amounts are read and written exactly) |
+| AC-001.2 | US-001 | An amount with three decimals | The user types it | The field refuses it (`ledger/MoneyTest.kt`: entered amounts reject more than two decimals) |
 | AC-001.3 | US-001 | No network | The user saves an entry | It is saved on the phone and queued for sync (`FinanceRepository.kt` update; no test of the offline case) |
-| AC-002.1 | US-002 | Two accounts | Money moves between them | Both balances change and Overall does not (`ReportEngineTest.kt`: accountTransferMovesBalancesWithoutChangingOverallBalance; `TransferActivityTest.kt`) |
-| AC-002.2 | US-002 | An opening balance and a credit card | Totals are calculated | Cash and net worth stay separate (`FeatureCorrectionsTest.kt`: openingBalancesAndCreditCardsProduceCashAndNetWorthSeparately) |
-| AC-003.1 | US-003 | A cycle that starts on day 25 | Today is the 10th | The cycle began on the 25th of last month (`PaymentScheduleTest.kt`: customMonthlyCycleUsesPreviousMonthBeforeResetDay) |
-| AC-004.1 | US-004 | Borrowed cash | It is spent | The debt counts once in Personal (`PaymentScheduleTest.kt`: spendingBorrowedCashCountsTheDebtOnce) |
-| AC-004.2 | US-004 | Cash lent to a friend | Totals are calculated | Personal does not change (`PaymentScheduleTest.kt`: lendingCashLeavesPersonalUnchanged) |
-| AC-004.3 | US-004 | A loan instalment | It is paid | The full instalment is cash out and only interest is Spent (`PaymentScheduleTest.kt`: fullLoanInstalmentIsCashRequiredWhileOnlyInterestIsSpent) |
-| AC-005.1 | US-005 | A paid schedule | Its expense is deleted | The same occurrence is due again (`FeatureCorrectionsTest.kt`: reopeningPaidScheduleReturnsExactOccurrence) |
-| AC-005.2 | US-005 | A schedule with paid months | Its start date moves | Paid months stay paid (`ScheduleRebaseTest.kt`: movingTheStartDateKeepsPaidMonthsPaid) |
-| AC-006.1 | US-006 | A capital contribution | It is saved | Cash goes down and it is not spending or income (`InvestmentEngineTest.kt`: contributionMovesCashButIsNotSpendingOrIncome) |
-| AC-006.2 | US-006 | A capital return below cost | It is saved | The loss shows (`InvestmentEngineTest.kt`: capitalReturnBelowBasisReportsTheLoss) |
-| AC-007.1 | US-007 | A filtered report | It is exported | The CSV has exactly the shown lines (`ReportEngineTest.kt`: scopedCsvContainsOnlyDisplayedGroupAndEscapesNotes, categoryFilterAppliesToDisplayedLinesAndCsvSource) |
-| AC-007.2 | US-007 | A loan payment | Both views are shown | Cash flow has the full payment and Economic only the interest (`ReportEngineTest.kt`: cashFlowIncludesFullLoanPaymentWhileEconomicReportIncludesOnlyInterest) |
-| AC-008.1 | US-008 | A group of three | An expense is split equally | Debts add up and no cent is lost (`FinanceMathTest.kt`: equalSplitProducesExpectedDebts, remainderIsConserved) |
-| AC-008.2 | US-008 | A settlement | It is saved | It posts to the chosen account (`PaymentScheduleTest.kt`: settlementPostsToTheChosenOwnedAccount) |
-| AC-008.3 | US-008 | A user in two groups | They invite someone to one group | Only that group is shared (`sync/GroupSyncIsolationTest.kt`: invitePreparationSelectsOnlyRequestedGroup) |
+| AC-002.1 | US-002 | Two accounts | Money moves between them | Both balances change and Overall does not (`ledger/FinanceSummaryTest.kt`: account transfer moves balances without changing overall balance; `ledger/FinanceSummaryTest.kt`: a transfer shows the moved amount but adds nothing) |
+| AC-002.2 | US-002 | An opening balance and a credit card | Totals are calculated | Cash and net worth stay separate (`ledger/AccountBalancesTest.kt`: opening balances and credit cards produce cash and net worth separately) |
+| AC-003.1 | US-003 | A cycle that starts on day 25 | Today is the 10th | The cycle began on the 25th of last month (`ledger/PaymentScheduleTest.kt`: custom monthly cycle uses previous month before reset day) |
+| AC-004.1 | US-004 | Borrowed cash | It is spent | The debt counts once in Personal (`ledger/FinanceSummaryTest.kt`: spending borrowed cash counts the debt once) |
+| AC-004.2 | US-004 | Cash lent to a friend | Totals are calculated | Personal does not change (`ledger/FinanceSummaryTest.kt`: lending cash leaves personal unchanged) |
+| AC-004.3 | US-004 | A loan instalment | It is paid | The full instalment is cash out and only interest is Spent (`ledger/PaymentScheduleTest.kt`: full loan instalment is cash required while only interest is spent) |
+| AC-005.1 | US-005 | A paid schedule | Its expense is deleted | The same occurrence is due again (`ledger/PaymentScheduleTest.kt`: reopening paid schedule returns exact occurrence) |
+| AC-005.2 | US-005 | A schedule with paid months | Its start date moves | Paid months stay paid (`ledger/PaymentScheduleTest.kt`: moving the start date keeps paid months paid) |
+| AC-006.1 | US-006 | A capital contribution | It is saved | Cash goes down and it is not spending or income (`ledger/InvestmentEngineTest.kt`: contribution moves cash but is not spending or income) |
+| AC-006.2 | US-006 | A capital return below cost | It is saved | The loss shows (`ledger/InvestmentEngineTest.kt`: capital return below basis reports the loss) |
+| AC-007.1 | US-007 | A filtered report | It is exported | The CSV has exactly the shown lines (`reports/ReportEngineTest.kt`: scoped csv contains only displayed group and escapes notes; category filter applies to displayed lines and csv source) |
+| AC-007.2 | US-007 | A loan payment | Both views are shown | Cash flow has the full payment and Economic only the interest (`reports/ReportEngineTest.kt`: cash flow includes full loan payment while economic report includes only interest) |
+| AC-008.1 | US-008 | A group of three | An expense is split equally | Debts add up and no cent is lost (`ledger/FinanceSummaryTest.kt`: equal split produces expected debts; remainder is conserved) |
+| AC-008.2 | US-008 | A settlement | It is saved | It posts to the chosen account (`ledger/AccountBalancesTest.kt`: settlement posts to the chosen owned account) |
+| AC-008.3 | US-008 | A user in two groups | They invite someone to one group | Only that group is shared (`sync/SyncManagerTest.kt`: invite preparation selects only requested group) |
 | AC-008.4 | US-008 | A change to a group the user is not in | It is pushed | The server refuses it with NOT_GROUP_MEMBER (`Application.kt`, `NOT_GROUP_MEMBER`; no test) |
-| AC-009.1 | US-009 | An invoice photo | It is read | Items use existing categories, or one the user accepted, and add up to the total (`InvoiceIntelligenceTest.kt`: invoice items use only existing categories and reconcile to total; `NewCategoryTest.kt`) |
-| AC-009.2 | US-009 | A model reading and an OCR reading | Their totals differ | The card is flagged for review (`InvoiceParserFixesTest.kt`: cross check marks agreeing totals and flags different ones) |
-| AC-010.1 | US-010 | A question | The assistant answers | Every amount comes from a Finance tool (`FinanceAssistantTest.kt`: system prompt is compact and delegates all finance facts) |
-| AC-010.2 | US-010 | A wrong tool call | The model sends it | The model gets the exact mistake and may retry in the same session (`FinanceAssistantTest.kt`: tool mismatch feedback names the mistake and exact correction) |
-| AC-011.1 | US-011 | A request to add, edit or delete | The assistant acts | A card shows the change and nothing is saved (`AssistantAddToolsTest.kt`: severalCardsAreDescribedTogetherAndNotSaved; `FinanceAssistantTest.kt`: assistant offers add, change and read tools but nothing that saves without the user) |
-| AC-011.2 | US-011 | A request to change a security setting | The assistant acts | It is refused (`AssistantChangeToolsTest.kt`: securitySettingsAreOutOfReach) |
-| AC-011.3 | US-011 | A confirmed edit, delete or add | The user taps Undo | Each record comes back as it was (`LedgerRecordsTest.kt`: anEditADeleteAndAnAddAllComeBack) |
-| AC-011.4 | US-011 | A record changed again after the assistant change | The user taps Undo | Undo is skipped and says why (`LedgerRecordsTest.kt`: aRecordChangedAgainSinceIsNeverOverwritten) |
-| AC-012.1 | US-012 | A backup password | A backup is saved | The file holds no readable JSON and restores with the password (`BackupCryptoTest.kt`: encryptedBackupRoundTripsWithoutExposingJson) |
-| AC-012.2 | US-012 | A backup from before the rename | It is restored | It restores (`BackupCryptoTest.kt`: nimbusBackupsFromBeforeTheRenameStillRestore) |
-| AC-013.1 | US-013 | App lock on | The app was in the background longer than the delay | It asks to unlock (`MainActivity.kt:59`; no test) |
-| AC-014.1 | US-014 | An enrollment QR | It is scanned | Only an HTTPS server and an invitation are filled in (`EnrollmentLinkTest.kt`: enrollmentQrPrefillsHttpsServerAndInvite, rejectsCleartextOrUnrelatedLinks) |
-| AC-014.2 | US-014 | An expired access token | A call is made | The token is renewed once and the call runs again (`TokenRenewalTest.kt`: anExpiredTokenIsRenewedOnceAndTheCallRunsAgain) |
-| AC-014.3 | US-014 | Too many sign-in tries | Another try comes | It is refused until the window ends (`server:AbuseLimiterTest.kt`: rejectsRequestsAfterBoundAndResetsAfterWindow) |
-| AC-015.1 | US-015 | A change another phone made first | This phone pushes | Its change is rebased and sent again (`data/SyncResolutionTest.kt`: staleVersionIsRebasedAndSentAgain) |
-| AC-015.2 | US-015 | One refused change in the queue | Sync runs | It is held aside and the others still sync (`data/SyncResolutionTest.kt`: aRefusedChangeIsHeldAndInnocentChangesStayQueued) |
-| AC-015.3 | US-015 | Changes with parents and children | They are pushed | Parents go first and deletes go last (`GroupSyncIsolationTest.kt`: pendingBatchOrdersReferenceParentsBeforeChildrenAndReversesDeletes; `server:ProtocolTest.kt`: syncBatchOrdersReferenceParentsBeforeChildrenAndReversesDeletes) |
+| AC-009.1 | US-009 | An invoice photo | It is read | Items use existing categories, or one the user accepted, and add up to the total (`invoice/InvoiceParserTest.kt`: invoice items use only existing categories and reconcile to total; `invoice/InvoiceCategoriesTest.kt`) |
+| AC-009.2 | US-009 | A model reading and an OCR reading | Their totals differ | The card is flagged for review (`invoice/InvoiceParserTest.kt`: cross check marks agreeing totals and flags different ones) |
+| AC-010.1 | US-010 | A question | The assistant answers | Every amount comes from a Finance tool (`assistant/AssistantPromptTest.kt`: system prompt is compact and delegates all finance facts) |
+| AC-010.2 | US-010 | A wrong tool call | The model sends it | The model gets the exact mistake and may retry in the same session (`assistant/FinanceAssistantToolsTest.kt`: tool mismatch feedback names the mistake and exact correction) |
+| AC-011.1 | US-011 | A request to add, edit or delete | The assistant acts | A card shows the change and nothing is saved (`assistant/AssistantEntriesTest.kt`: several cards are described together and not saved; `assistant/FinanceAssistantToolsTest.kt`: assistant offers add, change and read tools but nothing that saves without the user) |
+| AC-011.2 | US-011 | A request to change a security setting | The assistant acts | It is refused (`assistant/AssistantSettingToolTest.kt`: security settings are out of reach) |
+| AC-011.3 | US-011 | A confirmed edit, delete or add | The user taps Undo | Each record comes back as it was (`ledger/LedgerRecordsTest.kt`: an edit a delete and an add all come back) |
+| AC-011.4 | US-011 | A record changed again after the assistant change | The user taps Undo | Undo is skipped and says why (`ledger/LedgerRecordsTest.kt`: a record changed again since is never overwritten) |
+| AC-012.1 | US-012 | A backup password | A backup is saved | The file holds no readable JSON and restores with the password (`data/BackupCryptoTest.kt`: encrypted backup round trips without exposing json) |
+| AC-012.2 | US-012 | A backup from before the rename | It is restored | It restores (`data/BackupCryptoTest.kt`: nimbus backups from before the rename still restore) |
+| AC-013.1 | US-013 | App lock on | The app was in the background longer than the delay | It asks to unlock (`MainActivity.kt`; no test) |
+| AC-014.1 | US-014 | An enrollment QR | It is scanned | Only an HTTPS server and an invitation are filled in (`sync/EnrollmentLinkTest.kt`: enrollment qr prefills https server and invite; rejects cleartext or unrelated links) |
+| AC-014.2 | US-014 | An expired access token | A call is made | The token is renewed once and the call runs again (`ai/RemoteResponsesAiTest.kt`: an expired token is renewed once and the call runs again) |
+| AC-014.3 | US-014 | Too many sign-in tries | Another try comes | It is refused until the window ends (`server:http/AbuseLimiterTest.kt`: requests over the limit wait for the next window) |
+| AC-015.1 | US-015 | A change another phone made first | This phone pushes | Its change is rebased and sent again (`data/SyncResolutionTest.kt`: stale version is rebased and sent again) |
+| AC-015.2 | US-015 | One refused change in the queue | Sync runs | It is held aside and the others still sync (`data/SyncResolutionTest.kt`: a refused change is held and innocent changes stay queued) |
+| AC-015.3 | US-015 | Changes with parents and children | They are pushed | Parents go first and deletes go last (`sync/SyncManagerTest.kt`: pending batch orders reference parents before children and reverses deletes; `server:sync/SyncOrderTest.kt`: a record comes after the records it refers to) |
 | AC-015.4 | US-015 | The app is open | A minute passes | It pulls changes (`FinanceApp.kt` foreground loop; checked on two devices, no automated test) |
-| AC-016.1 | US-016 | The owner runs `venusta.py dashboard` | The launch token is used | It works once and the session lasts 30 minutes (`server:ProtocolTest.kt`: ownerLaunchTokenIsSingleUseAndCreatesShortSession) |
-| AC-016.2 | US-016 | A phone address that is not private HTTPS | The owner creates an invitation | It is refused (`Dashboard.kt`; no test) |
+| AC-016.1 | US-016 | The owner runs `venusta.py dashboard` | The launch token is used | It works once and the session lasts 30 minutes (`server:dashboard/DashboardAccessTest.kt`: a launch link signs the owner in once) |
+| AC-016.2 | US-016 | A phone address that is not private HTTPS | The owner creates an invitation | It is refused (`dashboard/DashboardRoutes.kt`; no test) |
 | AC-017.1 | US-017 | A daily backup | It is made | It is published only after it decrypts and lists (`backup.sh:44`; no test) |
 | AC-017.2 | US-017 | The latest backup | `venusta.py restore-drill` runs | It restores into a throwaway database and reports row counts (checked by a real run; no automated test) |
 | AC-018.1 | US-018 | A backup file | The owner runs `venusta.py restore --from <file>` and types RESTORE | A safety backup is saved, then the live database is replaced and the API starts (checked by a real run on a test stack; no automated test) |
 | AC-018.2 | US-018 | The owner does not type RESTORE | The command runs | Nothing changes (checked by a real run on a test stack; no automated test) |
-| AC-019.1 | US-019 | The server model is not loaded | The phone asks | It gets 503 INFERENCE_UNAVAILABLE and the model starts loading (`InferenceRoutes.kt`; no test) |
-| AC-019.2 | US-019 | Two users | Each opens a session | Each sees only their own session (`server:InferenceRoutesTest.kt`: retainedSessionIsOwnerIsolatedAndSingleGeneration) |
+| AC-019.1 | US-019 | The server model is not loaded | The phone asks | It gets 503 INFERENCE_UNAVAILABLE and the model starts loading (`server:integration/AssistantFlowTest.kt`: a stopped model is started and the phone is told to wait) |
+| AC-019.2 | US-019 | Two users | Each opens a session | Each sees only their own session (`server:inference/InferenceSessionRegistryTest.kt`: another user cannot use, stop or close a chat) |
 | AC-021.1 | US-021 | A group invitation from another server | The friend scans it | A group guest account is made there and joined to that group in one step; a wrong code leaves no account (`guest_scenario` real run; no automated test) |
-| AC-021.2 | US-021 | A group guest | It pushes a personal record, creates a group, invites a user, or opens server AI | Each is refused with GROUP_GUEST (`Application.kt`, `InferenceRoutes.kt`; real run) |
-| AC-021.3 | US-021 | A phone with its own server and a group server | It syncs | Personal records and own groups go only to its own server; the other group goes only to the group server (`sync/GroupServerRoutingTest.kt`) |
-| AC-020.1 | US-020 | A user deletes their account to Trash | 90 days pass | The account is purged (`server:ProtocolTest.kt`: trashMigrationAddsRetentionColumnsAndHistoricalSetNullReferences; purge timing has no test) |
+| AC-021.2 | US-021 | A group guest | It pushes a personal record, creates a group, invites a user, or opens server AI | Each is refused with GROUP_GUEST (`server:integration/GroupFlowTest.kt`: a guest from another server uses only the group; real run) |
+| AC-021.3 | US-021 | A phone with its own server and a group server | It syncs | Personal records and own groups go only to its own server; the other group goes only to the group server (`sync/GroupServersTest.kt`) |
+| AC-020.1 | US-020 | A user deletes their account to Trash | 90 days pass | The account is purged (`server:integration/AccountFlowTest.kt`: an account whose time in the Trash is over is gone at the next start) |
 
 ## Non-functional requirements
 
@@ -118,16 +118,16 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
-| BASE-01 | Clear error messages with an error code, error ID in logs | Met: every API error has a code; every response has an `X-Request-ID` that the logs carry, and the phone shows it for server errors | `Protocol.kt` ApiError, `server:ObservabilityTest.kt` |
+| BASE-01 | Clear error messages with an error code, error ID in logs | Met: every API error has a code; every response has an `X-Request-ID` that the logs carry, and the phone shows it for server errors | `http/Responses.kt` ApiError, `server:http/RequestPipelineTest.kt` |
 | BASE-02 | Configuration validated at startup | Met | `server:ServerConfigTest.kt` |
-| BASE-03 | Timeout on every external call | Met | `SyncApi.kt:68`, `RemoteResponsesAi.kt:280`, `InferenceRoutes.kt:53` |
+| BASE-03 | Timeout on every external call | Met | `sync/SyncApi.kt`, `ai/RemoteResponsesAi.kt`, `server:inference/EngineClient.kt` |
 | BASE-04 | Version and dependency status on `/health` | Met | `GET /health/ready` reports version, revision, schema and the database |
-| BASE-05 | Structured logs with a correlation ID | Met | `key=value` logs with `request_id`; `server:ObservabilityTest.kt` |
+| BASE-05 | Structured logs with a correlation ID | Met | `key=value` logs with `request_id`; `server:http/RequestIdsTest.kt` |
 | BASE-06 | Size and rate limits on inputs | Met | NFR-003 |
-| BASE-07 | No secrets in code or logs | Partly met: config errors hide values; no secret scan yet | `server:ServerConfigTest.kt`: invalidNumbersFailWithoutPrintingTheirValues |
+| BASE-07 | No secrets in code or logs | Partly met: config errors hide values; no secret scan yet | `server:ServerConfigTest.kt`: invalid numbers fail without printing their values |
 | BASE-08 | Dependabot alerts enabled | Met | `.github/dependabot.yml` |
 | BASE-09 | Troubleshooting table and runbook | Met | README and [SELF_HOSTING.md](SELF_HOSTING.md#troubleshooting) |
-| BASE-10 | Metrics, traces and alerts for key journeys | Met | `/metrics` for sign-in, sync push, sync pull and AI relay; dashboard health panel; missed-backup alert in the dashboard and on the owner's phone; `server:ObservabilityTest.kt` |
+| BASE-10 | Metrics, traces and alerts for key journeys | Met | `/metrics` for sign-in, sync push, sync pull and AI relay; dashboard health panel; missed-backup alert in the dashboard and on the owner's phone; `server:monitoring/MetricsTest.kt`, `server:monitoring/BackupStatusTest.kt` |
 | BASE-11 | Retries with backoff, idempotency | Met | WorkManager retry; operation IDs make pushes idempotent |
 
 ## AI baseline
@@ -137,9 +137,9 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AI-01 | One gateway for model calls | Met | `AssistantTurnRunner.kt` drives both backends |
 | AI-02 | Model, prompt version and parameters logged per call | Met | Each turn trace keeps the model, backend, prompt version, context size, output limit and tool-call limit (`AssistantTraces.kt`) |
 | AI-03 | Each run traced | Met | One encrypted trace per turn on the phone: tools with arguments and result size, tokens, time, outcome, cards, saves, undos and corrections. The last 100 turns are kept; clearing the chat deletes them (`AssistantTracesTest.kt`) |
-| AI-04 | Structured output validated against a schema | Met | `FinanceAssistantTest.kt`: parser rejects multiple directives in one model turn |
+| AI-04 | Structured output validated against a schema | Met | `assistant/AssistantDirectivesTest.kt`: parser rejects multiple directives in one model turn |
 | AI-05 | Timeouts and a fallback path | Met | 180 s read; manual screens work without the model (R-102) |
-| AI-06 | Token budget per request | Met | `AssistantToolsTest.kt`: defaultResultsFitTheDefaultOnDeviceContext. See [Assistant context](#assistant-context) |
+| AI-06 | Token budget per request | Met | `assistant/AssistantToolResultsTest.kt`: default results fit the default on device context. See [Assistant context](#assistant-context) |
 | AI-07 | Untrusted input treated as data | Met | Tool results are data; invoice text is bounded context (R-81) |
 | AI-08 | No stored change without validation and approval | Met | US-011 |
 | AI-09 | Sensitive data redacted from traces | Met | Traces stay on the phone, encrypted, and hold no password, token or server address |
@@ -310,7 +310,7 @@ The rules below are the full as-built behaviour that the stories above group. Ea
 - **R-92** Keep OCR, finance categories, response validation, review, and saving inside Finance. The runtime receives no ledger access and returns advice only; OCR and deterministic category matching must continue when it is missing, stopped, incompatible, or out of memory.
 - **R-93** Never leave invoice scanning as an unexplained spinner. Show preparation, OCR or vision inference, parsing, existing-category matching, total validation, fallback, and review-ready stages. Let the user choose enhanced local OCR or one-image local vision inference in Settings.
 - **R-94** Support loan setup when APR is unknown by deriving the nominal annual rate from principal, contractual monthly payment, and term. Also allow a changing-rate loan to store the lender's current rate as an explicitly provisional estimate.
-- **R-95** Planned: evolve long-term storage from aggregate JSON to normalized relational current-state tables backed by a balanced double-entry journal. Preserve stable UUIDs, integer minor units, local-first offline writes, deterministic financial meanings, idempotent sync, ordered changes, tombstones, and recoverable encrypted migration.
+- **R-95** Keep the ledger as one encrypted row for each record, with stable UUIDs, whole minor units, offline writes, safe repeated sync, ordered changes and a recoverable move from older storage. Planned: every balance comes from double-entry postings ([ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md)).
 - **R-96** Planned: store attachment metadata relationally and attachment bytes as encrypted files/objects with inherited authorization. Do not continue copying base64 attachment bodies through finance snapshots and change history as the permanent design.
 - **R-97** Let an embedded assistant answer across Home, Activity, Reports, Invest, and Groups, but never Settings. The assistant receives typed read tools and change tools whose results wait for the user's tap; it never receives raw SQL, unrestricted repository access, credentials, attachments, or server-administration capabilities.
 - **R-98** Route every assistant utterance through the selected local model for intent understanding, conversational context, clarification, and typed tool selection. Do not maintain a keyword/rule-based intent matcher or a second no-model path that guesses natural-language actions.

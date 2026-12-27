@@ -1,39 +1,68 @@
 package com.venusta.app.ui
 
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.venusta.app.*
-import com.venusta.app.data.*
+import com.venusta.app.FinanceViewModel
+import com.venusta.app.data.BusinessLedgerScope
+import com.venusta.app.data.EntryAttachment
+import com.venusta.app.data.FinanceState
+import com.venusta.app.data.Investment
+import com.venusta.app.data.InvestmentAccount
+import com.venusta.app.data.InvestmentAccountType
+import com.venusta.app.data.InvestmentEntry
+import com.venusta.app.data.InvestmentEntryType
+import com.venusta.app.data.InvestmentKind
+import com.venusta.app.data.InvestmentValuation
+import com.venusta.app.ledger.investmentAccountBalances
+import com.venusta.app.ledger.investmentCategoryTotals
+import com.venusta.app.ledger.investmentCsv
+import com.venusta.app.ledger.investmentSummaries
+import com.venusta.app.ledger.investmentSummary
+import com.venusta.app.ledger.minorInput
+import com.venusta.app.ledger.money
+import com.venusta.app.ledger.parseMinor
+import com.venusta.app.ui.entry.AccountLine
+import com.venusta.app.ui.entry.AmountHero
+import com.venusta.app.ui.entry.ChoiceLine
+import com.venusta.app.ui.entry.DateLine
+import com.venusta.app.ui.entry.DateSelector
+import com.venusta.app.ui.entry.DetailsGroup
+import com.venusta.app.ui.entry.EditorHint
+import com.venusta.app.ui.entry.FilesLine
+import com.venusta.app.ui.entry.MoneyLine
+import com.venusta.app.ui.entry.NoteLine
+import com.venusta.app.ui.entry.PickerChoice
+import com.venusta.app.ui.entry.TextLine
 import com.venusta.app.ui.theme.ExpenseRed
 import com.venusta.app.ui.theme.IncomeGreen
 import java.time.LocalDate
@@ -75,24 +104,24 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
         InvestmentDetail(
             state, selected, modifier, onBack = { selectedId = null }, onEdit = { editingInvestment = selected },
             onDelete = { deleting = selected }, onAddEntry = { createEntry = true }, onEditEntry = { editingEntry = it },
-            onDeleteEntry = viewModel::deleteInvestmentEntry, onAddAccount = { createAccount = true },
-            onEditAccount = { editingAccount = it }, onToggleAccount = viewModel::setInvestmentAccountActive,
-            onAddValuation = { createValuation = true }, onDeleteValuation = viewModel::deleteInvestmentValuation,
-            onArchive = { viewModel.setInvestmentArchived(selected.id, !selected.archived) }
+            onDeleteEntry = viewModel.edits.investments::deleteInvestmentEntry, onAddAccount = { createAccount = true },
+            onEditAccount = { editingAccount = it }, onToggleAccount = viewModel.edits.investments::setInvestmentAccountActive,
+            onAddValuation = { createValuation = true }, onDeleteValuation = viewModel.edits.investments::deleteInvestmentValuation,
+            onArchive = { viewModel.edits.investments.setInvestmentArchived(selected.id, !selected.archived) }
         )
     }
 
     if (createInvestment || editingInvestment != null) InvestmentEditorDialog(editingInvestment, onDismiss = {
         createInvestment = false; editingInvestment = null
     }) { name, kind, ownership, date, description, ledgerScope ->
-        viewModel.saveInvestment(editingInvestment?.id, name, kind, ownership, date, description, ledgerScope)
+        viewModel.edits.investments.saveInvestment(editingInvestment?.id, name, kind, ownership, date, description, ledgerScope)
         createInvestment = false; editingInvestment = null
     }
     selected?.let { investment ->
         if (createEntry || editingEntry != null) InvestmentEntryEditorSheet(state, investment, editingEntry, onDismiss = {
             createEntry = false; editingEntry = null
         }) { draft ->
-            viewModel.saveInvestmentEntry(
+            viewModel.edits.investments.saveInvestmentEntry(
                 editingEntry?.id, investment.id, draft.type, draft.amountMinor, draft.category, draft.personalAccountId,
                 draft.investmentAccountId, draft.toInvestmentAccountId, draft.basisMinor, draft.principalMinor,
                 draft.counterparty, draft.date, draft.note, draft.attachments
@@ -102,11 +131,11 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
         if (createAccount || editingAccount != null) InvestmentAccountDialog(investment.id, editingAccount, onDismiss = {
             createAccount = false; editingAccount = null
         }) { name, type ->
-            viewModel.saveInvestmentAccount(editingAccount?.id, investment.id, name, type)
+            viewModel.edits.investments.saveInvestmentAccount(editingAccount?.id, investment.id, name, type)
             createAccount = false; editingAccount = null
         }
         if (createValuation) InvestmentValuationDialog(investment.id, state.currencyCode, onDismiss = { createValuation = false }) { value, date, note ->
-            viewModel.saveInvestmentValuation(investmentId = investment.id, valueMinor = value, date = date, note = note)
+            viewModel.edits.investments.saveInvestmentValuation(investmentId = investment.id, valueMinor = value, date = date, note = note)
             createValuation = false
         }
     }
@@ -114,7 +143,7 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
         AlertDialog(
             onDismissRequest = { deleting = null }, title = { Text("Delete ${investment.name}?") },
             text = { Text("This permanently removes the investment, all business accounts, entries, valuations, attachments, reports, and their effects on your balances. This deletion also syncs to your private server.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteInvestment(investment.id); deleting = null; selectedId = null }) { Text("Delete everything", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton(onClick = { viewModel.edits.investments.deleteInvestment(investment.id); deleting = null; selectedId = null }) { Text("Delete everything", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
         )
     }

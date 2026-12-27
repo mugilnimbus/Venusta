@@ -5,19 +5,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.venusta.app.data.*
-import com.venusta.app.FinanceActivity
-import com.venusta.app.FinanceActivityKind
-import com.venusta.app.financeActivity
+import com.venusta.app.data.AccountTransfer
+import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FriendGroup
+import com.venusta.app.data.InvestmentEntry
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanPayment
+import com.venusta.app.data.Settlement
+import com.venusta.app.data.SharedExpense
+import com.venusta.app.data.Transaction
+import com.venusta.app.ledger.FinanceActivity
+import com.venusta.app.ledger.FinanceActivityKind
+import com.venusta.app.ledger.RecordChange
+import com.venusta.app.ledger.financeActivity
 import java.time.LocalDate
 
 private enum class TransactionFilter { ALL, EXPENSES, INCOME, GROUPS, TRANSFERS, LOANS, INVESTMENTS }
@@ -41,7 +50,7 @@ fun TransactionsScreen(
     onEditLoanPayment: (Loan, LoanPayment) -> Unit,
     onDeleteInvestmentEntry: (String) -> Unit,
     onEditInvestmentEntry: (InvestmentEntry) -> Unit,
-    history: suspend (String, String) -> List<Pair<Long, com.venusta.app.RecordChange>> = { _, _ -> emptyList() }
+    history: suspend (String, String) -> List<Pair<Long, RecordChange>> = { _, _ -> emptyList() }
 ) {
     var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -143,7 +152,7 @@ fun TransactionsScreen(
             activity.loanId != null -> "LOAN" to activity.loanId
             else -> null
         }
-        val versions by produceState(emptyList<Pair<Long, com.venusta.app.RecordChange>>(), activity, state) {
+        val versions by produceState(emptyList<Pair<Long, RecordChange>>(), activity, state) {
             value = record?.let { (type, id) -> history(type, id) }.orEmpty()
         }
         ActivityDetailSheet(

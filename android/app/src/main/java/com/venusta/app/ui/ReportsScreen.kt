@@ -28,8 +28,18 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.venusta.app.*
-import com.venusta.app.data.*
+import com.venusta.app.assistant.matches
+import com.venusta.app.data.FinanceState
+import com.venusta.app.ledger.money
+import com.venusta.app.reports.ReportLine
+import com.venusta.app.reports.ReportMeasure
+import com.venusta.app.reports.ReportQuery
+import com.venusta.app.reports.ReportScopeType
+import com.venusta.app.reports.categoryFor
+import com.venusta.app.reports.inflowFor
+import com.venusta.app.reports.outflowFor
+import com.venusta.app.reports.reportCsv
+import com.venusta.app.reports.reportLines
 import com.venusta.app.ui.theme.ExpenseRed
 import com.venusta.app.ui.theme.IncomeGreen
 import java.time.LocalDate
@@ -350,32 +360,4 @@ internal fun makeRangeBuckets(lines: List<ReportLine>, query: ReportQuery, mode:
         val values = lines.filter { matches(it.date) }
         ReportBucket(label, values.sumOf { it.inflowFor(query.measure) }, values.sumOf { it.outflowFor(query.measure) })
     }
-}
-
-// Kept for backup-compatible tests and older callers.
-internal enum class ReportPeriod { DAILY, MONTHLY, YEARLY }
-internal fun makeBuckets(transactions: List<Transaction>, period: ReportPeriod, today: LocalDate = LocalDate.now()): List<ReportBucket> {
-    return when (period) {
-        ReportPeriod.DAILY -> (6 downTo 0).map { offset ->
-            val date = today.minusDays(offset.toLong()); val values = transactions.filter { LocalDate.ofEpochDay(it.epochDay) == date }
-            ReportBucket(date.format(DateTimeFormatter.ofPattern("EEE")), values.filter { it.type == TransactionType.INCOME }.sumOf { it.amountMinor }, values.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountMinor })
-        }
-        ReportPeriod.MONTHLY -> (5 downTo 0).map { offset ->
-            val month = YearMonth.from(today).minusMonths(offset.toLong()); val values = transactions.filter { YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) == month }
-            ReportBucket(month.format(DateTimeFormatter.ofPattern("MMM")), values.filter { it.type == TransactionType.INCOME }.sumOf { it.amountMinor }, values.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountMinor })
-        }
-        ReportPeriod.YEARLY -> (4 downTo 0).map { offset ->
-            val year = today.year - offset; val values = transactions.filter { LocalDate.ofEpochDay(it.epochDay).year == year }
-            ReportBucket(year.toString().takeLast(2), values.filter { it.type == TransactionType.INCOME }.sumOf { it.amountMinor }, values.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountMinor })
-        }
-    }
-}
-
-internal fun expenseCategories(transactions: List<Transaction>, period: ReportPeriod, today: LocalDate = LocalDate.now()): List<CategorySpend> {
-    val query = when (period) {
-        ReportPeriod.DAILY -> ReportQuery(today.minusDays(6), today)
-        ReportPeriod.MONTHLY -> ReportQuery(YearMonth.from(today).atDay(1), YearMonth.from(today).atEndOfMonth())
-        ReportPeriod.YEARLY -> ReportQuery(LocalDate.of(today.year, 1, 1), LocalDate.of(today.year, 12, 31))
-    }
-    return reportLines(FinanceState(transactions = transactions), query).filter { it.expenseImpactMinor > 0 }.groupBy { it.category }.map { (key, value) -> CategorySpend(key, value.sumOf { it.expenseImpactMinor }) }.sortedByDescending { it.amount }
 }

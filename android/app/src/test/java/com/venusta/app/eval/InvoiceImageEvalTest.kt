@@ -1,17 +1,24 @@
 package com.venusta.app.eval
 
-import com.venusta.app.*
+import com.venusta.app.assistant.AssistantEntryDraft
+import com.venusta.app.assistant.invoiceDraft
 import com.venusta.app.data.TransactionType
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
-import org.junit.Assume.assumeTrue
-import org.junit.Test
+import com.venusta.app.data.accountName
+import com.venusta.app.invoice.INVOICE_TRANSCRIPTION_PROMPT
+import com.venusta.app.invoice.INVOICE_TRANSCRIPTION_SYSTEM_PROMPT
+import com.venusta.app.invoice.analyseInvoiceText
+import com.venusta.app.ledger.availableExpenseCategories
+import com.venusta.app.ledger.categoryHistoryExamples
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
 
 /**
  * Scores the photo path of the assistant on made-up receipts and screenshots (bench/make_receipts.py).

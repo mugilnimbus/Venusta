@@ -1,6 +1,6 @@
 # API
 
-The Finance API is the only server part that phones and browsers reach. It listens on `127.0.0.1:8080` on the server computer, and phones reach it through the Tailscale HTTPS address. Request and response bodies are JSON, defined in `server/server/src/main/kotlin/com/venusta/server/Protocol.kt`.
+The Finance API is the only server part that phones and browsers reach. It listens on `127.0.0.1:8080` on the server computer, and phones reach it through the Tailscale HTTPS address. Request and response bodies are JSON, defined in `server/server/src/main/kotlin/com/venusta/server`.
 
 ## Who may call
 

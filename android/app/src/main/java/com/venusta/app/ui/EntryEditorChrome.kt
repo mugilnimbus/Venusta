@@ -1,22 +1,21 @@
 package com.venusta.app.ui
 
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.venusta.app.EntryDraft
-import com.venusta.app.EntryDraftKey
-import com.venusta.app.EntryDraftStore
+import com.venusta.app.ui.entry.EntryDraft
+import com.venusta.app.ui.entry.EntryDraftKey
+import com.venusta.app.ui.entry.EntryDraftStore
+import kotlinx.coroutines.launch
 
 internal val LocalEntryDraftStore = staticCompositionLocalOf<EntryDraftStore> {
     error("Entry editors require the Finance draft store")

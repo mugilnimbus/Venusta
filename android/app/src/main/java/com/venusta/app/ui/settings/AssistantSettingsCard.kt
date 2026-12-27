@@ -1,0 +1,124 @@
+package com.venusta.app.ui.settings
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.venusta.app.ai.RemoteInferenceStatus
+import com.venusta.app.assistant.AssistantLifetimeTelemetry
+import com.venusta.app.assistant.AssistantTraceSummary
+import com.venusta.app.assistant.FinanceAssistantInferenceLocation
+import com.venusta.app.assistant.FinanceAssistantResponseStyle
+import com.venusta.app.assistant.FinanceAssistantSettings
+import com.venusta.app.ui.AppCard
+
+@Composable
+internal fun AssistantSettingsCard(
+    settings: FinanceAssistantSettings,
+    runtimeInstalled: Boolean,
+    remoteConfigured: Boolean,
+    remoteStatus: RemoteInferenceStatus?,
+    remoteStatusError: String?,
+    lifetimeTelemetry: AssistantLifetimeTelemetry,
+    traceSummary: AssistantTraceSummary,
+    onSave: (FinanceAssistantSettings) -> Unit,
+    onRestore: () -> Unit,
+    onOpenRuntime: () -> Unit,
+    onTestRemote: () -> Unit,
+    onResetTelemetry: () -> Unit
+) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Venusta assistant", fontWeight = FontWeight.Bold)
+                Text("Private assistant · prepares entries you approve", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            AssistChip(onClick = {}, enabled = false, label = {
+                Text(if (remoteStatus?.ready == true) "Server ready" else if (runtimeInstalled) "Nimbus AI installed" else "Setup needed")
+            })
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Inference location", fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FinanceAssistantInferenceLocation.entries.forEach { location ->
+                FilterChip(
+                    selected = settings.inferenceLocation == location,
+                    onClick = { onSave(settings.copy(inferenceLocation = location)) },
+                    label = { Text(location.label) }
+                )
+            }
+        }
+        Text(settings.inferenceLocation.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        AssistantMetricRow("On device", if (runtimeInstalled) "Nimbus AI installed" else "Nimbus AI not installed")
+        AssistantMetricRow(
+            "Private server",
+            when {
+                remoteStatus?.ready == true -> "Ready"
+                remoteStatus != null -> "Preparing"
+                remoteStatusError != null -> remoteStatusError
+                remoteConfigured -> "Signed in · not tested"
+                else -> "Sign in under Sync & backup"
+            }
+        )
+        OutlinedButton(onClick = onTestRemote, enabled = remoteConfigured, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.NetworkCheck, null); Spacer(Modifier.width(8.dp)); Text("Test private inference")
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Response style", fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FinanceAssistantResponseStyle.entries.forEach { style ->
+                FilterChip(selected = settings.responseStyle == style, onClick = { onSave(settings.copy(responseStyle = style)) }, label = { Text(style.label) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Session", fontWeight = FontWeight.SemiBold)
+        Text(
+            "The model and its context size are set where the model runs: in Nimbus AI on this phone, or on the server's dashboard.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+        AssistantSettingSlider("Tool-call limit", settings.maxToolCalls.toFloat(), 1f..10f, settings.maxToolCalls.toString()) { onSave(settings.copy(maxToolCalls = it.toInt())) }
+        HomePanelSwitch("Session telemetry", "Show a context-use ring in chat; tap it for token totals", settings.showTechnicalDetails, divider = false) { onSave(settings.copy(showTechnicalDetails = it)) }
+        Spacer(Modifier.height(10.dp))
+        Text("Lifetime usage on this phone", fontWeight = FontWeight.SemiBold)
+        AssistantMetricRow("Total tokens", lifetimeTelemetry.totalTokens.toString())
+        AssistantMetricRow("Input / cached", "${lifetimeTelemetry.inputTokens} / ${lifetimeTelemetry.cachedInputTokens}")
+        AssistantMetricRow("Output", lifetimeTelemetry.outputTokens.toString())
+        if (traceSummary.turns > 0) {
+            AssistantMetricRow("Tokens per turn", traceSummary.tokensPerTurn.toString())
+            traceSummary.fullestContext?.let { AssistantMetricRow("Fullest context", "${(it * 100).toInt()}% of the limit") }
+            AssistantMetricRow("Saved / undone / corrected", "${traceSummary.saved} / ${traceSummary.undone} / ${traceSummary.corrected}")
+            traceSummary.correctionRate?.let { AssistantMetricRow("Correction rate", "${(it * 100).toInt()}% of ${traceSummary.turns} turns") }
+        }
+        OutlinedButton(onClick = onResetTelemetry, enabled = lifetimeTelemetry.requestCount > 0, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Reset usage counters")
+        }
+        OutlinedButton(onClick = onOpenRuntime, modifier = Modifier.fillMaxWidth()) { Icon(Icons.AutoMirrored.Filled.Launch, null); Spacer(Modifier.width(8.dp)); Text("Open Nimbus AI settings") }
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Restore, null); Spacer(Modifier.width(8.dp)); Text("Restore Finance AI defaults") }
+    }
+}
+
+@Composable
+private fun AssistantMetricRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun AssistantSettingSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, change: (Float) -> Unit) {
+    Row(Modifier.fillMaxWidth()) { Text(label, Modifier.weight(1f)); Text(shown, color = MaterialTheme.colorScheme.primary) }
+    Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = change, valueRange = range)
+}

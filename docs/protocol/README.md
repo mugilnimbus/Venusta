@@ -1,6 +1,6 @@
 # Sync protocol fixtures
 
-The phone and the server each define the JSON of the sync API in their own code: `android/app/src/main/java/com/venusta/app/data/SyncModels.kt` and `server/server/src/main/kotlin/com/venusta/server/Protocol.kt`. The files in `fixtures/` are the agreed format. A test in each build reads every fixture and checks two things:
+The phone and the server each define the JSON of the sync API in their own code: `android/app/src/main/java/com/venusta/app/data/SyncModels.kt` and `server/server/src/main/kotlin/com/venusta/server/sync/SyncMessages.kt`. The files in `fixtures/` are the agreed format. A test in each build reads every fixture and checks two things:
 
 | Check | Fails when |
 |---|---|
@@ -10,7 +10,7 @@ The phone and the server each define the JSON of the sync API in their own code:
 | Test | Build |
 |---|---|
 | `SyncContractTest` in `android/app/src/test/java/com/venusta/app/sync/` | `./gradlew :app:testDebugUnitTest` |
-| `SyncContractTest` in `server/server/src/test/kotlin/com/venusta/server/` | `uv run scripts/check.py --server` |
+| `SyncContractTest` in `server/server/src/test/kotlin/com/venusta/server/sync/` | `uv run scripts/check.py --server` |
 
 To change the format, change the fixture first, then both sides, until both tests pass.
 
@@ -20,11 +20,11 @@ To change the format, change the fixture first, then both sides, until both test
 
 | Test | Checks |
 |---|---|
-| `LedgerSyncFixtureTest` in the app | The app uploads exactly this file. A new kind of record must be added to it |
-| `ServerDatabaseTest` in the server | The real server accepts every record of the file and returns it unchanged |
+| `LedgerUploadTest` in the app | The app uploads exactly this file. A new kind of record must be added to it |
+| `SyncFlowTest` in the server | The real server accepts every record of the file and returns it unchanged |
 
 After an intended change in the app, write the file again, then run the server checks:
 
 ```bash
-VENUSTA_WRITE_FIXTURES=1 android/gradlew -p android :app:testDebugUnitTest --tests '*LedgerSyncFixtureTest*'
+VENUSTA_WRITE_FIXTURES=1 android/gradlew -p android :app:testDebugUnitTest --tests '*LedgerUploadTest*'
 ```

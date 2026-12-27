@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.venusta.app.ui.theme.VenustaVisuals
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,8 +30,9 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import com.venusta.app.VenustaLink
-import com.venusta.app.parseVenustaLink
+import com.venusta.app.sync.VenustaLink
+import com.venusta.app.sync.parseVenustaLink
+import com.venusta.app.ui.theme.VenustaVisuals
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -118,7 +118,7 @@ fun QrScannerScreen(onScanned: (VenustaLink) -> Unit, onClose: () -> Unit) {
                 Icon(Icons.Default.QrCodeScanner, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
                 Text("Venusta scanner", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(message, color = VenustaVisuals.accents.heroMuted)
+                Text(message, color = VenustaVisuals.accents.onGradient.copy(alpha = .78f))
                 if (!hasPermission) TextButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
             }
         }

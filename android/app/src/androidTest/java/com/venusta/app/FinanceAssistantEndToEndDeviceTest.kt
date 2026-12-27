@@ -2,12 +2,29 @@ package com.venusta.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.venusta.app.ai.AiInferenceSession
+import com.venusta.app.ai.AiRuntimeClient
+import com.venusta.app.ai.AiRuntimeSessionConfig
+import com.venusta.app.assistant.AssistantDirectiveParser
+import com.venusta.app.assistant.AssistantEntryKind
+import com.venusta.app.assistant.AssistantModelDirective
+import com.venusta.app.assistant.AssistantPrompt
+import com.venusta.app.assistant.AssistantToolSet
+import com.venusta.app.assistant.AssistantTurnOutcome
+import com.venusta.app.assistant.AssistantTurnRunner
+import com.venusta.app.assistant.FinanceAssistantSettings
+import com.venusta.app.assistant.FinanceAssistantTools
+import com.venusta.app.assistant.assistantSessionConfig
+import com.venusta.app.assistant.assistantTurnRequest
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
+import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
-import com.venusta.app.data.FinanceState
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
+import com.venusta.app.data.accountName
+import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,8 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.LocalDate
-import java.util.UUID
 
 /** The app's own turn runner with the real model on this phone. The ledger is made up, so the phone's records do not matter. */
 @RunWith(AndroidJUnit4::class)
@@ -31,7 +46,7 @@ class FinanceAssistantEndToEndDeviceTest {
     )
 
     private fun ask(question: String): AssistantTurnOutcome = runBlocking {
-        val overview = FinanceAssistantTools.ledgerOverview(ledger, today)
+        val overview = AssistantPrompt.ledgerOverview(ledger, today)
         val session = AiRuntimeClient(InstrumentationRegistry.getInstrumentation().targetContext)
             .openOrSkip(nativeConfig("Venusta device test", UUID.randomUUID().toString(), overview))
         try {
@@ -64,13 +79,13 @@ class FinanceAssistantEndToEndDeviceTest {
         val runtime = AiRuntimeClient(context)
         val session = runtime.openOrSkip(nativeConfig("Venusta retained context probe", conversationId))
         try {
-            val first = AssistantDirectiveParser.parse(session.sendUserMessage(
+            val first = AssistantDirectiveParser.parse(session.sendUserMessageDetailed(
                 "{\"session_context\":{\"today\":\"2026-08-26\"},\"user_message\":\"Remember the codeword ORANGE and reply briefly.\"}"
-            ))
+            ).text)
             assertFalse(first is AssistantModelDirective.ToolCall)
-            val second = AssistantDirectiveParser.parse(session.sendUserMessage(
+            val second = AssistantDirectiveParser.parse(session.sendUserMessageDetailed(
                 "{\"session_context\":{\"today\":\"2026-08-26\"},\"user_message\":\"What codeword did I give you?\"}"
-            ))
+            ).text)
             val answer = (second as? AssistantModelDirective.Final)?.message ?: (second as? AssistantModelDirective.Clarification)?.message.orEmpty()
             assertTrue("Retained response was: $answer", answer.contains("ORANGE", ignoreCase = true))
         } finally {
@@ -95,7 +110,7 @@ class FinanceAssistantEndToEndDeviceTest {
 
 /** The app's phone chat (ADR 0016): native tools, the core tool set, the default prompt. */
 private fun nativeConfig(clientName: String, sessionId: String, overview: String? = null): AiRuntimeSessionConfig =
-    assistantNativeSessionConfig(
+    assistantSessionConfig(
         AiRuntimeSessionConfig(clientName = clientName, systemPrompt = "", sessionId = sessionId),
         FinanceAssistantSettings(), overview = overview, toolSet = AssistantToolSet.CORE
     )

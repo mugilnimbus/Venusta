@@ -361,7 +361,7 @@ Never use `docker compose down -v` or volume pruning for routine cleanup: these 
 
 ## Local development
 
-Inside `server/`: source is in `server/`; Docker configuration is in `infrastructure/` and `docker-compose.yml`. `Application.kt` handles HTTP routes and database operations, `ServerConfig.kt` loads validated configuration, and `Protocol.kt` defines request/response payloads. Inference and owner model controls remain separate modules. Session settings accept 5–240 idle minutes and 1–8 sessions per user; invalid numbers or empty secret files stop startup with a configuration error.
+Inside `server/`: source is in `server/`; Docker configuration is in `infrastructure/` and `docker-compose.yml`. `Application.kt` starts the server and joins its parts, and `ServerConfig.kt` loads validated configuration. Each part has its own package: see [How the code is organised](ARCHITECTURE.md#how-the-code-is-organised). Session settings accept 5–240 idle minutes and 1–8 sessions per user; invalid numbers or empty secret files stop startup with a configuration error.
 
 To test and build without starting containers:
 

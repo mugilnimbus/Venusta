@@ -7,14 +7,14 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.venusta.app.data.TokenResponse
 import com.venusta.app.data.UserResponse
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class StoredSession(

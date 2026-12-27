@@ -1,8 +1,7 @@
 package com.venusta.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.venusta.app.domain.CurrencyUnit
-import com.venusta.app.domain.ledgerCurrencyCodeOrNull
+import com.venusta.app.ledger.ledgerCurrencyCodeOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,10 +21,8 @@ class LedgerCurrencyDeviceTest {
     }
 
     @Test
-    fun androidAcceptsRealCurrenciesAtTheLedgerScale() {
+    fun androidAcceptsRealCurrencies() {
         assertEquals("EUR", ledgerCurrencyCodeOrNull(" eur "))
         assertEquals("INR", ledgerCurrencyCodeOrNull("INR"))
-        assertEquals(2, CurrencyUnit.ledger("JPY").minorUnitDigits)
-        assertEquals(2, CurrencyUnit.ledger("KWD").minorUnitDigits)
     }
 }

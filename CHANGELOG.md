@@ -14,10 +14,20 @@ Each version lists what was added, changed, fixed and removed.
 - The assistant on this phone keeps its chat short: once it is half full, what old look-ups returned is removed. Your messages, the replies and the cards stay.
 - When Nimbus AI cannot answer, the assistant says why and what to do, for example that the phone is too hot or has too little free memory.
 - A release build no longer allows any unencrypted connection.
+- An expense or income without a named account goes to the main bank account.
+- A card that you corrected and saved in the editor also offers **Undo**.
+- A change that Venusta refuses, for example in a locked month, keeps the card or the editor open.
+- The app and the server are split into components with clear limits, and unused parts are gone. Your records do not change.
+
+### Removed
+
+- The editor for the assistant's instructions in **Advanced options**. The assistant always uses the instructions that come with the app.
 
 ### Fixed
 
 - A greeting such as "Hi" made the model answer twice, and its internal check put your words into the chat a second time. A greeting now gets one reply, and no check repeats your words. An answer whose amounts all match your records is not checked again either, so it comes faster.
+- A photo entry in a locked month was reported as saved, although it was not. Venusta now says so.
+- When the assistant changed a transfer between two currencies, the amount received was lost. It now stays, and the amounts of such a transfer change only in its editor.
 - After other questions, "Which was my largest expense?" could name an investment. A search for the largest entry must now say which kind it means, and each result names the kind of its entries.
 - A follow-up such as "How much does it cost?" could be answered with an unrelated amount or "I couldn't check that amount". The assistant may now repeat its last checked reply while your records are the same.
 - After a long chat on your server, a switch to this phone failed with "The runtime could not complete the request" until you cleared the chat. Venusta now carries over the part of the chat that fits the phone. The server still gets the whole chat when you switch back.

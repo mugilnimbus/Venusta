@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted by the owner (ADR 0010). Built: postings (`LedgerConversion.kt`), one row per record, monthly totals (`LedgerTotals.kt`), accounts in any currency (`Currencies.kt`), balance checks, tracking start, month lock and edit history (`LedgerChecks.kt`), the monthly statement and their screens. Planned: Home and Reports totals converted to the home currency; the stored ledger stays records, and postings are derived from them |
+| Status | Accepted by the owner (ADR 0010). Built: one row per record, accounts in any currency (`ledger/Currencies.kt`), balance checks, tracking start and month lock (`ledger/LedgerChecks.kt`), edit history, the monthly statement (`ledger/AccountBalances.kt`) and their screens. Planned: Home and Reports totals converted to the home currency |
+| How the app calculates | From the saved records. Planned: from the postings on this page, as the only calculation |
 | Basis | Double-entry bookkeeping, as used worldwide and in IFRS. Foreign currency follows the principles of IAS 21. Simplified for one person's own finances |
-| Replaces | The separate balance rules for accounts, loans, groups and investments in `FinanceSummary.kt` |
-| Requirements | R-95 (double-entry journal), Issue #34 (monthly statement), Issue #35 (storage size) |
+| Requirements | R-95 (storage and balances), Issue #34 (monthly statement), Issue #35 (storage size) |
 | Decision record | [ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md), Issue #36 |
 
 This page defines every money term once. Each later design, screen and test uses these terms. Section 13 lists the owner's decisions.
@@ -38,7 +38,6 @@ Venusta follows the double-entry money model that is used worldwide, simplified 
 | Balanced | For each currency in a transaction, its postings add up to zero |
 | Exchange rate | How many units of one currency equal one unit of another, on a date. For example 1 EUR = 90.25 INR |
 | Balance | The sum of an account's postings up to a date, in the account's currency |
-| Period total | The sum of one account's postings in one calendar month |
 | Balance check | A dated statement from the user, "on date D this account is X", taken from a bank or lender statement. The app shows whether its balance agrees |
 | Counterparty | A person or organisation outside you: a friend, a lender, a bank |
 

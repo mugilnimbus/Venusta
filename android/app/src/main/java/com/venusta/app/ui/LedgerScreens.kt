@@ -38,14 +38,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.venusta.app.FinanceViewModel
-import com.venusta.app.accountCurrency
-import com.venusta.app.accountStatement
-import com.venusta.app.balanceCheckResult
-import com.venusta.app.data.BalanceCheck
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
-import com.venusta.app.ledgerConversion
-import com.venusta.app.parseRate
+import com.venusta.app.ledger.RecordChange
+import com.venusta.app.ledger.accountCurrency
+import com.venusta.app.ledger.accountStatement
+import com.venusta.app.ledger.balanceCheckResult
+import com.venusta.app.ledger.minorInput
+import com.venusta.app.ledger.money
+import com.venusta.app.ledger.parseMinor
+import com.venusta.app.ledger.parseRate
+import com.venusta.app.ui.entry.DateSelector
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -65,8 +68,7 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
     var movingStart by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val code = accountCurrency(state, account)
-    val conversion = remember(state) { ledgerConversion(state) }
-    val statement = remember(state, month) { accountStatement(state, account.id, month, conversion) }
+    val statement = remember(state, month) { accountStatement(state, account.id, month) }
     val checks = remember(state) { state.balanceChecks.filter { it.accountId == account.id }.sortedByDescending { it.epochDay }.map { balanceCheckResult(state, it) } }
     val locked = state.monthLocks.any { it.month == month.toString() }
 
@@ -85,7 +87,7 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
                     Text(month.format(monthFormat), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { if (locked) viewModel.unlockMonth(month) else viewModel.lockMonth(month) }) {
+                    IconButton(onClick = { if (locked) viewModel.edits.accounts.unlockMonth(month) else viewModel.edits.accounts.lockMonth(month) }) {
                         Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen, if (locked) "Unlock ${month.format(monthFormat)}" else "Lock ${month.format(monthFormat)}")
                     }
                     IconButton(onClick = { month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
@@ -93,7 +95,7 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
                 if (locked) Text("This month is locked: its entries cannot be added, changed or deleted.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (statement == null) {
-                item { Text("No statement: this account has no postings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text("No statement: this account does not exist any more.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else {
                 item { StatementRow("Balance before", money(statement.openingMinor, code), bold = true) }
                 if (statement.lines.isEmpty()) item { Text("No entries this month.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
@@ -124,11 +126,11 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
                             color = if (result.agrees) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                         if (!result.agrees) TextButton(onClick = {
-                            notice = if (viewModel.setOpeningFromCheck(result.check)) null
+                            notice = if (viewModel.edits.accounts.setOpeningFromCheck(result.check)) null
                             else "The opening cannot take this difference. Record the missing entry instead."
                         }) { Text("Set opening from this check") }
                     }
-                    IconButton(onClick = { viewModel.deleteBalanceCheck(result.check.id) }) { Icon(Icons.Default.Delete, "Delete check") }
+                    IconButton(onClick = { viewModel.edits.accounts.deleteBalanceCheck(result.check.id) }) { Icon(Icons.Default.Delete, "Delete check") }
                 }
             }
             // ---------------------------------------------------------------- tracking start
@@ -143,7 +145,7 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
     }
 
     if (addingCheck) BalanceCheckDialog(code, onDismiss = { addingCheck = false }) { date, stated ->
-        viewModel.saveBalanceCheck(null, account.id, date, stated)
+        viewModel.edits.accounts.saveBalanceCheck(null, account.id, date, stated)
         addingCheck = false
     }
     if (movingStart) {
@@ -158,7 +160,7 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
                 }
             },
             confirmButton = { TextButton(onClick = {
-                notice = if (viewModel.moveTrackingStart(account.id, date)) null else "Choose a date before the current tracking start."
+                notice = if (viewModel.edits.accounts.moveTrackingStart(account.id, date)) null else "Choose a date before the current tracking start."
                 movingStart = false
             }) { Text("Move start") } },
             dismissButton = { TextButton(onClick = { movingStart = false }) { Text("Cancel") } }
@@ -211,7 +213,7 @@ internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null)
                 Text(month.format(monthFormat), Modifier.weight(1f).padding(start = 8.dp))
-                TextButton(onClick = { viewModel.unlockMonth(month) }) { Text("Unlock") }
+                TextButton(onClick = { viewModel.edits.accounts.unlockMonth(month) }) { Text("Unlock") }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -225,7 +227,7 @@ internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel
         state.exchangeRates.sortedByDescending { it.epochDay }.forEach { rate ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("${LocalDate.ofEpochDay(rate.epochDay).format(dayFormat)}: 1 ${rate.base} = ${rate.rate} ${rate.quote}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                IconButton(onClick = { viewModel.deleteExchangeRate(rate.id) }) { Icon(Icons.Default.Delete, "Delete rate") }
+                IconButton(onClick = { viewModel.edits.accounts.deleteExchangeRate(rate.id) }) { Icon(Icons.Default.Delete, "Delete rate") }
             }
         }
     }
@@ -250,7 +252,7 @@ internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel
                     )
                 }
             },
-            confirmButton = { TextButton(enabled = valid, onClick = { if (viewModel.saveExchangeRate(date, base, quote, rate)) addingRate = false }) { Text("Save") } },
+            confirmButton = { TextButton(enabled = valid, onClick = { if (viewModel.edits.accounts.saveExchangeRate(date, base, quote, rate)) addingRate = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { addingRate = false }) { Text("Cancel") } }
         )
     }
@@ -258,7 +260,7 @@ internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel
 
 /** Earlier versions of one record (M-08), newest first. Empty when it was never changed. */
 @Composable
-internal fun RecordHistoryList(versions: List<Pair<Long, com.venusta.app.RecordChange>>) {
+internal fun RecordHistoryList(versions: List<Pair<Long, RecordChange>>) {
     if (versions.isEmpty()) return
     val format = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

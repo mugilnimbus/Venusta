@@ -14,11 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.venusta.app.CalculationLine
-import com.venusta.app.CalculationTone
-import com.venusta.app.FinanceActivity
 import com.venusta.app.data.FinanceState
-import com.venusta.app.explainActivity
+import com.venusta.app.ledger.CalculationLine
+import com.venusta.app.ledger.CalculationTone
+import com.venusta.app.ledger.FinanceActivity
+import com.venusta.app.ledger.RecordChange
+import com.venusta.app.ledger.explainActivity
+import com.venusta.app.ledger.money
 import com.venusta.app.ui.theme.ExpenseRed
 import com.venusta.app.ui.theme.IncomeGreen
 
@@ -30,7 +32,7 @@ fun ActivityDetailSheet(
     onDismiss: () -> Unit,
     onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
-    history: List<Pair<Long, com.venusta.app.RecordChange>> = emptyList()
+    history: List<Pair<Long, RecordChange>> = emptyList()
 ) {
     val explanation = explainActivity(activity, state)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

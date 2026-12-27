@@ -1,38 +1,36 @@
 package com.venusta.app.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.ChildCare
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.LocalBar
-import androidx.compose.material.icons.filled.Pets
-import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.LocalGroceryStore
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.LocalHospital
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalBar
+import androidx.compose.material.icons.filled.LocalGroceryStore
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,16 +47,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
-
-import com.venusta.app.FinanceActivity
-import com.venusta.app.FinanceActivityKind
-import com.venusta.app.ui.theme.ExpenseRed
+import com.venusta.app.ledger.FinanceActivity
+import com.venusta.app.ledger.FinanceActivityKind
+import com.venusta.app.ledger.money
 import com.venusta.app.ui.theme.IncomeGreen
 import com.venusta.app.ui.theme.VenustaVisuals
-import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Currency
 
 internal val FloatingNavigationContentPadding: PaddingValues
     @Composable get() = PaddingValues(
@@ -68,35 +63,6 @@ internal val FloatingNavigationContentPadding: PaddingValues
         // Content scrolls behind the floating dock; this space lets the last item rise above it and the gesture bar.
         bottom = DockClearance + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     )
-
-fun money(minor: Long, currencyCode: String, signed: Boolean = false): String {
-    val currency = runCatching { Currency.getInstance(currencyCode) }.getOrDefault(Currency.getInstance("EUR"))
-    // The ledger stores hundredths. Show the currency's own decimals (none for yen)
-    // unless the amount really has hundredths, so nothing is hidden.
-    val decimals = if (minor % 100 == 0L) currency.defaultFractionDigits.coerceIn(0, 2) else 2
-    val formatter = NumberFormat.getCurrencyInstance().apply {
-        this.currency = currency
-        minimumFractionDigits = decimals
-        maximumFractionDigits = decimals
-    }
-    val formatted = formatter.format(java.math.BigDecimal.valueOf(minor, 2).abs())
-    return when {
-        signed && minor > 0 -> "+$formatted"
-        minor < 0 -> "-$formatted"
-        else -> formatted
-    }
-}
-
-/** Parses an entered amount; more than 2 decimals is rejected, never rounded (Issue #9). */
-fun parseMinor(raw: String): Long? = runCatching {
-    raw.trim().replace(',', '.').toBigDecimal()
-        .movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
-}.getOrNull()
-
-/** An exact amount for an edit field, such as "10000000.00", never "1.0E7". */
-fun minorInput(hundredths: Long): String = java.math.BigDecimal.valueOf(hundredths, 2).toPlainString()
-
-fun minorInput(hundredths: Int): String = minorInput(hundredths.toLong())
 
 /** One line of text that shrinks, down to half size, instead of wrapping a number onto two lines. */
 @Composable

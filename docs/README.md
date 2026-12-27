@@ -6,7 +6,7 @@
 | [Building and development](DEVELOPMENT.md) | Build the apps from source, checks, benchmark, releases |
 | [Finance features](FINANCE_FEATURES.md) | Features, how to use them, metric definitions |
 | [Requirements](REQUIREMENTS.md) | What the product must do, with requirement IDs |
-| [Money model](MONEY_MODEL.md) | Planned: accounts, postings, currencies and balances, defined once |
+| [Money model](MONEY_MODEL.md) | Accounts, balances and currencies, defined once |
 | [Architecture](ARCHITECTURE.md) | Main parts, main journey, runtime, test strategy |
 | [API](API.md) | Server HTTP operations and who may call them |
 | [Security policy](SECURITY.md) | How to report a vulnerability |

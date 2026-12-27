@@ -4,17 +4,22 @@ import android.view.WindowManager
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.venusta.app.data.*
+import com.venusta.app.data.AccountDeletionResponse
+import com.venusta.app.data.SyncPhase
+import com.venusta.app.data.TransactionType
+import com.venusta.app.data.decryptBackup
+import com.venusta.app.data.encryptBackup
+import com.venusta.app.ledger.groupBalances
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.time.LocalDate
-import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * The life of an account and its data: sign in and out, erase, backup and restore, a group with a second person, and
@@ -72,7 +77,7 @@ class AccountLifeDeviceTest {
     private fun signIn(username: String) = wait<Unit>("sign-in") { model.login(DEV_SERVER, username, password, it) }
     private fun sync() = wait<Unit>("sync") { model.syncNow(it) }.getOrThrow()
     private fun spend(cents: Long) = main {
-        model.saveTransaction(amountMinor = cents, type = TransactionType.EXPENSE, category = "Food", account = ledger.financialAccounts.first().id,
+        model.edits.entries.saveTransaction(amountMinor = cents, type = TransactionType.EXPENSE, category = "Food", account = ledger.financialAccounts.first().id,
             date = today, note = "Test $cents")
     }
     private fun amounts() = ledger.transactions.map { it.amountMinor }.sorted()
@@ -112,10 +117,10 @@ class AccountLifeDeviceTest {
         val cara = "cara$mark"; val dev = "deva$mark"
         signUp(cara, "Cara")
         spend(4_444)
-        main { model.createGroup("Trip$mark", listOf("Cara")) }
+        main { model.edits.groups.createGroup("Trip$mark", listOf("Cara")) }
         val group = ledger.groups.single().id
         sync()
-        main { model.addSharedExpense(group, "Hotel", 10_000, "Cara", listOf("Cara"), today, "") }
+        main { model.edits.groups.addSharedExpense(group, "Hotel", 10_000, "Cara", listOf("Cara"), today, "") }
         val code = wait<String>("group invite") { model.createGroupInvite(group, it) }.getOrThrow()
 
         erase(); signUp(dev, "Deva")
@@ -123,7 +128,7 @@ class AccountLifeDeviceTest {
         assertTrue("The second person sees only the group", ledger.transactions.isEmpty())
         assertEquals("Hotel", ledger.groups.single().expenses.single().title)
         assertTrue(ledger.groups.single().members.containsAll(listOf("Cara", "Deva")))
-        main { model.addSharedExpense(group, "Dinner", 3_000, "Deva", listOf("Cara", "Deva"), today, "") }
+        main { model.edits.groups.addSharedExpense(group, "Dinner", 3_000, "Deva", listOf("Cara", "Deva"), today, "") }
         sync()
 
         erase(); signIn(cara).getOrThrow()
@@ -147,9 +152,9 @@ class AccountLifeDeviceTest {
     @Test fun privacySettingsReachTheWindow() {
         fun secured(): Boolean { var on = false; screen.scenario.onActivity { on = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }; return on }
         val before = ledger.privacy
-        main { model.updatePrivacyPreferences(before.copy(blockScreenshots = true)) }
+        main { model.edits.preferences.updatePrivacyPreferences(before.copy(blockScreenshots = true)) }
         until("screenshots blocked") { secured() }
-        main { model.updatePrivacyPreferences(before.copy(blockScreenshots = false)) }
+        main { model.edits.preferences.updatePrivacyPreferences(before.copy(blockScreenshots = false)) }
         until("screenshots allowed") { !secured() }
     }
 

@@ -63,10 +63,6 @@ data class SyncRecordRow(
 @Entity(tableName = "sync_settings")
 data class SyncSettingsRow(@PrimaryKey val id: Int = 1, val ciphertext: String)
 
-/** One encrypted MonthTotals: one ledger account in one calendar month. Derived data, rebuilt from the records when needed. */
-@Entity(tableName = "ledger_totals")
-data class LedgerTotalsRow(@PrimaryKey val totalsKey: String, val ciphertext: String)
-
 /** One earlier version of a ledger record (M-08): the encrypted RecordChange, kept when an edit or delete replaced it. */
 @Entity(tableName = "record_history", indices = [Index("recordKey")])
 data class RecordHistoryRow(
@@ -106,11 +102,6 @@ interface LedgerRowsDao {
     @Query("DELETE FROM sync_records") fun clearSyncRecords(): Int
     @Query("SELECT COUNT(*) FROM sync_records") fun countSyncRecords(): Int
 
-    @Query("SELECT * FROM ledger_totals") fun allTotals(): List<LedgerTotalsRow>
-    @Upsert fun upsertTotals(rows: List<LedgerTotalsRow>)
-    @Query("DELETE FROM ledger_totals WHERE totalsKey IN (:keys)") fun deleteTotals(keys: List<String>): Int
-    @Query("DELETE FROM ledger_totals") fun clearTotals(): Int
-
     @Insert fun insertHistory(rows: List<RecordHistoryRow>)
     @Query("SELECT * FROM record_history WHERE recordKey = :recordKey ORDER BY changedAtMillis DESC, id DESC") fun history(recordKey: String): List<RecordHistoryRow>
     @Query("DELETE FROM record_history") fun clearHistory(): Int
@@ -121,18 +112,13 @@ interface LedgerRowsDao {
         AppSnapshot::class,
         AssistantConversationEntity::class,
         AssistantMessageEntity::class,
-        AssistantPendingConfirmationEntity::class,
-        AssistantActionReceiptEntity::class,
-        JournalEntryEntity::class,
-        JournalPostingEntity::class,
         LedgerRecordRow::class,
         LedgerSettingsRow::class,
         SyncRecordRow::class,
         SyncSettingsRow::class,
-        LedgerTotalsRow::class,
         RecordHistoryRow::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -148,7 +134,7 @@ abstract class FinanceDatabase : RoomDatabase() {
 
         internal fun open(context: Context, name: String): FinanceDatabase =
             Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -183,7 +169,7 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
-        /** Monthly totals per ledger account. Empty after the migration; the app builds them in the background. */
+        /** Monthly totals per ledger account. Version 9 drops them again. */
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_totals` (`totalsKey` TEXT NOT NULL, `ciphertext` TEXT NOT NULL, PRIMARY KEY(`totalsKey`))")
@@ -195,6 +181,17 @@ abstract class FinanceDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `record_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `recordKey` TEXT NOT NULL, `changedAtMillis` INTEGER NOT NULL, `ciphertext` TEXT NOT NULL)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_history_recordKey` ON `record_history` (`recordKey`)")
+            }
+        }
+
+        /**
+         * Drops tables that the app never read: the assistant's old confirmations and receipts, an unused journal, and
+         * monthly totals. Every figure is calculated from the records.
+         */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("assistant_pending_confirmations", "assistant_action_receipts", "journal_entries", "journal_postings", "ledger_totals")
+                    .forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
             }
         }
 

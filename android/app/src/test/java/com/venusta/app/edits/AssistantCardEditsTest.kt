@@ -1,0 +1,129 @@
+package com.venusta.app.edits
+
+import com.venusta.app.assistant.AssistantChangeAction
+import com.venusta.app.assistant.AssistantEntryDraft
+import com.venusta.app.assistant.AssistantEntrySource
+import com.venusta.app.assistant.AssistantInvestmentTerms
+import com.venusta.app.assistant.AssistantLoanPaymentTerms
+import com.venusta.app.assistant.AssistantLoanTerms
+import com.venusta.app.assistant.AssistantRecordChange
+import com.venusta.app.assistant.AssistantUndo
+import com.venusta.app.assistant.LedgerCommand
+import com.venusta.app.assistant.SavedRecordKind
+import com.venusta.app.data.AccountTransfer
+import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
+import com.venusta.app.data.DEFAULT_SAVINGS_ACCOUNT_ID
+import com.venusta.app.data.FinanceState
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.TransactionType
+import com.venusta.app.ledger.LedgerRecords
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AssistantCardEditsTest {
+    private val day = LocalDate.of(2026, 5, 20)
+    private val ledger = MemoryLedger(FinanceState(
+        transfers = listOf(AccountTransfer("t", 10_000, DEFAULT_BANK_ACCOUNT_ID, DEFAULT_SAVINGS_ACCOUNT_ID, day.toEpochDay(), receivedMinor = 9_000)),
+        loans = listOf(Loan("l", "Asha", LoanDirection.BORROWED, 40_000, DEFAULT_BANK_ACCOUNT_ID, day.minusDays(30).toEpochDay()))
+    ))
+    private val cards = LedgerEdits(ledger).cards
+
+    private fun card(amount: Long = 1_500) = AssistantEntryDraft(
+        source = AssistantEntrySource.CHAT, type = TransactionType.EXPENSE, amountMinor = amount, category = "Food",
+        accountId = DEFAULT_BANK_ACCOUNT_ID, accountName = "Bank", date = day, note = "Lunch"
+    )
+    private fun change(command: LedgerCommand) = card().copy(change = AssistantRecordChange(AssistantChangeAction.EDIT, "Transfer", "Bank → Savings", emptyList(), command))
+
+    @Test fun `each kind of card becomes its own kind of record`() {
+        val kinds = listOf(
+            card() to SavedRecordKind.TRANSACTION,
+            card().copy(toAccountId = DEFAULT_SAVINGS_ACCOUNT_ID, toAccountName = "Savings") to SavedRecordKind.TRANSFER,
+            card().copy(loan = AssistantLoanTerms(LoanDirection.BORROWED, "Ben", day.plusMonths(6))) to SavedRecordKind.LOAN,
+            card().copy(loanPayment = AssistantLoanPaymentTerms("l", "Asha", LoanDirection.BORROWED)) to SavedRecordKind.LOAN_PAYMENT,
+            card().copy(investment = AssistantInvestmentTerms(null, "Gold")) to SavedRecordKind.INVESTMENT_ENTRY
+        )
+        for ((card, kind) in kinds) {
+            val before = ledger.state
+            val outcome = cards.save(card)
+            assertTrue("$kind: ${outcome.detail}", outcome.saved)
+            assertEquals(kind, outcome.record?.kind)
+            assertTrue("$kind has the id of the new record", LedgerRecords.diff(before, ledger.state).any { it.id == outcome.record?.id && it.before == null })
+        }
+    }
+
+    @Test fun `a loan payment above the debt is interest`() {
+        cards.save(card(amount = 41_000).copy(loanPayment = AssistantLoanPaymentTerms("l", "Asha", LoanDirection.BORROWED)))
+        assertEquals(40_000L to 1_000L, ledger.state.loanPayments.single().let { it.principalMinor to it.interestMinor })
+    }
+
+    @Test fun `a card is not saved into an account that was closed`() {
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts.map { if (it.id == DEFAULT_BANK_ACCOUNT_ID) it.copy(active = false) else it })
+        val outcome = cards.save(card())
+        assertFalse(outcome.saved)
+        assertTrue(outcome.detail, "no longer active" in outcome.detail)
+    }
+
+    @Test fun `a card that the ledger refuses is not reported as saved`() {
+        ledger.locked = true
+        assertFalse(cards.save(card()).saved)
+        assertFalse(cards.save(change(LedgerCommand.Delete("transfer:t"))).saved)
+    }
+
+    @Test fun `editing a transfer between currencies keeps the received amount`() {
+        val transfer = ledger.state.transfers.single()
+        assertTrue(cards.save(change(LedgerCommand.SaveTransfer(transfer.copy(note = "Holiday")))).saved)
+        assertEquals(transfer.copy(note = "Holiday"), ledger.state.transfers.single())
+    }
+
+    @Test fun `a delete card removes the record it names, once`() {
+        val delete = change(LedgerCommand.Delete("transfer:t"))
+        assertTrue(cards.save(delete).saved)
+        assertTrue(ledger.state.transfers.isEmpty())
+        assertFalse(cards.save(delete).saved)
+    }
+
+    @Test fun `undo puts the ledger back`() {
+        val before = ledger.state
+        cards.save(change(LedgerCommand.Delete("loan:l")))
+        assertNull(cards.undo(AssistantUndo("Deleted", LedgerRecords.diff(before, ledger.state))))
+        assertEquals(before, ledger.state)
+    }
+
+    @Test fun `undo never overwrites a later edit`() {
+        val before = ledger.state
+        cards.save(change(LedgerCommand.SaveTransfer(before.transfers.single().copy(note = "Holiday"))))
+        val undo = AssistantUndo("Edited", LedgerRecords.diff(before, ledger.state))
+        ledger.state = ledger.state.copy(transfers = ledger.state.transfers.map { it.copy(note = "Mine") })
+        assertNotNull(cards.undo(undo))
+        assertEquals("Mine", ledger.state.transfers.single().note)
+    }
+
+    @Test fun `a refused undo says so`() {
+        val before = ledger.state
+        cards.save(change(LedgerCommand.Delete("loan:l")))
+        val undo = AssistantUndo("Deleted", LedgerRecords.diff(before, ledger.state))
+        ledger.locked = true
+        assertNotNull(cards.undo(undo))
+        assertTrue(ledger.state.loans.isEmpty())
+    }
+
+    @Test fun `a setting changes and undo restores the old value`() {
+        assertTrue(cards.applySetting("month_start", "15"))
+        val undo = AssistantUndo("Month start", settingKey = "month_start", settingBefore = "1", settingAfter = "15")
+        assertNull(cards.undo(undo))
+        assertEquals(1, ledger.state.monthStartDay)
+        assertNotNull("the value is no longer the one that the assistant set", cards.undo(undo))
+    }
+
+    @Test fun `an unknown setting or value is refused`() {
+        assertFalse(cards.applySetting("password", "x"))
+        assertFalse(cards.applySetting("month_start", "40"))
+        assertFalse(cards.applySetting("color", "beige"))
+    }
+}

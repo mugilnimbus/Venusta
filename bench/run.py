@@ -71,7 +71,7 @@ def environment(models: list[str]) -> dict:
     memory = next((line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemTotal")), "0") \
         if Path("/proc/meminfo").exists() else "0"
     version = re.search(r'versionName = "([^"]+)"', (ANDROID / "app/build.gradle.kts").read_text()).group(1)
-    prompt = re.search(r"PROMPT_CONTRACT_VERSION = (\d+)", (ANDROID / "app/src/main/java/com/venusta/app/FinanceAssistantSettings.kt").read_text()).group(1)
+    prompt = re.search(r"PROMPT_VERSION = (\d+)", (ANDROID / "app/src/main/java/com/venusta/app/assistant/AssistantPrompt.kt").read_text()).group(1)
     return {
         "cpu": cpu, "memory_gb": round(int(memory) / 1024 / 1024), "os": f"{platform.system()} {platform.release()}",
         "gpu": command("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader").replace("\n", "; ") or "none",

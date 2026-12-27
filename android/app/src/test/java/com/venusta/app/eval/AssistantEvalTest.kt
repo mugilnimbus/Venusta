@@ -1,14 +1,33 @@
 package com.venusta.app.eval
 
-import com.venusta.app.*
+import com.venusta.app.ai.AiRuntimeSessionConfig
+import com.venusta.app.assistant.ASSISTANT_CONTEXT_TOKENS
+import com.venusta.app.assistant.ASSISTANT_REPLY_TOKENS
+import com.venusta.app.assistant.AssistantAppEvents
+import com.venusta.app.assistant.AssistantEntryDraft
+import com.venusta.app.assistant.AssistantEntryKind
+import com.venusta.app.assistant.AssistantPrompt
+import com.venusta.app.assistant.AssistantToolSet
+import com.venusta.app.assistant.AssistantTurnListener
+import com.venusta.app.assistant.AssistantTurnOutcome
+import com.venusta.app.assistant.AssistantTurnRunner
+import com.venusta.app.assistant.CheckedReply
+import com.venusta.app.assistant.FinanceAssistantSettings
+import com.venusta.app.assistant.FinanceAssistantTools
+import com.venusta.app.assistant.LedgerCommand
+import com.venusta.app.assistant.assistantSessionConfig
+import com.venusta.app.assistant.assistantToolResultLimit
+import com.venusta.app.assistant.assistantTurnRequest
+import com.venusta.app.assistant.cardText
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.accountName
+import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import kotlin.math.abs
 
 /**
  * Scores the assistant on a fixed set of phrases against a real model, through the app's own
@@ -24,13 +43,6 @@ import kotlin.math.abs
  * VENUSTA_EVAL_MODEL only names that model for the report and the thresholds.
  */
 class AssistantEvalTest {
-    private data class EvalContext(val state: com.venusta.app.data.FinanceState, val systemPrompt: String)
-
-    private companion object {
-        /** The owner's server runtime default (InferenceRuntimeSettings). */
-        const val SERVER_CONTEXT_TOKENS = 16_384
-    }
-
     private data class Score(val id: String, val pass: Boolean, val outcome: String, val detail: String, val calls: Int, val ms: Long, val repairs: Int, val tokens: Int = 0, val repairSample: String = "", val group: String = "single", val conversation: String = id)
 
     @Test
@@ -41,51 +53,40 @@ class AssistantEvalTest {
         val label = System.getenv("VENUSTA_EVAL_LABEL") ?: "run"
         val only = System.getenv("VENUSTA_EVAL_ONLY")
         val serverLogin = System.getenv("VENUSTA_EVAL_SERVER_SESSION")?.takeIf { it.isNotBlank() }?.let { ServerEvalLogin(File(it)) }
-        // The phone's own session and tool set, with a model on this computer in place of Nimbus AI.
+        // The phone's tool set. The session is the phone's own in both cases, with a model on this computer in place of Nimbus AI.
         val onPhone = System.getenv("VENUSTA_EVAL_PHONE") == "1"
         val cases = JSONArray(javaClass.getResource("/assistant-eval/cases.json")!!.readText())
         val today = EvalLedger.today
         val settings = FinanceAssistantSettings()
         // A case names its ledger: the small default one, or "large", where the overview cannot list every account.
-        val ledgers = mutableMapOf<String, EvalContext>()
-        fun ledger(name: String) = ledgers.getOrPut(name) {
-            val state = if (name == "large") EvalLedger.large else EvalLedger.state
-            val overview = FinanceAssistantTools.ledgerOverview(state, today)
-            EvalContext(state, assistantSystemPrompt(settings, overview))
-        }
-        val systemPrompt = ledger("default").systemPrompt
+        fun ledger(name: String) = if (name == "large") EvalLedger.large else EvalLedger.state
+        // Like the app: the phone gets the core tools, the server every tool.
+        val toolSet = if (onPhone) AssistantToolSet.CORE else AssistantToolSet.FULL
+        val systemPrompt = AssistantPrompt.systemPrompt(toolSet)
 
         val scores = mutableListOf<Score>()
         for (index in 0 until cases.length()) {
             val case = cases.getJSONObject(index)
             val id = case.getString("id")
             if (!only.isNullOrBlank() && id !in only.split(",")) continue
-            val context = ledger(case.optString("ledger", "default"))
-            // The server's context by default; a case can set a smaller one to make the history trim.
-            val contextTokens = case.optInt("contextTokens", SERVER_CONTEXT_TOKENS)
-            val historyCharacters = ((contextTokens - settings.maxOutputTokens) * 4 - context.systemPrompt.length).coerceAtLeast(1_024)
-            // Like the app: native tool calling, with the ledger overview as the chat's first message.
-            val toolSet = if (onPhone) AssistantToolSet.CORE else AssistantToolSet.FULL
-            val config = assistantNativeSessionConfig(AiRuntimeSessionConfig(
-                clientName = "Venusta eval", systemPrompt = context.systemPrompt, contextTokens = settings.contextTokens, maxOutputTokens = settings.maxOutputTokens
-            ), settings, FinanceAssistantTools.ledgerOverview(context.state, today), toolSet)
-            val session: EvalSession = when {
-                // The server trims history by its own context, so a case's contextTokens has no effect here.
-                serverLogin != null -> ServerEvalSession.open(serverLogin, config)
-                onPhone -> PhoneEvalSession(baseUrl, model!!, config)
-                else -> OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
-            }
+            val ledger = ledger(case.optString("ledger", "default"))
+            // A case can set a smaller context, so that old look-ups leave the chat. The server keeps its own size.
+            val contextTokens = case.optInt("contextTokens", ASSISTANT_CONTEXT_TOKENS)
+            val config = assistantSessionConfig(AiRuntimeSessionConfig(
+                clientName = "Venusta eval", systemPrompt = "", contextTokens = contextTokens, maxOutputTokens = ASSISTANT_REPLY_TOKENS
+            ), settings, AssistantPrompt.ledgerOverview(ledger, today), toolSet)
+            val session: EvalSession = if (serverLogin != null) ServerEvalSession.open(serverLogin, config) else PhoneEvalSession(baseUrl, model!!, config)
             // A conversation can save cards, so each case works on its own copy of the ledger.
-            var state = context.state
+            var state = ledger
             val checked = CheckedReply()
-            var overviewSent = FinanceAssistantTools.ledgerOverview(state, today)
+            var overviewSent = AssistantPrompt.ledgerOverview(state, today)
             // Like the app: the next turn tells the model which proposed cards the user saved.
             var appEvents = emptyList<String>()
             val runner = AssistantTurnRunner(FinanceAssistantTools({ state }, { today }), settings.maxToolCalls,
-                assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length), toolSet)
+                assistantToolResultLimit(contextTokens, ASSISTANT_REPLY_TOKENS, config.systemPrompt.length + config.tools!!.length), toolSet)
             // Like the app, a turn after a saved card carries the new overview as a ledger update.
             fun request(text: String): String {
-                val overview = FinanceAssistantTools.ledgerOverview(state, today)
+                val overview = AssistantPrompt.ledgerOverview(state, today)
                 return assistantTurnRequest(state, "HOME", today, 0, overview.takeIf { it != overviewSent }, text, appEvents).also { overviewSent = overview; appEvents = emptyList() }
             }
             // Earlier messages of the same chat, not scored.
@@ -111,9 +112,8 @@ class AssistantEvalTest {
                         override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
                     }, knownFacts = checked.knownFacts(overviewSent, state)).also { checked.record(it, state) }
                 }
-                val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(FinanceAssistantTools.ledgerOverview(state, today)), session, traces).let {
-                    val trimmed = if (session.droppedExchanges == 0) it else it.copy(detail = "${it.detail} [history trimmed: ${session.droppedExchanges} exchanges]")
-                    trimmed.copy(group = group, conversation = id)
+                val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(AssistantPrompt.ledgerOverview(state, today)), session, traces).let {
+                    it.copy(group = group, conversation = id)
                 }
                 scores += score
                 println("${if (score.pass) "PASS" else "FAIL"} ${score.id}: ${score.outcome} ${score.detail}")
@@ -229,7 +229,7 @@ class AssistantEvalTest {
             "investment" to draft.investment?.name.orEmpty(),
             "what" to draft.change?.what.orEmpty(),
             "subject" to draft.change?.subject.orEmpty(),
-            "split" to ((draft.change?.command as? com.venusta.app.LedgerCommand.SaveSharedEntry)?.item?.participants?.size ?: 0).toString(),
+            "split" to ((draft.change?.command as? LedgerCommand.SaveSharedEntry)?.item?.participants?.size ?: 0).toString(),
             "setting" to draft.setting?.key.orEmpty(),
             "value" to draft.setting?.after.orEmpty()
         )

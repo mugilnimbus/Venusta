@@ -30,6 +30,39 @@ The phone owns the ledger and works offline. Nimbus AI and the personal server a
 
 Group records go only to the group's members. Personal records go only to the owner's own phones.
 
+## How the code is organised
+
+Each part has its own package. A part uses the parts below it, never the ones above.
+
+The app, in `android/app/src/main/java/com/venusta/app/`:
+
+| Package | Responsible for |
+|---|---|
+| `ui/` | The screens: `home`, `entry` (every editor), `invoice`, `assistant`, `settings`, `theme`, and the Activity, Groups, Invest and Reports pages |
+| `FinanceViewModel.kt` | Joins the screens with the parts below |
+| `edits/` | Every way to change the ledger, one class for each kind of record. All write through one `LedgerWriter` |
+| `assistant/` | One chat turn: prompt, tools, checks, cards and Undo |
+| `invoice/` | From a photo to an entry: text, rows, dates, categories, total |
+| `ai/` | The connections to a model: Nimbus AI on the phone, or the server |
+| `sync/` | Sign-in, push, pull and group servers |
+| `reports/` | Report lines and the CSV file |
+| `ledger/` | Money rules: balances, loans, schedules, investments, currencies. It writes nothing |
+| `data/` | The records, the encrypted database, the sync queue and backups |
+
+The server, in `server/server/src/main/kotlin/com/venusta/server/`:
+
+| Package | Responsible for |
+|---|---|
+| `Application.kt`, `ServerConfig.kt` | Start the server and join its parts |
+| `accounts/`, `groups/`, `sync/` | Accounts and sign-in, shared groups, and the records of each user |
+| `inference/`, `speech/` | Server AI: chats, the model engine, and speech to text |
+| `dashboard/`, `setup/` | The owner's pages, and changes that the setup script applies |
+| `monitoring/` | Health, metrics and the state of backups |
+| `auth/`, `changes/` | Who is calling, and the ordered change log |
+| `http/`, `security/`, `database/` | Request limits and errors, passwords and tokens, SQL and update steps |
+
+The tests have the same packages. Each test class checks one component. The tests of `integration/` run several components together.
+
 ## Decisions that shape the system
 
 | Decision | Record |
@@ -43,7 +76,10 @@ Group records go only to the group's members. Personal records go only to the ow
 | The assistant prepares entries; the user saves them | [ADR 0007](adr/0007-assistant-prepares-entries.md) |
 | The assistant changes records only through cards the user taps, with Undo | [ADR 0008](adr/0008-assistant-changes-with-undo.md) |
 | Name Venusta and the glass design | [ADR 0009](adr/0009-venusta-name-and-glass-design.md) |
-| Planned: double-entry ledger in any currency, saved one record at a time (accepted, not built) | [ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md) |
+| A ledger in any currency, saved one record at a time | [ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md) |
+| Groups can be shared across servers | [ADR 0011](adr/0011-sign-up-and-groups-across-servers.md) |
+| The app keeps the chat, on the phone and with the server | [ADR 0014](adr/0014-the-app-keeps-the-chat.md) |
+| The phone reaches its model through the Nimbus AI SDK | [ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md) |
 
 ## Runtime
 
@@ -61,11 +97,12 @@ Group records go only to the group's members. Personal records go only to the ow
 
 | Level | What it covers | How to run | Needs |
 |---|---|---|---|
-| Android unit tests | Money maths, reports, loans, sync merge, backup crypto, assistant tool contracts, Undo, replies that must never show a raw tool request | `uv run scripts/check.py --android` | JDK, Android SDK, Nimbus AI contract |
+| Android unit tests | One class for each component of the app: money rules, edits, reports, invoices, assistant, storage, sync | `uv run scripts/check.py --android` | JDK, Android SDK, Nimbus AI contract |
 | Android lint | Android API use, resources, accessibility warnings | Same command | Same |
+| Android integration tests | An edit through the encrypted database, a restart, the sync queue and a second phone; a chat message from the tool call to the card, Save and Undo | Same command | Same |
 | App update test | A database of every earlier version opens and keeps its rows; a released schema never changes | `uv run scripts/check.py --android` | Same |
-| Server tests | Rate limits, sync request limits, wire protocol, configuration, inference relay | `uv run scripts/check.py --server` | JDK 17 or Docker |
-| Server integration tests | Sign-in, sync, conflicts, groups and server updates, through the real routes on a throwaway PostgreSQL. The server must accept [every kind of record](protocol/README.md#the-upload-file) that the app uploads | `uv run scripts/check.py --server` | Docker |
+| Server unit tests | One class for each component of the server: limits, configuration, sync order and checks, wire format, chats, engine requests, dashboard access | `uv run scripts/check.py --server` | JDK 17 or Docker |
+| Server integration tests | Accounts, sync, groups, the dashboard, server AI with a stand-in engine, and server updates: real HTTP and a throwaway PostgreSQL. The server must accept [every kind of record](protocol/README.md#the-upload-file) that the app uploads | `uv run scripts/check.py --server` | Docker |
 | Version numbers | The app, the server and the changelog name the same version | `uv run scripts/check.py --docs` | Python through uv |
 | Documentation links | Every relative link in the Markdown files | `uv run scripts/check.py --docs` | Python through uv |
 | Assistant evaluation | Real model answers against a fixed ledger | `./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*'` with `VENUSTA_EVAL_URL` set | A running model endpoint |

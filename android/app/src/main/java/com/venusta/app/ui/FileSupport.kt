@@ -6,11 +6,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.venusta.app.data.EntryAttachment
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.venusta.app.invoice.InvoiceImageReader
 import java.io.File
 import java.util.Base64
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val MAX_ATTACHMENT_BYTES = 5L * 1024L * 1024L
 const val MAX_ATTACHMENTS_PER_ENTRY = 3
@@ -29,7 +30,7 @@ suspend fun readAttachment(context: Context, uri: Uri): Result<EntryAttachment> 
         val name = metadata?.first?.take(180)?.ifBlank { null } ?: "attachment-${UUID.randomUUID()}"
         // A photo from a large camera sensor passes the limit; a smaller copy still shows every printed line.
         if (resolver.getType(uri)?.startsWith("image/") == true && imageBytes(context, uri, metadata?.second) > MAX_ATTACHMENT_BYTES) {
-            val bytes = com.venusta.app.InvoiceImageReader(context).smallerCopy(uri)
+            val bytes = InvoiceImageReader(context).smallerCopy(uri)
             require(bytes.size <= MAX_ATTACHMENT_BYTES) { "$name is larger than 5 MB" }
             return@runCatching EntryAttachment(
                 UUID.randomUUID().toString(), name.substringBeforeLast('.') + ".jpg", "image/jpeg",

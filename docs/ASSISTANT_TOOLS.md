@@ -13,12 +13,12 @@ Each place where the model runs gets its own tool set:
 
 | Where | Tools | Why |
 |---|---|---|
-| This phone (Nimbus AI, 8,192-token context) | Add tools except `set_budget`, `find_activity`, `get_details` | A small model with a short context adds entries and looks things up |
+| This phone (Nimbus AI) | Add tools except `set_budget`, `find_activity`, `get_details` | A small model with a short context adds entries and looks things up |
 | Your server | All 15 tools | A larger model with a longer context also changes saved entries, budgets and settings |
 
 On the phone, the system prompt lists only the phone's tools, and it tells the model to say that the server assistant or the app can make other changes. A call to a server-only tool returns `NOT_ON_THIS_PHONE`.
 
-Source: `android/app/src/main/java/com/venusta/app/FinanceAssistantTools.kt` (tools and system prompt) and `AssistantTurnRunner.kt` (turn loop).
+Source, in `android/app/src/main/java/com/venusta/app/assistant/`: `AssistantToolDefinitions.kt` (what the model sees), `FinanceAssistantTools.kt` (runs a tool), `AssistantPrompt.kt` (rules and overview) and `AssistantTurnRunner.kt` (one turn).
 
 ## One turn
 
@@ -28,7 +28,7 @@ user message ─▶ turn request ─▶ model ─┬─ tool_call ─▶ Venusta
                                        └─ clarification ▶ question in the chat
 ```
 
-On the server, the chat uses the model's native tool calling (ADR 0012):
+The chat uses the model's native tool calling (ADR 0012):
 
 | Prompt part, from the top | Content |
 |---|---|
@@ -39,15 +39,9 @@ On the server, the chat uses the model's native tool calling (ADR 0012):
 
 The model calls a tool natively, or replies in plain text. A text reply that ends with a question asks the user; any other text answers. The tools are fixed for an engine's chat. Venusta keeps the conversation itself, so a switch between phone and server opens a new chat there with the whole conversation ([ADR 0014](adr/0014-the-app-keeps-the-chat.md)).
 
-On the phone, the model replies with one JSON object in each step:
+On the phone, the parts and the native tool calls are the same. Venusta sends the whole chat to Nimbus AI with each request ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)).
 
-| Reply | Form | Use |
-|---|---|---|
-| Tool call | `{"type":"tool_call","id":"1","name":"TOOL","arguments":{}}` | Read the ledger or prepare a card |
-| Final | `{"type":"final","message":"TEXT"}` | Answer the user. At most 4,000 characters. |
-| Clarification | `{"type":"clarification","message":"QUESTION"}` | Ask for a missing required detail. At most 1,000 characters. |
-
-With **Structured response format** on (the default), the phone app sends a JSON schema of these three replies when the chat opens. A tool call in the schema can name only a tool of the chat's tool set. LiteRT-LM in Nimbus AI then writes only replies of this shape. The app still checks each reply and each tool's arguments.
+A small model sometimes writes a tool call as text. Venusta then runs it, or asks the model once to repair it. The chat never shows it.
 
 Each turn request is one JSON object:
 
@@ -152,6 +146,7 @@ A `ref` starts with the kind of record:
 | `schedule:` | Bill or subscription |
 | `budget:` | Monthly budget |
 
+- A transfer between two currencies keeps its amounts and accounts. `edit_entry` changes only its date and note.
 - An entry split into items keeps the amount of its items. `edit_entry` refuses a new amount for it.
 - A delete card warns when the delete has side effects. Examples: a scheduled payment becomes unpaid again, or a loan's payments are deleted with it.
 - A card on screen that is not saved is not in the ledger. To correct it, the model calls the same add tool again with all values. The new card replaces the old one.
@@ -235,18 +230,6 @@ A refused call returns `status: ERROR` with a code, the mistake and the correcti
 | `NO_CHANGE` | The value is already set | No |
 | `NOTHING_OWED` | The loan is already paid off | No |
 | `INTERNAL_TOOL_ERROR` | Venusta could not complete the read | No |
-
-## Older tool names
-
-Venusta still accepts these names from an older system prompt:
-
-| Older name | Same as |
-|---|---|
-| `propose_entry` | `add_expense` or `add_income`, with `type` |
-| `propose_loan` | `add_loan` |
-| `query_activity` | `find_activity`, with the full query fields |
-| `current_financial_status` | `get_details` with `area=status` |
-| `query_loans`, `query_credit_cards`, `query_schedules`, `query_investments`, `query_groups` | `get_details` with that area |
 
 ## Photos are not a tool
 

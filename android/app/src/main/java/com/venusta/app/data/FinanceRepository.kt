@@ -1,44 +1,24 @@
 package com.venusta.app.data
 
-import com.venusta.app.LedgerRecords
-import com.venusta.app.RecordChange
-import com.venusta.app.lockedMonthChange
-
 import android.annotation.SuppressLint
 import android.content.Context
-import android.util.Log
-import com.venusta.app.LedgerTotals
+import com.venusta.app.ledger.LedgerRecords
+import com.venusta.app.ledger.RecordChange
+import com.venusta.app.ledger.lockedMonthChange
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.nio.charset.StandardCharsets
-import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.time.LocalDate
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
-internal fun balanceLoanPaymentComponents(payment: LoanPayment): LoanPayment {
-    val principal = when {
-        payment.principalMinor in 0..payment.amountMinor -> payment.principalMinor
-        payment.interestMinor in 0..payment.amountMinor -> payment.amountMinor - payment.interestMinor
-        else -> payment.amountMinor.coerceAtLeast(0L)
-    }
-    return payment.copy(
-        principalMinor = principal,
-        interestMinor = (payment.amountMinor - principal).coerceAtLeast(0L)
-    )
-}
-
-class FinanceRepository internal constructor(context: Context, private val database: FinanceDatabase = FinanceDatabase.get(context)) {
+class FinanceRepository internal constructor(context: Context, private val database: FinanceDatabase = FinanceDatabase.get(context), private val localCipher: RecordCipher = LocalCipher()) {
     private val legacyPreferences = context.getSharedPreferences("venusta", Context.MODE_PRIVATE)
-    private val localCipher = LocalCipher()
     /** Ledger rows use a data key wrapped by the Keystore key: one Keystore call per run instead of one per row. */
     private val rowCipher = DataKeyCipher(localCipher, PreferencesKeySlot(context))
     private val ledgerStore = LedgerStore(
@@ -57,15 +37,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
     val state: StateFlow<FinanceState> = _state.asStateFlow()
     private val _syncState = MutableStateFlow(startup.sync ?: LocalSyncState())
     val syncState: StateFlow<LocalSyncState> = _syncState.asStateFlow()
-
-    /** Monthly totals of _state.value; null until the background load finishes, and while local data is locked. */
-    @Volatile private var totals: LedgerTotals? = null
-    /** False after a save that could not update the saved totals; the background check then rewrites them. */
-    @Volatile private var totalsRowsCurrent = true
-    private val totalsWorker = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "ledger-totals").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
-    }
-    private val checkQueued = AtomicBoolean(false)
 
     /** What the local change being saved replaced; written to the edit history with it. */
     private var pendingHistory: List<RecordChange> = emptyList()
@@ -112,7 +83,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
         _state.value = next
         _syncState.value = nextSync
         _localDataError.value = null
-        scheduleTotalsCheck()
     }
 
     fun reset() {
@@ -124,7 +94,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
         _state.value = emptyState
         _syncState.value = emptySync
         _localDataError.value = null
-        scheduleTotalsCheck()
     }
 
     @Synchronized
@@ -227,7 +196,7 @@ class FinanceRepository internal constructor(context: Context, private val datab
         var nextState = _state.value
         // A change still queued on this device wins until it is pushed; the push then rebases it on the server version.
         val queued = _syncState.value.pending.map { it.entityKey() }.toSet()
-        changes.filterNot { it.entityKey() in queued }.forEach { change -> nextState = merge(nextState, change) }
+        changes.filterNot { it.entityKey() in queued }.forEach { change -> nextState = mergeRemote(nextState, change) }
         nextState = normalizeFinanceState(nextState)
         val versions = _syncState.value.entityVersions.toMutableMap()
         changes.forEach { versions[it.entityKey()] = it.serverVersion }
@@ -236,105 +205,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
         persist(nextState, nextSync)
         _state.value = nextState
         _syncState.value = nextSync
-    }
-
-    private fun merge(state: FinanceState, change: SyncChange): FinanceState {
-        val delete = change.action == "DELETE"
-        return when (change.entityType) {
-                "PROFILE" -> if (delete) state else json.decodeFromJsonElement(ProfilePayload.serializer(), change.payload!!).let {
-                    state.copy(ownerName = it.ownerName, currencyCode = it.currencyCode, monthStartDay = it.monthStartDay.coerceIn(1, 31))
-                }
-                "FINANCIAL_ACCOUNT" -> {
-                    if (delete) state.copy(financialAccounts = state.financialAccounts.map {
-                        if (it.id == change.entityId) it.copy(active = false) else it
-                    }) else state.copy(financialAccounts = mergeItem(state.financialAccounts, change.entityId, false, change.payload) {
-                        json.decodeFromJsonElement(FinancialAccount.serializer(), it)
-                    })
-                }
-                "CATEGORY" -> state.copy(categories = mergeItem(state.categories, change.entityId, delete, change.payload) { json.decodeFromJsonElement(LedgerCategory.serializer(), it) })
-                "TRANSACTION" -> state.copy(transactions = mergeItem(state.transactions, change.entityId, delete, change.payload) { json.decodeFromJsonElement(Transaction.serializer(), it) })
-                "EXPENSE_SET" -> state.copy(expenseSets = mergeItem(state.expenseSets, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ExpenseSet.serializer(), it) })
-                "TRANSFER" -> state.copy(transfers = mergeItem(state.transfers, change.entityId, delete, change.payload) { json.decodeFromJsonElement(AccountTransfer.serializer(), it) })
-                "LOAN" -> state.copy(loans = mergeItem(state.loans, change.entityId, delete, change.payload) { json.decodeFromJsonElement(Loan.serializer(), it) })
-                "LOAN_PAYMENT" -> state.copy(loanPayments = mergeItem(state.loanPayments, change.entityId, delete, change.payload) { json.decodeFromJsonElement(LoanPayment.serializer(), it) })
-                "SCHEDULED_PAYMENT" -> state.copy(scheduledPayments = mergeItem(state.scheduledPayments, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ScheduledPayment.serializer(), it) })
-                "INVESTMENT" -> state.copy(investments = mergeItem(state.investments, change.entityId, delete, change.payload) { json.decodeFromJsonElement(Investment.serializer(), it) })
-                "INVESTMENT_ACCOUNT" -> state.copy(investmentAccounts = mergeItem(state.investmentAccounts, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentAccount.serializer(), it) })
-                "INVESTMENT_ENTRY" -> state.copy(investmentEntries = mergeItem(state.investmentEntries, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentEntry.serializer(), it) })
-                "INVESTMENT_VALUATION" -> state.copy(investmentValuations = mergeItem(state.investmentValuations, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentValuation.serializer(), it) })
-                "EXCHANGE_RATE" -> state.copy(exchangeRates = mergeItem(state.exchangeRates, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ExchangeRate.serializer(), it) })
-                "BALANCE_CHECK" -> state.copy(balanceChecks = mergeItem(state.balanceChecks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(BalanceCheck.serializer(), it) })
-                "MONTH_LOCK" -> state.copy(monthLocks = mergeItem(state.monthLocks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(MonthLock.serializer(), it) })
-                "BUDGET" -> {
-                    val incoming = if (delete) null else json.decodeFromJsonElement(Budget.serializer(), change.payload!!)
-                    state.copy(budgets = state.budgets.filterNot { stableId("budget:${it.category}") == change.entityId } + listOfNotNull(incoming))
-                }
-                "GROUP" -> {
-                    if (delete) state.copy(groups = state.groups.filterNot { it.id == change.entityId }) else {
-                        val incoming = json.decodeFromJsonElement(FriendGroup.serializer(), change.payload!!)
-                        val local = state.groups.firstOrNull { it.id == incoming.id }
-                        val merged = incoming.copy(
-                            members = (incoming.members + (local?.members ?: emptyList())).distinct(),
-                            memberAccounts = (incoming.memberAccounts + (local?.memberAccounts ?: emptyList())).distinctBy { it.userId },
-                            expenses = local?.expenses ?: incoming.expenses,
-                            settlements = local?.settlements ?: incoming.settlements
-                        )
-                        state.copy(groups = state.groups.filterNot { it.id == incoming.id } + merged)
-                    }
-                }
-                "GROUP_EXPENSE" -> state.copy(groups = state.groups.map { group ->
-                    if (group.id != change.scopeId) group else group.copy(expenses = mergeItem(group.expenses, change.entityId, delete, change.payload) { json.decodeFromJsonElement(SharedExpense.serializer(), it) })
-                })
-                "SETTLEMENT" -> state.copy(groups = state.groups.map { group ->
-                    if (group.id != change.scopeId) group else group.copy(settlements = mergeItem(group.settlements, change.entityId, delete, change.payload) { json.decodeFromJsonElement(Settlement.serializer(), it) })
-                })
-                "GROUP_MEMBER" -> {
-                    val member = json.decodeFromJsonElement(GroupMemberPayload.serializer(), change.payload!!)
-                    if (delete) {
-                        state.copy(groups = state.groups.map {
-                            if (it.id == change.scopeId) it.copy(
-                                members = it.members.filterNot { name -> name == member.displayName },
-                                memberAccounts = it.memberAccounts.filterNot { account -> account.userId == member.userId }
-                            ) else it
-                        })
-                    } else {
-                        val account = GroupMemberAccount(member.userId, member.username, member.displayName)
-                        state.copy(groups = state.groups.map {
-                            if (it.id == change.scopeId) it.copy(
-                                members = (it.members + member.displayName).distinct(),
-                                memberAccounts = (it.memberAccounts.filterNot { existing -> existing.userId == member.userId } + account).distinctBy { existing -> existing.userId }
-                            ) else it
-                        })
-                    }
-                }
-                else -> error("Unsupported synchronized entity type: ${change.entityType}")
-            }
-    }
-
-    private inline fun <reified T : Any> mergeItem(items: List<T>, id: String, delete: Boolean, payload: JsonElement?, decode: (JsonElement) -> T): List<T> {
-        val kept = items.filterNot { itemId(it) == id }
-        return if (delete || payload == null) kept else listOf(decode(payload)) + kept
-    }
-
-    private fun itemId(item: Any): String = when (item) {
-        is Transaction -> item.id
-        is FinancialAccount -> item.id
-        is LedgerCategory -> item.id
-        is ExpenseSet -> item.id
-        is AccountTransfer -> item.id
-        is Loan -> item.id
-        is LoanPayment -> item.id
-        is ScheduledPayment -> item.id
-        is Investment -> item.id
-        is InvestmentAccount -> item.id
-        is InvestmentEntry -> item.id
-        is InvestmentValuation -> item.id
-        is SharedExpense -> item.id
-        is Settlement -> item.id
-        is ExchangeRate -> item.id
-        is BalanceCheck -> item.id
-        is MonthLock -> item.id
-        else -> error("no sync ID for ${item::class.simpleName}")
     }
 
     private fun saveSync(next: LocalSyncState) {
@@ -360,20 +230,17 @@ class FinanceRepository internal constructor(context: Context, private val datab
 
     @Synchronized
     private fun persist(state: FinanceState, sync: LocalSyncState, afterWrite: () -> Unit = {}) {
-        val nextTotals = runBlocking {
+        runBlocking {
             withContext(Dispatchers.IO) {
-                ledgerStore.inTransaction { writeLedger(state, sync).also { afterWrite() } }
+                ledgerStore.inTransaction { writeLedger(state, sync); afterWrite() }
             }
         }
-        rememberSaved(state, sync, nextTotals)
+        // Only after the transaction committed.
+        if (storage == LedgerStorage.ROWS) lastSaved = StoredLedger(state, sync)
     }
 
-    /**
-     * Writes the ledger inside the caller's LedgerStore transaction: changed rows and their monthly totals, or the
-     * old block for this run. Returns the totals for [state], or null when there were none to update.
-     * Call it before _state.value changes: the totals are updated from _state.value to [state].
-     */
-    private fun writeLedger(state: FinanceState, sync: LocalSyncState): LedgerTotals? {
+    /** Writes the changed rows, or the old block for this run, inside the caller's LedgerStore transaction. */
+    private fun writeLedger(state: FinanceState, sync: LocalSyncState) {
         when (storage) {
             LedgerStorage.ROWS -> ledgerStore.save(lastSaved, StoredLedger(state, sync))
             LedgerStorage.SNAPSHOT -> database.snapshots().save(encryptedSnapshot(state, sync))
@@ -381,79 +248,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
         // M-08: the earlier versions of what a local edit replaced, in the same transaction as the edit.
         pendingHistory.takeIf { it.isNotEmpty() }?.let { ledgerStore.saveHistory(it, System.currentTimeMillis()) }
         pendingHistory = emptyList()
-        // Totals are derived data: an overflow in them must never block saving the records. The check rebuilds them.
-        val update = try {
-            totals?.update(_state.value, state)
-        } catch (_: ArithmeticException) {
-            null
-        } ?: return null
-        if (storage == LedgerStorage.ROWS) ledgerStore.saveTotals(update.change)
-        return update.totals
-    }
-
-    /** Call only after the transaction that wrote [state] and [sync] committed. */
-    private fun rememberSaved(state: FinanceState, sync: LocalSyncState, nextTotals: LedgerTotals?) {
-        if (storage == LedgerStorage.ROWS) lastSaved = StoredLedger(state, sync)
-        totals = nextTotals
-        if (nextTotals == null) {
-            totalsRowsCurrent = false
-            scheduleTotalsCheck()
-        }
-    }
-
-    /** Queues one background check; a check already waiting covers later saves too. */
-    private fun scheduleTotalsCheck() {
-        if (checkQueued.compareAndSet(false, true)) totalsWorker.execute {
-            checkQueued.set(false)
-            checkTotals()
-        }
-    }
-
-    /** Uses the saved totals at once, when they belong to the state loaded at start. [checkTotals] then verifies them. */
-    private fun loadTotals() {
-        if (storage != LedgerStorage.ROWS || _localDataError.value != null) return
-        val loaded = _state.value
-        val saved = runCatching { ledgerStore.loadTotals() }.getOrNull() ?: return
-        val restored = runCatching { LedgerTotals.restore(loaded, saved) }.getOrNull() ?: return
-        synchronized(this) {
-            if (_state.value === loaded && totalsRowsCurrent && totals == null) totals = restored
-        }
-    }
-
-    /**
-     * Rebuilds the totals from every record, off the main thread, and replaces the saved totals when they differ
-     * (ADR 0010: at start, a full rebuild checks the totals). Retries when a save changed the state meanwhile.
-     */
-    private fun checkTotals() {
-        repeat(TOTALS_CHECK_ATTEMPTS) {
-            if (_localDataError.value != null) return
-            val state = _state.value
-            val rebuilt = try {
-                LedgerTotals.rebuild(state)
-            } catch (error: Exception) {
-                Log.w(TAG, "Monthly totals could not be built: ${error.javaClass.simpleName}")
-                return
-            }
-            synchronized(this) {
-                if (_state.value !== state || _localDataError.value != null) return@synchronized
-                val current = totals
-                if (current == null || !current.sameTotals(rebuilt) || !totalsRowsCurrent) {
-                    if (current != null && !current.sameTotals(rebuilt)) Log.w(TAG, "Monthly totals differed from the records and were rebuilt")
-                    if (storage == LedgerStorage.ROWS) {
-                        try {
-                            runBlocking(Dispatchers.IO) { ledgerStore.replaceTotals(rebuilt.months()) }
-                            totalsRowsCurrent = true
-                        } catch (error: Exception) {
-                            Log.w(TAG, "Monthly totals were not saved: ${error.javaClass.simpleName}")
-                        }
-                    } else {
-                        totalsRowsCurrent = true
-                    }
-                }
-                totals = rebuilt
-                return
-            }
-        }
     }
 
     /**
@@ -534,117 +328,11 @@ class FinanceRepository internal constructor(context: Context, private val datab
     private fun decodeFinanceJson(raw: String): FinanceState = runCatching { json.decodeFromString<FinanceState>(raw) }
         .getOrElse { throw IllegalStateException("Local finance data is unreadable. It was not replaced or erased.", it) }
 
-    /**
-     * Upgrades legacy name-based account references to stable IDs. Unknown legacy
-     * names are preserved as user accounts instead of losing their ledger history.
-     */
-    private fun normalizeFinanceState(source: FinanceState): FinanceState {
-        require(source.schemaVersion in 1..3) { "Unsupported finance schema version ${source.schemaVersion}" }
-        val accounts = linkedMapOf<String, FinancialAccount>()
-        source.financialAccounts.forEach { accounts[it.id] = it }
-        if (accounts.isEmpty()) FinanceState.defaultFinancialAccounts.forEach { accounts[it.id] = it }
-
-        val byName = accounts.values.associateBy { it.name.trim().lowercase() }.toMutableMap()
-        fun inferType(name: String): FinancialAccountType = when {
-            name.contains("cash", true) -> FinancialAccountType.CASH
-            name.contains("saving", true) -> FinancialAccountType.SAVINGS
-            name.contains("credit", true) || name.contains("card", true) -> FinancialAccountType.CREDIT_CARD
-            name.contains("wallet", true) -> FinancialAccountType.DIGITAL_WALLET
-            name.contains("bank", true) || name.contains("current", true) || name.contains("checking", true) -> FinancialAccountType.BANK
-            else -> FinancialAccountType.OTHER
-        }
-        fun resolve(reference: String): String {
-            val clean = reference.trim()
-            if (clean.isBlank()) return DEFAULT_BANK_ACCOUNT_ID
-            if (accounts.containsKey(clean)) return clean
-            byName[clean.lowercase()]?.let { return it.id }
-            val incomingId = runCatching { UUID.fromString(clean).toString() }.getOrNull()
-            val id = incomingId ?: stableId("financial-account:$clean")
-            val defaultName = FinanceState.defaultFinancialAccounts.firstOrNull { it.id == id }?.name
-            val created = FinancialAccount(id, defaultName ?: if (incomingId != null) "Synced account" else clean.take(80), inferType(defaultName ?: clean))
-            accounts[id] = created
-            byName[clean.lowercase()] = created
-            return id
-        }
-        fun resolveShared(reference: String): String {
-            val clean = reference.trim()
-            if (clean.isBlank()) return DEFAULT_BANK_ACCOUNT_ID
-            if (accounts.containsKey(clean)) return clean
-            return byName[clean.lowercase()]?.id ?: clean
-        }
-        fun completedOccurrences(payment: ScheduledPayment): List<Long> {
-            if (payment.completedDueEpochDays.isNotEmpty() || payment.lastCompletedDueEpochDay == null) {
-                return payment.completedDueEpochDays.distinct().sorted()
-            }
-            val start = LocalDate.ofEpochDay(payment.startEpochDay)
-            val cutoff = payment.lastCompletedDueEpochDay
-            return buildList {
-                for (occurrence in 0 until 20_000) {
-                    val multiplier = payment.intervalCount.toLong() * occurrence
-                    val due = when (payment.intervalUnit) {
-                        ScheduleIntervalUnit.DAYS -> start.plusDays(multiplier)
-                        ScheduleIntervalUnit.WEEKS -> start.plusWeeks(multiplier)
-                        ScheduleIntervalUnit.MONTHS -> start.plusMonths(multiplier)
-                        ScheduleIntervalUnit.YEARS -> start.plusYears(multiplier)
-                    }.toEpochDay()
-                    if (due > cutoff) break
-                    add(due)
-                }
-            }
-        }
-
-        return source.copy(
-            schemaVersion = 3,
-            categories = (source.categories + FinanceState.defaultCategories).distinctBy { "${it.type}:${it.name.trim().lowercase()}" },
-            transactions = source.transactions.map { transaction ->
-                val cleanLines = transaction.lineItems.mapNotNull { line ->
-                    val description = line.description.trim().take(160)
-                    val category = line.category.trim().take(80)
-                    if (description.isBlank() || category.isBlank() || line.amountMinor <= 0) null
-                    else line.copy(description = description, category = category)
-                }.take(200)
-                transaction.copy(
-                    account = resolve(transaction.account),
-                    lineItems = cleanLines.takeIf { it.size == transaction.lineItems.size && it.sumOf { line -> line.amountMinor } == transaction.amountMinor }.orEmpty(),
-                    minuteOfDay = transaction.minuteOfDay?.takeIf { it in 0..1439 },
-                    paymentMethod = transaction.paymentMethod.trim().take(80)
-                )
-            },
-            transfers = source.transfers.map { it.copy(fromAccount = resolve(it.fromAccount), toAccount = resolve(it.toAccount)) },
-            // A friend's group entry may carry their owner-scoped account UUID.
-            // Keep unknown shared references out of this user's private account catalogue.
-            groups = source.groups.map { group -> group.copy(expenses = group.expenses.map { it.copy(account = resolveShared(it.account)) }) },
-            loans = source.loans.map { it.copy(account = resolve(it.account)) },
-            loanPayments = source.loanPayments.map { payment ->
-                // The payment total is canonical. Earlier builds could persist a
-                // one-cent component mismatch after independently rounding principal
-                // and interest. Preserve a valid principal and derive the exact
-                // interest remainder so every downstream calculation balances.
-                balanceLoanPaymentComponents(payment).copy(account = resolve(payment.account))
-            },
-            scheduledPayments = source.scheduledPayments.map { payment ->
-                val completed = completedOccurrences(payment)
-                payment.copy(account = resolve(payment.account), completedDueEpochDays = completed, lastCompletedDueEpochDay = completed.maxOrNull())
-            },
-            investmentEntries = source.investmentEntries.map { entry ->
-                entry.copy(personalAccountId = entry.personalAccountId?.let(::resolve))
-            },
-            financialAccounts = accounts.values.toList()
-        )
-    }
     private fun decodeSync(raw: String): LocalSyncState = runCatching { json.decodeFromString<LocalSyncState>(raw) }
         .getOrElse { throw IllegalStateException("Local sync queue is unreadable. It was not replaced or erased.", it) }
 
-    // Last in the class body, so the worker never sees a field that is not set yet.
-    init {
-        totalsWorker.execute(::loadTotals)
-        scheduleTotalsCheck()
-    }
-
     companion object {
-        private const val TAG = "FinanceRepository"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-        private const val TOTALS_CHECK_ATTEMPTS = 3
         @Volatile private var instance: FinanceRepository? = null
         fun get(context: Context): FinanceRepository = instance ?: synchronized(this) {
             instance ?: FinanceRepository(context.applicationContext).also { instance = it }
@@ -700,13 +388,3 @@ private class Startup(
 
 internal fun PendingOperation.entityKey(): String = "$scopeType:$scopeId:$entityType:$entityId"
 private fun SyncChange.entityKey(): String = "$scopeType:$scopeId:$entityType:$entityId"
-
-@kotlinx.serialization.Serializable data class ProfilePayload(val ownerName: String, val currencyCode: String, val monthStartDay: Int = 1)
-@kotlinx.serialization.Serializable data class GroupMemberPayload(val userId: String, val username: String = "", val displayName: String)
-
-/**
- * The server sends its copy in the order of the last change. A group that changed after its expenses comes later than
- * they do, so groups go first; everything else keeps the server's order.
- */
-internal fun snapshotOrder(records: List<SyncChange>): List<SyncChange> =
-    records.sortedWith(compareBy({ if (it.entityType == "GROUP" && it.action != "DELETE") 0 else 1 }, { it.serverSeq }))

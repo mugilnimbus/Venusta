@@ -32,7 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.venusta.app.ReportLine
+import com.venusta.app.ledger.money
+import com.venusta.app.reports.ReportLine
 import com.venusta.app.ui.theme.ExpenseRed
 import java.time.format.DateTimeFormatter
 

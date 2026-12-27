@@ -4,14 +4,20 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.venusta.app.data.*
+import com.venusta.app.assistant.matches
+import com.venusta.app.data.AppBaseTheme
+import com.venusta.app.data.AppColorTheme
+import com.venusta.app.data.FinanceRepository
+import com.venusta.app.data.Transaction
+import com.venusta.app.data.TransactionType
+import com.venusta.app.ledger.groupBalances
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * Uses the whole app the way a person does: every test opens the real screens, saves through the real forms and

@@ -1,12 +1,15 @@
 package com.venusta.app.data
 
 import androidx.room.Room
+import com.venusta.app.ledger.RecordChange
+import java.time.LocalDate
+import java.util.Base64
+import kotlin.random.Random
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -18,18 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.security.SecureRandom
-import java.time.LocalDate
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
-import kotlin.random.Random
 
-/**
- * Tests for the one-row-per-record ledger storage (slice 2 contract, acceptance items 1-8).
- * Real Room (in-memory, Robolectric), a real JVM AES-GCM cipher, and an in-memory attachment folder.
- */
+/** The encrypted ledger storage, one row per record: real Room in memory, a real AES-GCM cipher, and attachments in memory. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LedgerStoreTest {
@@ -53,11 +46,7 @@ class LedgerStoreTest {
         database.close()
     }
 
-    // ---------------------------------------------------------------- 1. Round trip
-
-    @Test
-    fun test_realistic_ledger_round_trips_exactly_with_list_order() {
-        // Contract acceptance 1: every record kind, several groups, attachments, pending/held/entityVersions round-trip, order included.
+    @Test fun `realistic ledger round trips exactly with list order`() {
         val saved = realisticLedger()
 
         store.save(null, saved)
@@ -72,9 +61,7 @@ class LedgerStoreTest {
         assertEquals("expected the whole StoredLedger to be equal", saved, loaded)
     }
 
-    @Test
-    fun test_emptied_lists_load_as_empty_not_as_defaults() {
-        // Contract acceptance 1 + Rows: a list with no rows must load as empty (not the FinanceState defaults), and load() is not null.
+    @Test fun `emptied lists load as empty not as defaults`() {
         val before = realisticLedger()
         store.save(null, before)
         val emptied = StoredLedger(
@@ -98,9 +85,8 @@ class LedgerStoreTest {
         assertTrue("expected no attachment files left, actual ${files.list()}", files.list().isEmpty())
     }
 
-    @Test
-    fun test_records_of_different_kinds_with_the_same_id_do_not_overwrite_each_other() {
-        // Contract Rows: recordKey is unique across kinds (kind + ids); attachment file names hash (kind, record ID, attachment ID).
+    @Test fun `records of different kinds with the same id do not overwrite each other`() {
+        // RecordKey is unique across kinds (kind + ids); attachment file names hash (kind, record ID, attachment ID).
         val sharedId = "rec-0001"
         val bytesTx = Random(11).nextBytes(3_000)
         val bytesEntry = Random(12).nextBytes(4_000)
@@ -130,11 +116,7 @@ class LedgerStoreTest {
         assertArrayEquals("expected the investment entry to keep its own attachment bytes", bytesEntry, Base64.getDecoder().decode(loadedEntry.base64Data))
     }
 
-    // ---------------------------------------------------------------- 2-3. Rows written
-
-    @Test
-    fun test_adding_one_transaction_to_10000_writes_exactly_one_row() {
-        // Contract acceptance 2: adding one transaction to 10,000 writes 1 record row and no settings row (settings unchanged).
+    @Test fun `adding one transaction to 10000 writes exactly one row`() {
         val before = StoredLedger(FinanceState(transactions = manyTransactions(10_000)), LocalSyncState(cursor = 7))
         store.save(null, before)
         val rowsBefore = count("ledger_records")
@@ -150,9 +132,7 @@ class LedgerStoreTest {
         assertEquals("expected the new transaction first and the rest in order", after, store.load())
     }
 
-    @Test
-    fun test_appending_at_the_end_of_a_list_writes_exactly_one_row() {
-        // Contract acceptance 3: an append (loanPayments + planned) writes 1 row.
+    @Test fun `appending at the end of a list writes exactly one row`() {
         val payments = List(50) { loanPayment(it) }
         val before = StoredLedger(FinanceState(loans = listOf(loan("loan-1")), loanPayments = payments), LocalSyncState())
         store.save(null, before)
@@ -165,9 +145,7 @@ class LedgerStoreTest {
         assertEquals("expected the appended payment last", after, store.load())
     }
 
-    @Test
-    fun test_editing_a_transaction_from_years_ago_writes_exactly_one_row() {
-        // Contract acceptance 3: editing one old transaction (moved to the front) writes 1 row.
+    @Test fun `editing a transaction from years ago writes exactly one row`() {
         val before = StoredLedger(FinanceState(transactions = manyTransactions(10_000)), LocalSyncState())
         store.save(null, before)
         val oldest = before.finance.transactions.last()
@@ -182,9 +160,7 @@ class LedgerStoreTest {
         assertEquals("expected the edited transaction first, the rest unchanged", after, store.load())
     }
 
-    @Test
-    fun test_deleting_one_transaction_deletes_exactly_one_row() {
-        // Contract acceptance 3: deleting one record deletes 1 row and writes none.
+    @Test fun `deleting one transaction deletes exactly one row`() {
         val before = StoredLedger(FinanceState(transactions = manyTransactions(10_000)), LocalSyncState())
         store.save(null, before)
         val removed = before.finance.transactions[4_321]
@@ -197,9 +173,8 @@ class LedgerStoreTest {
         assertEquals("expected the list without the deleted record, order kept", after, store.load())
     }
 
-    @Test
-    fun test_settings_change_writes_only_the_settings_row() {
-        // Contract Diff + acceptance 2: settings rows are written only when they change; a settings change writes exactly that row.
+    @Test fun `settings change writes only the settings row`() {
+        // Settings rows are written only when they change; a settings change writes exactly that row.
         val before = realisticLedger()
         store.save(null, before)
         val recordsBefore = dump("ledger_records")
@@ -217,9 +192,7 @@ class LedgerStoreTest {
         assertEquals("expected the new settings to load", after, store.load())
     }
 
-    @Test
-    fun test_sync_only_change_writes_exactly_one_sync_row() {
-        // Contract acceptance 2 + Order: adding one pending operation (finance object unchanged) writes 1 sync row.
+    @Test fun `sync only change writes exactly one sync row`() {
         val before = realisticLedger()
         store.save(null, before)
         val recordsBefore = dump("ledger_records")
@@ -235,9 +208,8 @@ class LedgerStoreTest {
         assertEquals("expected the new pending operation last in the outbox", after, store.load())
     }
 
-    @Test
-    fun test_saving_an_unchanged_ledger_writes_nothing() {
-        // Contract Diff: compare plaintext JSON, never ciphertexts; an equal state writes 0 rows and 0 files.
+    @Test fun `saving an unchanged ledger writes nothing`() {
+        // Compare plaintext JSON, never ciphertexts; an equal state writes 0 rows and 0 files.
         val before = realisticLedger()
         store.save(null, before)
         val allBefore = dumpAll()
@@ -249,11 +221,8 @@ class LedgerStoreTest {
         assertEquals("expected every row byte-identical", allBefore, dumpAll())
     }
 
-    // ---------------------------------------------------------------- Order
-
-    @Test
-    fun test_order_survives_64_mixed_front_adds_appends_edits_and_deletes() {
-        // Contract Order: load() rebuilds every list (records, group expenses, pending, held) exactly after each mixed change.
+    @Test fun `order survives 64 mixed front adds appends edits and deletes`() {
+        // Load() rebuilds every list (records, group expenses, pending, held) exactly after each mixed change.
         var current = smallLedger()
         var writer = LedgerStore(database, cipher, files)
         writer.save(null, current)
@@ -306,9 +275,8 @@ class LedgerStoreTest {
         }
     }
 
-    @Test
-    fun test_order_survives_300_repeated_front_adds_and_end_appends() {
-        // Contract Order: positions must not run out or collide after many adds at the same end (renumber if needed).
+    @Test fun `order survives 300 repeated front adds and end appends`() {
+        // Positions must not run out or collide after many adds at the same end (renumber if needed).
         var current = smallLedger()
         store.save(null, current)
 
@@ -331,11 +299,7 @@ class LedgerStoreTest {
         assertEquals("after 300 adds: expected load() to equal the in-memory state", current, LedgerStore(database, cipher, files).load())
     }
 
-    // ---------------------------------------------------------------- 4. Attachments
-
-    @Test
-    fun test_five_megabyte_attachment_round_trips_byte_for_byte() {
-        // Contract acceptance 4: a 5 MB attachment round-trips byte for byte.
+    @Test fun `five megabyte attachment round trips byte for byte`() {
         val bytes = Random(5).nextBytes(5 * 1024 * 1024)
         val saved = StoredLedger(FinanceState(transactions = listOf(transaction("tx-big", attachments = listOf(attachment("att-big", bytes))))), LocalSyncState())
 
@@ -348,9 +312,7 @@ class LedgerStoreTest {
         assertEquals("expected the whole ledger equal", saved, loaded)
     }
 
-    @Test
-    fun test_no_row_is_larger_than_512_kb_with_a_five_megabyte_attachment() {
-        // Contract acceptance 4: attachment bytes are never inside a row; no row is above 512 KB.
+    @Test fun `no row is larger than 512 kb with a five megabyte attachment`() {
         val bytes = Random(6).nextBytes(5 * 1024 * 1024)
         val base = realisticLedger()
         val saved = base.copy(finance = base.finance.copy(transactions = listOf(transaction("tx-big", attachments = listOf(attachment("att-big", bytes)))) + base.finance.transactions))
@@ -373,9 +335,7 @@ class LedgerStoreTest {
         assertEquals("expected $attachmentCount attachment files, actual ${files.list().size}", attachmentCount, files.list().size)
     }
 
-    @Test
-    fun test_removed_attachment_file_is_deleted_after_save() {
-        // Contract acceptance 4: a removed attachment's file is deleted after the save; the record row stays.
+    @Test fun `removed attachment file is deleted after save`() {
         val withFile = transaction("tx-receipt", attachments = listOf(attachment("att-r", Random(7).nextBytes(20_000))))
         val before = StoredLedger(FinanceState(transactions = listOf(withFile, transaction("tx-other"))), LocalSyncState())
         store.save(null, before)
@@ -389,9 +349,8 @@ class LedgerStoreTest {
         assertEquals("expected the transaction kept without its attachment", after, store.load())
     }
 
-    @Test
-    fun test_unchanged_attachment_is_not_rewritten_when_its_record_is_edited() {
-        // Contract Rows: each attachment is written once to its own file; editing the record's note writes no file.
+    @Test fun `unchanged attachment is not rewritten when its record is edited`() {
+        // Each attachment is written once to its own file; editing the record's note writes no file.
         val withFile = transaction("tx-receipt", attachments = listOf(attachment("att-r", Random(8).nextBytes(30_000))))
         val before = StoredLedger(FinanceState(transactions = listOf(transaction("tx-other"), withFile)), LocalSyncState())
         val first = store.save(null, before)
@@ -408,11 +367,7 @@ class LedgerStoreTest {
         assertEquals("expected the edited record with its attachment", after, store.load())
     }
 
-    // ---------------------------------------------------------------- 6. Unreadable data
-
-    @Test
-    fun test_missing_attachment_file_makes_load_throw_and_overwrites_nothing() {
-        // Contract acceptance 6: a referenced file that is missing makes load() throw LedgerStoreException; it never drops the attachment.
+    @Test fun `missing attachment file makes load throw and overwrites nothing`() {
         val saved = StoredLedger(FinanceState(transactions = listOf(transaction("tx-r", attachments = listOf(attachment("att-r", Random(9).nextBytes(10_000)))))), LocalSyncState())
         store.save(null, saved)
         val rowsBefore = dumpAll()
@@ -427,9 +382,7 @@ class LedgerStoreTest {
         assertEquals("expected the ledger to load in full once the file is back", saved, store.load())
     }
 
-    @Test
-    fun test_tampered_record_ciphertext_makes_load_throw_and_overwrites_nothing() {
-        // Contract acceptance 6: an undecryptable row makes load() throw LedgerStoreException; never a partial ledger.
+    @Test fun `tampered record ciphertext makes load throw and overwrites nothing`() {
         store.save(null, realisticLedger())
         val key = scalarString("SELECT recordKey FROM ledger_records ORDER BY recordKey LIMIT 1")
         val original = scalarString("SELECT ciphertext FROM ledger_records WHERE recordKey = '${key.replace("'", "''")}'")
@@ -443,11 +396,7 @@ class LedgerStoreTest {
         assertEquals("expected every row unchanged after the failed load", rowsBefore, dumpAll())
     }
 
-    // ---------------------------------------------------------------- 7. Failed saves
-
-    @Test
-    fun test_cipher_failure_during_save_leaves_every_row_as_before() {
-        // Contract acceptance 7: a save that throws changes no row (rollback); the previous ledger still loads.
+    @Test fun `cipher failure during save leaves every row as before`() {
         val before = realisticLedger()
         store.save(null, before)
         val rowsBefore = dumpAll()
@@ -466,9 +415,7 @@ class LedgerStoreTest {
         assertEquals("expected the previous ledger to load", before, LedgerStore(database, cipher, files).load())
     }
 
-    @Test
-    fun test_exception_after_save_inside_the_transaction_rolls_back_every_row() {
-        // Contract acceptance 7 + inTransaction: an exception later in the same transaction undoes the save; a retry still works.
+    @Test fun `exception after save inside the transaction rolls back every row`() {
         val before = realisticLedger()
         store.save(null, before)
         val rowsBefore = dumpAll()
@@ -491,11 +438,7 @@ class LedgerStoreTest {
         assertEquals("expected a retried save to land in full", after, LedgerStore(database, cipher, files).load())
     }
 
-    // ---------------------------------------------------------------- 5. One-time move
-
-    @Test
-    fun test_move_from_snapshot_deletes_the_block_and_loads_the_moved_ledger() {
-        // Contract acceptance 5: the move succeeds, deletes app_snapshot, and a second start loads the rows (load() non-null).
+    @Test fun `move from snapshot deletes the block and loads the moved ledger`() {
         val decoded = realisticLedger()
         database.snapshots().save(snapshotRow(decoded))
         assertNull("expected load() null before the move, so the app moves once", store.load())
@@ -509,9 +452,7 @@ class LedgerStoreTest {
         assertEquals("expected the moved ledger to equal the decoded block", decoded, secondStart)
     }
 
-    @Test
-    fun test_move_with_failing_cipher_keeps_the_block_and_leaves_no_rows_or_files() {
-        // Contract acceptance 5 + move step 3-4: anything throws -> Kept, app_snapshot untouched, no new rows, written files deleted.
+    @Test fun `move with failing cipher keeps the block and leaves no rows or files`() {
         val decoded = realisticLedger()
         val row = snapshotRow(decoded)
         database.snapshots().save(row)
@@ -526,9 +467,7 @@ class LedgerStoreTest {
         assertNull("expected load() null so the next start tries the move again", store.load())
     }
 
-    @Test
-    fun test_move_with_read_back_mismatch_keeps_the_block_and_leaves_no_rows_or_files() {
-        // Contract acceptance 5 + move step 2-4: a read-back that differs from the decoded block -> Kept, nothing new stays.
+    @Test fun `move with read back mismatch keeps the block and leaves no rows or files`() {
         val decoded = realisticLedger()
         val row = snapshotRow(decoded)
         database.snapshots().save(row)
@@ -542,11 +481,8 @@ class LedgerStoreTest {
         assertTrue("expected no attachment file left after a failed move, actual ${files.list()}", files.list().isEmpty())
     }
 
-    // ---------------------------------------------------------------- 8. Migration 5 -> 6 -> 7
-
-    @Test
-    fun test_history_keeps_earlier_versions_newest_first_and_encrypted() {
-        val first = com.venusta.app.RecordChange("TRANSACTION", "SELF", "tx-1", "{\"amountMinor\":1}", "{\"amountMinor\":2}")
+    @Test fun `history keeps earlier versions newest first and encrypted`() {
+        val first = RecordChange("TRANSACTION", "SELF", "tx-1", "{\"amountMinor\":1}", "{\"amountMinor\":2}")
         val second = first.copy(before = first.after, after = null)
         store.saveHistory(listOf(first), 1_000)
         store.saveHistory(listOf(second, first.copy(id = "tx-new", before = null)), 2_000)
@@ -558,9 +494,7 @@ class LedgerStoreTest {
         assertTrue(store.history("TRANSACTION", "SELF", "tx-1").isEmpty())
     }
 
-    @Test
-    fun test_migration_5_to_8_keeps_the_app_snapshot_row_and_adds_the_record_totals_and_history_tables() {
-        // Contract acceptance 8: a version 5 database with an app_snapshot row opens at the current version (7) and keeps the row.
+    @Test fun `migration from 5 keeps the app snapshot row and adds the record and history tables`() {
         val context = RuntimeEnvironment.getApplication()
         resetDatabaseSingleton()
         val path = context.getDatabasePath("venusta.db")
@@ -584,11 +518,10 @@ class LedgerStoreTest {
             val tables = migrated.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { c ->
                 buildSet { while (c.moveToNext()) add(c.getString(0)) }
             }
-            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "ledger_totals", "record_history")) {
+            for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "record_history")) {
                 assertTrue("expected table $table after migration, actual $tables", table in tables)
             }
-            assertEquals("expected database version 8", 8, migrated.openHelper.readableDatabase.version)
-            assertNull("expected no saved totals yet, so the app builds them", LedgerStore(migrated, cipher, files).loadTotals())
+            assertEquals("expected database version 9", 9, migrated.openHelper.readableDatabase.version)
             assertNull("expected no ledger rows yet, so the app runs the move", LedgerStore(migrated, cipher, files).load())
         } finally {
             migrated.close()
@@ -607,67 +540,8 @@ class LedgerStoreTest {
         failure?.let { throw it }
     }
 
-    // ---------------------------------------------------------------- Monthly totals rows (slice 3)
-
-    @Test
-    fun test_totals_round_trip_and_an_edit_writes_only_the_changed_account_months() {
-        val before = com.venusta.app.mixedLedgerState()
-        val totals = com.venusta.app.LedgerTotals.rebuild(before)
-        assertEquals(totals.months().size, store.replaceTotals(totals.months()))
-        assertEquals(totals.months().toSet(), store.loadTotals()!!.toSet())
-
-        val edited = before.transactions.first { it.id == "t-food" }.copy(amountMinor = 2_222, account = "Cash", category = "Transport", epochDay = com.venusta.app.fixtureDay(1, 20))
-        val after = before.copy(transactions = listOf(edited) + before.transactions.filterNot { it.id == "t-food" })
-        val update = totals.update(before, after)
-        val keysBefore = database.ledgerRows().allTotals().associate { it.totalsKey to it.ciphertext }
-        store.saveTotals(update.change)
-        val keysAfter = database.ledgerRows().allTotals().associate { it.totalsKey to it.ciphertext }
-        val touched = (keysBefore.keys + keysAfter.keys).count { keysBefore[it] != keysAfter[it] }
-        assertTrue("expected at most four totals rows written or deleted, actual $touched", touched in 1..4)
-        assertEquals(update.totals.months().toSet(), store.loadTotals()!!.toSet())
-    }
-
-    @Test
-    fun test_totals_rows_reveal_no_account_name_or_amount() {
-        val state = com.venusta.app.mixedLedgerState()
-        store.replaceTotals(com.venusta.app.LedgerTotals.rebuild(state).months())
-        database.ledgerRows().allTotals().forEach { row ->
-            assertTrue("totals key is a hash: ${row.totalsKey}", row.totalsKey.matches(Regex("t:[0-9a-f]{32}")))
-            assertFalse("ciphertext holds no plaintext JSON", row.ciphertext.contains("days"))
-        }
-    }
-
-    @Test
-    fun test_unreadable_totals_load_as_null_so_the_app_rebuilds_them_and_the_ledger_still_loads() {
-        val ledger = realisticLedger()
-        store.save(null, ledger)
-        store.replaceTotals(com.venusta.app.LedgerTotals.rebuild(ledger.finance).months())
-        database.ledgerRows().upsertTotals(listOf(LedgerTotalsRow("t:broken", "not a ciphertext")))
-        assertNull(store.loadTotals())
-        assertEquals(ledger, store.load())
-    }
-
-    @Test
-    fun test_a_failed_transaction_rolls_back_the_totals_rows_with_the_records() {
-        val before = com.venusta.app.mixedLedgerState()
-        val totals = com.venusta.app.LedgerTotals.rebuild(before)
-        store.replaceTotals(totals.months())
-        val rowsBefore = database.ledgerRows().allTotals().toSet()
-        val after = before.copy(transactions = before.transactions.drop(1))
-        assertThrows(IllegalStateException::class.java) {
-            store.inTransaction {
-                store.saveTotals(totals.update(before, after).change)
-                throw IllegalStateException("injected failure after the totals were written")
-            }
-        }
-        assertEquals(rowsBefore, database.ledgerRows().allTotals().toSet())
-    }
-
-    // ---------------------------------------------------------------- Safety: no plaintext in keys or file names
-
-    @Test
-    fun test_keys_file_names_and_ciphertexts_reveal_no_typed_text_or_amounts() {
-        // Contract Rows + Errors and safety: no plaintext ledger data in a key, listKey, file name, or ciphertext.
+    @Test fun `keys file names and ciphertexts reveal no typed text or amounts`() {
+        // No plaintext ledger data in a key, listKey, file name, or ciphertext.
         val markers = listOf("MARKERNOTEQX", "MARKERCATQX", "MARKERGROUPQX", "MARKERFILEQX", "MARKERPERSONQX", "987654321")
         val finance = FinanceState(
             transactions = listOf(transaction("tx-m", amountMinor = 987_654_321, category = "MARKERCATQX", note = "MARKERNOTEQX",
@@ -696,10 +570,7 @@ class LedgerStoreTest {
         }
     }
 
-    // ---------------------------------------------------------------- Large values (added by the slice owner)
-
-    @Test
-    fun test_pending_operation_carrying_a_five_megabyte_attachment_round_trips_and_no_row_exceeds_512_kb() {
+    @Test fun `pending operation carrying a five megabyte attachment round trips and no row exceeds 512 kb`() {
         // Decision "Large values": an initial-upload operation whose payloadJson holds a whole entity with attachment base64.
         val bytes = Random(14).nextBytes(5 * 1024 * 1024)
         val entity = transaction("tx-upload", attachments = listOf(attachment("att-upload", bytes)))
@@ -723,8 +594,7 @@ class LedgerStoreTest {
         assertEquals("expected 2 attachments + 2 large-value files, actual ${files.list().size}", 4, files.list().size)
     }
 
-    @Test
-    fun test_rewriting_or_removing_a_large_operation_replaces_its_file_and_leaves_no_orphan() {
+    @Test fun `rewriting or removing a large operation replaces its file and leaves no orphan`() {
         // Decision "Large values": a rewrite writes a new file (never over the committed one) and deletes the old after commit.
         val bigPayload = "{\"blob\":\"" + "x".repeat(400 * 1024) + "\"}"
         val first = StoredLedger(FinanceState(), LocalSyncState(pending = listOf(op(1, "TRANSACTION", "tx-1").copy(payloadJson = bigPayload))))
@@ -745,8 +615,7 @@ class LedgerStoreTest {
         assertEquals("expected the empty outbox to load", third, store.load())
     }
 
-    @Test
-    fun test_failed_save_deletes_the_files_it_wrote_and_keeps_committed_files() {
+    @Test fun `failed save deletes the files it wrote and keeps committed files`() {
         // Decision: a failed save deletes the files it wrote that no committed row refers to; committed files stay.
         val before = StoredLedger(FinanceState(transactions = listOf(transaction("tx-old", attachments = listOf(attachment("att-old", Random(15).nextBytes(8_000)))))), LocalSyncState())
         store.save(null, before)
@@ -803,25 +672,6 @@ class LedgerStoreTest {
     }
 
     /** JVM AES-GCM with a key made in the test: random 12-byte IV, IV + ciphertext + tag, Base64. */
-    private class JvmAesGcmCipher : RecordCipher {
-        private val key = SecretKeySpec(ByteArray(32) { (it * 7 + 3).toByte() }, "AES")
-        private val random = SecureRandom()
-
-        override fun encrypt(plain: String): String {
-            val iv = ByteArray(12).also(random::nextBytes)
-            val aes = Cipher.getInstance("AES/GCM/NoPadding")
-            aes.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-            return Base64.getEncoder().encodeToString(iv + aes.doFinal(plain.toByteArray(Charsets.UTF_8)))
-        }
-
-        override fun decrypt(cipher: String): String {
-            val packed = Base64.getDecoder().decode(cipher)
-            require(packed.size > 12) { "ciphertext too short" }
-            val aes = Cipher.getInstance("AES/GCM/NoPadding")
-            aes.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, packed.copyOfRange(0, 12)))
-            return aes.doFinal(packed.copyOfRange(12, packed.size)).toString(Charsets.UTF_8)
-        }
-    }
 
     /** Wraps the real cipher to inject a failure on the Nth encrypt, on every decrypt, or a changed plaintext on decrypt. */
     private class FailingCipher(

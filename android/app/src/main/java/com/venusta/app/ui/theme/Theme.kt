@@ -2,11 +2,11 @@ package com.venusta.app.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -48,16 +48,7 @@ data class VenustaAccentPalette(
     val expense: Color,
     val income: Color,
     val qrForeground: Color
-) {
-    // Older names, kept so every screen reads from one palette.
-    val heroStart get() = gradientStart
-    val heroMiddle get() = lerp(gradientStart, gradientEnd, .5f)
-    val heroEnd get() = gradientEnd
-    val glow get() = glowA
-    val heroContent get() = onGradient
-    val heroMuted get() = onGradient.copy(alpha = .78f)
-    val navigationIndicator get() = gradientStart
-}
+)
 
 /** The three glow colours and the accent tones for one colour choice. */
 private data class AuroraAccent(

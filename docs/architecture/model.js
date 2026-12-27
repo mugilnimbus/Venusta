@@ -5,21 +5,19 @@ window.ARCH_MODEL = {
   name: 'Venusta',
   tier: 3,
   palette: 'amber',
-  note: 'As built at 1.0.0 plus the Unreleased changes, except phone.ledger: it shows the accepted design of ADR 0010 (double-entry ledger), which is not built yet. The phone owns the ledger; the server and Nimbus AI are optional.',
+  note: 'As built. The phone owns the ledger; the server and Nimbus AI are optional.',
   lanes: { left: 'People', right: 'Outside the system' },
 
   data: [
     { id: 'turn_trace', name: 'Turn trace', fields: { prompt_version: 'integer', model: 'string', tools: 'json', input_tokens: 'integer', output_tokens: 'integer', outcome: 'string', saved: 'integer', undone: 'integer', corrected: 'integer' } },
     { id: 'bench_result', name: 'Benchmark result', fields: { model: 'string', pass_rate: 'number', turn_p50_ms: 'integer', turn_p95_ms: 'integer', tokens_per_case: 'integer', environment: 'json' } },
     { id: 'entry_form', name: 'Entry form', fields: { kind: 'enum', amount_minor: 'integer', account_id: 'uuid', category: 'string', date: 'date', note: 'text', group_id: 'uuid' } },
-    { id: 'ledger_state', name: 'Ledger', note: 'The whole personal ledger as one encrypted aggregate. Planned: replaced by transaction rows (ADR 0010); kept until the migration matches.', fields: { accounts: 'json', transactions: 'json', loans: 'json', schedules: 'json', investments: 'json', groups: 'json', settings: 'json' } },
-    { id: 'transaction', name: 'Transaction', fields: { id: 'uuid', date: 'date', description: 'text', postings: 'posting[]', rate: 'exchange_rate', version: 'integer' } },
-    { id: 'posting', name: 'Posting', fields: { account_id: 'uuid', amount_minor: 'integer', currency: 'string' } },
-    { id: 'record_change', name: 'Record change', note: 'Only the records that differ, before and after.', fields: { before: 'transaction', after: 'transaction' } },
-    { id: 'period_total', name: 'Monthly total', fields: { account_id: 'uuid', month: 'date', movement_minor: 'integer', currency: 'string' } },
+    { id: 'ledger_state', name: 'Ledger', note: 'The whole personal ledger, as it is in memory. It is saved as one encrypted row for each record.', fields: { accounts: 'json', transactions: 'json', loans: 'json', schedules: 'json', investments: 'json', groups: 'json', settings: 'json' } },
+    { id: 'record', name: 'Ledger record', note: 'An entry, a transfer, a loan, a loan payment, a schedule, an account or any other kind of record.', fields: { id: 'uuid', kind: 'enum', date: 'date', amount_minor: 'integer', account_id: 'uuid', details: 'json' } },
+    { id: 'record_change', name: 'Record change', note: 'Only the records that differ, before and after.', fields: { before: 'record', after: 'record' } },
     { id: 'balance', name: 'Balance', fields: { account_id: 'uuid', amount_minor: 'integer', currency: 'string', as_of: 'date' } },
     { id: 'exchange_rate', name: 'Exchange rate', fields: { from: 'string', to: 'string', date: 'date', rate: 'number' } },
-    { id: 'statement', name: 'Monthly statement', fields: { account_id: 'uuid', month: 'date', opening_minor: 'integer', postings: 'posting[]', closing_minor: 'integer' } },
+    { id: 'statement', name: 'Monthly statement', fields: { account_id: 'uuid', month: 'date', opening_minor: 'integer', lines: 'json', closing_minor: 'integer' } },
     { id: 'balance_check', name: 'Balance check', fields: { account_id: 'uuid', date: 'date', amount_minor: 'integer' } },
     { id: 'check_result', name: 'Check result', fields: { check: 'balance_check', calculated_minor: 'integer', difference_minor: 'integer' } },
     { id: 'month_lock', name: 'Month lock', fields: { month: 'date', locked: 'boolean' } },
@@ -78,7 +76,7 @@ window.ARCH_MODEL = {
             { id: 'month', kind: 'event', name: 'Open a monthly statement', trigger: 'The user opens one account for one month' },
             { id: 'lock', kind: 'event', name: 'Lock a month', trigger: 'The user locks or unlocks a month' }
           ] },
-        { id: 'chat', kind: 'group', name: 'Assistant chat', does: 'Talk to the assistant and confirm its changes.', code: 'android/app/src/main/java/com/venusta/app/ui/AssistantSheet.kt',
+        { id: 'chat', kind: 'group', name: 'Assistant chat', does: 'Talk to the assistant and confirm its changes.', code: 'android/app/src/main/java/com/venusta/app/ui/assistant/AssistantSheet.kt',
           children: [
             { id: 'ask', kind: 'event', name: 'Ask', trigger: 'The user sends a message or an invoice photo to the assistant' },
             { id: 'speak', kind: 'event', name: 'Speak', trigger: 'The user taps the microphone and speaks' },
@@ -87,7 +85,7 @@ window.ARCH_MODEL = {
             { id: 'messages', kind: 'step', name: 'Messages', in: 'chat_message', out: 'none', does: 'Shows answers and what changed.' },
             { id: 'card', kind: 'step', name: 'Change card', in: 'change_card', out: 'none', does: 'Shows the change before it is made: before and after, row by row.' }
           ] },
-        { id: 'settings', kind: 'group', name: 'Settings', does: 'Account, sync and backups.', code: 'android/app/src/main/java/com/venusta/app/ui/SettingsScreen.kt',
+        { id: 'settings', kind: 'group', name: 'Settings', does: 'Account, sync and backups.', code: 'android/app/src/main/java/com/venusta/app/ui/settings/SettingsScreen.kt',
           children: [
             { id: 'sign_in', kind: 'event', name: 'Sign in', trigger: 'The user signs in with a username and password' },
             { id: 'register', kind: 'event', name: 'Create account', trigger: 'The user scans or types an invitation and creates an account' },
@@ -114,75 +112,63 @@ window.ARCH_MODEL = {
       code: 'android/app',
       choice: 'Kotlin, Jetpack Compose and Room on Android 8.0 or later', why: 'One native app with an encrypted local database that works offline.',
       children: [
-        { id: 'ledger', kind: 'group', name: 'Ledger', headline: 'Double-entry, one row per record',
-          does: 'Turns each entry into balanced postings, saves only what changed, and keeps monthly totals for every account.',
-          code: 'android/app/src/main/java/com/venusta/app/FinanceViewModel.kt',
+        { id: 'ledger', kind: 'group', name: 'Ledger', headline: 'One encrypted row for each record',
+          does: 'Checks each change, saves only what changed, and calculates every amount from the records.',
+          code: 'android/app/src/main/java/com/venusta/app/edits',
           children: [
-            { id: 'write', kind: 'group', name: 'Write', does: 'Checks one change, turns it into postings and saves the changed rows.',
+            { id: 'write', kind: 'group', name: 'Write', does: 'Checks one change and saves the changed rows.',
               children: [
                 { id: 'validate', kind: 'decision', name: 'Entry valid?', test: 'the amount, account, date and currency are valid',
-                  code: 'android/app/src/main/java/com/venusta/app/FinanceViewModel.kt',
-                  branches: { valid: 'phone.ledger.write.post', otherwise: 'app.main.notice (ui)' } },
-                { id: 'post', kind: 'step', name: 'Build postings', in: 'entry_form', out: 'transaction',
-                  does: 'Turns the entry into one transaction with two or more postings (docs/MONEY_MODEL.md, sections 6 to 10).',
-                  rules: ['Each posting is a whole number of minor units in its account currency (ISO 4217)', 'Money that changes currency passes through the currency exchange accounts at the rate used'],
-                  choice: 'Double-entry postings', why: 'One balance rule for every account kind; a bug that creates or loses money is caught at once.',
-                  rejected: ['Separate balance rules for accounts, loans, groups and investments: each new kind needed its own special case'] },
-                { id: 'balanced', kind: 'decision', name: 'Balanced?', test: 'the postings add up to zero in each currency',
-                  branches: { balanced: 'phone.ledger.write.locked', otherwise: 'app.main.notice (ui)' } },
+                  code: 'android/app/src/main/java/com/venusta/app/edits/LedgerEdits.kt',
+                  branches: { valid: 'phone.ledger.write.locked', otherwise: 'app.main.notice (ui)' } },
                 { id: 'locked', kind: 'decision', name: 'Month open?', test: 'no date that the change touches is in a locked month',
                   branches: { open: 'phone.ledger.write.diff', otherwise: 'app.main.notice (ui)' } },
-                { id: 'diff', kind: 'step', name: 'Find changed records', in: 'transaction', out: 'record_change',
+                { id: 'diff', kind: 'step', name: 'Find changed records', in: 'record', out: 'record_change',
                   does: 'Compares the records before and after the change by ID and lists only those that differ.',
                   rules: ['The saved rows must always rebuild the same ledger as in memory (tested)'],
                   code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' },
-                { id: 'totals', kind: 'step', name: 'Update monthly totals', in: 'record_change', out: 'period_total',
-                  does: 'Takes the old postings out of their account-months and adds the new ones.',
-                  rules: ['A simple entry edit changes at most four account-months; an edit that changes no amount, account, category or date writes none', 'A change to the structure (an account, category, loan, investment, group member, the owner name or the currency), a repeated record ID, or more than 2,000 changed records rebuilds every total', 'Openings and loan reconciliations are calculated again from the totals after every change', 'At start, the saved totals are used at once and a full rebuild in the background checks them', 'Totals are derived data: an unreadable totals row is rebuilt and never locks the ledger'],
-                  code: 'android/app/src/main/java/com/venusta/app/LedgerTotals.kt' },
                 { id: 'queue', kind: 'step', name: 'Queue for sync', in: 'record_change', out: 'sync_change',
                   does: 'Adds the change to the outbox, replacing an older queued change to the same record.',
                   rules: ['Each change has a new operation ID, so a resend is safe'],
                   code: 'android/app/src/main/java/com/venusta/app/data/FinanceRepository.kt' },
                 { id: 'save', kind: 'step', name: 'Save changed rows', in: 'record_change', out: 'none',
-                  does: 'Encrypts and writes only the changed records, their monthly totals, the outbox and the earlier versions, in one database transaction.',
+                  does: 'Encrypts and writes only the changed records, the outbox and the earlier versions, in one database transaction.',
                   rules: ['AES-GCM, one row per record, with a data key that is saved only wrapped by the Android Keystore key', 'An unreadable data key locks the ledger; only Erase or Restore replaces it', 'Every edit and delete keeps the earlier version'],
                   failure: 'A failed write leaves every row as it was; an unreadable database locks the app and never resets the records.',
                   code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' }
               ] },
-            { id: 'read', kind: 'group', name: 'Read', does: 'Calculates balances from monthly totals and converts them to the home currency.',
+            { id: 'read', kind: 'group', name: 'Read', does: 'Calculates every amount from the records when a screen needs it.',
               children: [
-                { id: 'balances', kind: 'step', name: 'Balances', in: 'period_total', out: 'balance',
-                  does: 'Opening plus the monthly totals before the month plus the postings in it up to the date.',
-                  rules: ['Reads at most one total per account-month, so the time does not grow with the number of entries', 'Planned: the screens read balances from the totals (today they still use the separate balance rules)'],
-                  code: 'android/app/src/main/java/com/venusta/app/LedgerTotals.kt' },
-                { id: 'convert', kind: 'step', name: 'Convert to home currency', in: 'balance', out: 'summary',
-                  does: 'Converts to the home currency and calculates Overall, Personal, Spent, Owed and due payments.',
-                  rules: ['Balances at the rate of the report date; income and spending at the rate of their own date (IAS 21)', 'Rates are the ones the user entered and the ones transfers between currencies used; the latest on or before the date, never a later one', 'A currency without a rate is listed as missing, never converted at a guessed rate', 'Amounts stay in hundredths of their own currency; a conversion rounds half-even to hundredths', 'Planned: the screens show these totals (today they still add up balances without converting)'],
-                  code: 'android/app/src/main/java/com/venusta/app/Currencies.kt' },
-                { id: 'statement', kind: 'step', name: 'Monthly statement', in: 'period_total', out: 'statement',
-                  does: 'Shows one account for one month: balance before, the postings, balance after (Issue #34).',
-                  code: 'android/app/src/main/java/com/venusta/app/LedgerChecks.kt' },
+                { id: 'balances', kind: 'step', name: 'Balances', in: 'ledger_state', out: 'balance',
+                  does: 'Adds the opening balance and every movement of an account up to a date.',
+                  rules: ['One list of movements feeds balances and statements, so the two always agree', 'Records before the tracking start do not change the balance'],
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/AccountBalances.kt' },
+                { id: 'summary', kind: 'step', name: 'Home and report figures', in: 'balance', out: 'summary',
+                  does: 'Calculates Overall, Personal, Spent, Owed and due payments.',
+                  status: 'revisit', question: 'Overall and Personal add accounts in other currencies without converting them. The exchange rates of the user must be used first (docs/MONEY_MODEL.md, M-12).',
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/FinanceSummary.kt' },
+                { id: 'statement', kind: 'step', name: 'Monthly statement', in: 'ledger_state', out: 'statement',
+                  does: 'Shows one account for one month: balance before, the entries, balance after (Issue #34).',
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/LedgerChecks.kt' },
                 { id: 'check', kind: 'step', name: 'Balance check', in: 'balance_check', out: 'check_result',
                   does: 'Compares a balance from a bank or lender statement with the calculated balance and shows the difference.',
                   rules: ['A balance check never changes a balance', 'The user can set the opening from a check when the check is on or after the tracking start and the opening stays zero or more', 'Moving the tracking start earlier keeps the old start balance as a check', 'A locked month refuses any added, edited or deleted record dated in it; locks and checks stay free', 'Each local edit or delete keeps the earlier version, encrypted, with the time it changed'],
-                  code: 'android/app/src/main/java/com/venusta/app/LedgerChecks.kt' }
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/LedgerChecks.kt' }
               ] },
             { id: 'lock', kind: 'step', name: 'Month lock', in: 'month_lock', out: 'none',
                   does: 'Saves which months are locked. A locked month refuses entries, edits and deletes dated in it.' },
-            { id: 'migrate', kind: 'group', name: 'Move to the new model', does: 'Converts the ledger saved as one block into transactions and postings, once.',
+            { id: 'migrate', kind: 'group', name: 'Move to the new model', does: 'Moves a ledger that an old version saved as one block into one row for each record, once.',
               children: [
                 { id: 'start', kind: 'event', name: 'First start after the update', trigger: 'The app starts and finds the ledger saved as one block' },
-                { id: 'convert', kind: 'step', name: 'Convert records', in: 'ledger_state', out: 'transaction',
-                  does: 'Turns every account, entry, loan, group entry and investment entry into transactions and postings.',
-                  rules: ['Every balance from the postings must equal today\'s balance, or the difference is listed', 'A record that cannot be converted is listed with its reason, never dropped'],
-                  code: 'android/app/src/main/java/com/venusta/app/LedgerConversion.kt' },
-                { id: 'match', kind: 'decision', name: 'Balances match?', test: 'every balance from the new rows equals the balance from the old block',
+                { id: 'convert', kind: 'step', name: 'Write the rows', in: 'ledger_state', out: 'record',
+                  does: 'Writes one encrypted row for each record and reads them all back.',
+                  code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' },
+                { id: 'match', kind: 'decision', name: 'Same ledger?', test: 'the rows rebuild the same records and balances as the old block',
                   branches: { match: 'phone.ledger.migrate.retire', otherwise: 'phone.ledger.migrate.keep' } },
-                { id: 'retire', kind: 'step', name: 'Use the new rows', in: 'transaction', out: 'none',
+                { id: 'retire', kind: 'step', name: 'Use the new rows', in: 'record', out: 'none',
                   does: 'Saves the new rows and removes the old block in one database transaction.' },
-                { id: 'keep', kind: 'step', name: 'Keep the old block', in: 'transaction', out: 'none',
-                  does: 'Keeps using the old block and records which balances differ.', stops: 'Nothing is lost; the next version retries the conversion.' }
+                { id: 'keep', kind: 'step', name: 'Keep the old block', in: 'record', out: 'none',
+                  does: 'Keeps using the old block for this run.', stops: 'Nothing is lost; the next start tries again.' }
               ] },
             { id: 'remind', kind: 'group', name: 'Reminders', does: 'Finds payments that are due.',
               children: [
@@ -195,10 +181,10 @@ window.ARCH_MODEL = {
 
         { id: 'assistant', kind: 'group', name: 'Assistant', headline: 'The model chooses tools; the app calculates',
           does: 'Answers questions from Finance tools and prepares changes for the user to confirm.',
-          code: 'android/app/src/main/java/com/venusta/app/FinanceAssistantController.kt',
+          code: 'android/app/src/main/java/com/venusta/app/assistant/FinanceAssistantController.kt',
           children: [
             { id: 'voice', kind: 'group', name: 'Voice input', does: 'Turns speech into text in the message bar; the user edits and sends it.',
-              code: 'android/app/src/main/java/com/venusta/app/ui/VoiceInput.kt',
+              code: 'android/app/src/main/java/com/venusta/app/ui/assistant/VoiceEngines.kt',
               children: [
                 { id: 'where', kind: 'decision', name: 'Server speech?', test: 'the assistant uses the server and its speech service answers',
                   branches: { server: 'phone.assistant.voice.record', otherwise: 'phone.assistant.voice.device' } },
@@ -211,7 +197,7 @@ window.ARCH_MODEL = {
                   does: 'Puts the words in the message bar for the user to edit.', stops: 'The user edits and sends the text, which starts the Ask journey.' }
               ] },
             { id: 'turn', kind: 'group', name: 'Turn runner', does: 'Runs one turn: model, tools, model, answer.',
-              code: 'android/app/src/main/java/com/venusta/app/AssistantTurnRunner.kt',
+              code: 'android/app/src/main/java/com/venusta/app/assistant/AssistantTurnRunner.kt',
               children: [
                 { id: 'context', kind: 'step', name: 'Build model request', in: ['chat_turn', 'tool_result'], out: 'model_request', public: true,
                   does: 'Adds the system prompt, recent messages, tool list and the last tool result.',
@@ -225,22 +211,22 @@ window.ARCH_MODEL = {
                   does: 'Sends the whole chat to Nimbus AI through its SDK, after the user allowed Venusta once. Drops the older half of a chat that no longer fits.',
                   choice: 'The Nimbus AI SDK (ADR 0016)', why: 'Nimbus AI 2.0 has no HTTP endpoint, and the SDK checks its signing key, wakes it and reconnects.',
                   rejected: ['The AIDL files without the SDK: Venusta would write the same checks and reconnection again'],
-                  code: 'android/app/src/main/java/com/venusta/app/NimbusAi.kt' },
+                  code: 'android/app/src/main/java/com/venusta/app/ai/NimbusAi.kt' },
                 { id: 'remote', kind: 'step', name: 'Ask the server AI', in: 'model_request', out: 'model_reply',
                   does: 'Sends the request to the personal server and reads the streamed answer.',
-                  code: 'android/app/src/main/java/com/venusta/app/RemoteResponsesAi.kt' },
+                  code: 'android/app/src/main/java/com/venusta/app/ai/RemoteResponsesAi.kt' },
                 { id: 'check', kind: 'decision', name: 'Reply usable?', test: 'the reply is a final answer',
                   does: 'Sends a wrong tool call back to the model with the exact mistake, in the same session.',
                   branches: { 'final answer': 'phone.assistant.turn.answer', 'valid tool call': 'phone.assistant.tools.kind', otherwise: 'phone.assistant.turn.context' } },
                 { id: 'answer', kind: 'step', name: 'Write answer', in: 'model_reply', out: 'chat_message',
                   does: 'Saves the answer in the encrypted chat and shows it.' },
                 { id: 'trace', kind: 'store', name: 'Turn traces', keeps: 'turn_trace',
-                  code: 'android/app/src/main/java/com/venusta/app/AssistantTraces.kt',
+                  code: 'android/app/src/main/java/com/venusta/app/assistant/AssistantTraces.kt',
                   does: 'Keeps an encrypted trace of the last 100 turns on the phone, with saves, undos and corrections. Clearing the chat deletes it.',
                   rules: ['No password, token or server address', 'An edit within 10 minutes of an assistant save counts as a correction'] }
               ] },
             { id: 'tools', kind: 'group', name: 'Finance tools', does: 'Read facts, change settings, or prepare a change card.',
-              code: 'android/app/src/main/java/com/venusta/app/FinanceAssistantTools.kt',
+              code: 'android/app/src/main/java/com/venusta/app/assistant/FinanceAssistantTools.kt',
               children: [
                 { id: 'kind', kind: 'decision', name: 'What does the tool do?', test: 'the tool only reads',
                   branches: { reads: 'phone.assistant.tools.read', 'changes a setting': 'phone.assistant.tools.allowed', otherwise: 'phone.assistant.tools.card' } },
@@ -256,10 +242,10 @@ window.ARCH_MODEL = {
                   rules: ['An edit that changes nothing is refused'],
                   choice: 'Every ledger change waits for a tap', why: 'The owner asked for full access with each change confirmed.',
                   rejected: ['Read-only assistant: the owner asked for changes from chat and photos'],
-                  code: 'android/app/src/main/java/com/venusta/app/AssistantChanges.kt' }
+                  code: 'android/app/src/main/java/com/venusta/app/assistant/AssistantChanges.kt' }
               ] },
             { id: 'confirm', kind: 'group', name: 'Confirm and Undo', does: 'Makes a confirmed change and can reverse it.',
-              code: 'android/app/src/main/java/com/venusta/app/FinanceViewModel.kt',
+              code: 'android/app/src/main/java/com/venusta/app/edits/AssistantCardEdits.kt',
               children: [
                 { id: 'still_valid', kind: 'decision', name: 'Card still valid?', test: 'the accounts and records on the card still exist',
                   branches: { valid: 'phone.assistant.confirm.keep', otherwise: 'app.main.notice (ui)' } },
@@ -274,7 +260,7 @@ window.ARCH_MODEL = {
           ] },
 
         { id: 'invoice', kind: 'group', name: 'Invoice reader', does: 'Reads an invoice photo on the phone and prepares an entry.',
-          code: 'android/app/src/main/java/com/venusta/app/InvoiceIntelligence.kt',
+          code: 'android/app/src/main/java/com/venusta/app/invoice/InvoiceScanner.kt',
           children: [
             { id: 'ocr', kind: 'step', name: 'Read text', in: 'chat_turn', out: 'invoice_text',
               does: 'Reads the photo with the bundled text recognizer, without a network.' },
@@ -328,7 +314,7 @@ window.ARCH_MODEL = {
             { id: 'save', kind: 'step', name: 'Keep session', in: 'session_tokens', out: 'session_tokens',
               does: 'Encrypts the tokens and replaces the phone ledger with the account\'s records.' },
             { id: 'home', kind: 'decision', name: 'Group on own server?', test: 'the group invitation names the server this phone is signed in to',
-              code: 'android/app/src/main/java/com/venusta/app/ui/SettingsScreen.kt',
+              code: 'android/app/src/main/java/com/venusta/app/ui/settings/SettingsScreen.kt',
               branches: { 'own server': 'phone.account.join', otherwise: 'phone.account.guest' } },
             { id: 'join', kind: 'step', name: 'Send group code', in: 'invite', out: 'invite', does: 'Sends a group invitation code to join that group only.' },
             { id: 'guest', kind: 'step', name: 'Make group account', in: 'invite', out: 'credentials',
@@ -356,7 +342,7 @@ window.ARCH_MODEL = {
           ] },
 
         { id: 'db', kind: 'store', name: 'Encrypted database', headline: 'Room',
-          keeps: ['ledger_state', 'transaction', 'posting', 'period_total', 'exchange_rate', 'month_lock', 'sync_change', 'held_change', 'chat_message', 'change_card', 'undo_record'],
+          keeps: ['ledger_state', 'record', 'exchange_rate', 'month_lock', 'sync_change', 'held_change', 'chat_message', 'change_card', 'undo_record'],
           does: 'Keeps the ledger, the outbox and the chat on the phone, encrypted.',
           rules: ['Android automatic backup is off'],
           code: 'android/app/src/main/java/com/venusta/app/data/LocalDatabase.kt' }
@@ -412,7 +398,7 @@ window.ARCH_MODEL = {
             { id: 'auth', kind: 'group', name: 'Sign-in', does: 'Checks passwords and invitations and issues tokens.',
               children: [
                 { id: 'limit', kind: 'decision', name: 'Under rate limit?', test: 'the address and the username are under their limits',
-                  code: 'server/server/src/main/kotlin/com/venusta/server/AbuseLimiter.kt',
+                  code: 'server/server/src/main/kotlin/com/venusta/server/http/AbuseLimiter.kt',
                   rules: ['20 tries per 60 s per address', '8 tries per 300 s per username'],
                   branches: { 'sign-in under limit': 'server.api.auth.verify', 'sign-up under limit': 'server.api.auth.invite', 'group sign-up under limit': 'server.api.auth.guest_code', otherwise: 'server.api.auth.refuse' } },
                 { id: 'verify', kind: 'decision', name: 'Password right?', test: 'the Argon2id hash matches and the account is active',
@@ -466,7 +452,7 @@ window.ARCH_MODEL = {
                 { id: 'refuse', kind: 'step', name: 'Refuse', in: 'invite', out: 'api_error', does: 'Answers why the code does not work.' }
               ] },
             { id: 'ai', kind: 'group', name: 'AI relay', does: 'Passes assistant turns to the inference engine. Keeps the chat history in memory only, never on disk.',
-              code: 'server/server/src/main/kotlin/com/venusta/server/InferenceRoutes.kt',
+              code: 'server/server/src/main/kotlin/com/venusta/server/inference/InferenceRoutes.kt',
               children: [
                 { id: 'ready', kind: 'decision', name: 'Model ready?', test: 'the selected model answers',
                   branches: { ready: 'server.api.ai.relay', otherwise: 'server.api.ai.unavailable' } },
@@ -479,7 +465,7 @@ window.ARCH_MODEL = {
                 { id: 'unavailable', kind: 'step', name: 'Say unavailable', in: 'model_request', out: 'api_error', does: 'Answers 503 INFERENCE_UNAVAILABLE.' }
               ] },
             { id: 'speech', kind: 'group', name: 'Speech relay', does: 'Passes recorded speech to the speech engine. Keeps neither the audio nor the text.',
-              code: 'server/server/src/main/kotlin/com/venusta/server/SpeechRoutes.kt',
+              code: 'server/server/src/main/kotlin/com/venusta/server/speech/SpeechRoutes.kt',
               children: [
                 { id: 'size', kind: 'decision', name: 'Audio size OK?', test: 'the body is 16-bit PCM from 1/3 s to 120 s',
                   branches: { ok: 'server.api.speech.relay', otherwise: 'server.api.speech.refuse' } },
@@ -488,7 +474,7 @@ window.ARCH_MODEL = {
                 { id: 'refuse', kind: 'step', name: 'Refuse', in: 'speech_audio', out: 'api_error', does: 'Answers why the audio was refused, or 503 SPEECH_UNAVAILABLE.' }
               ] },
             { id: 'watch', kind: 'group', name: 'Health', does: 'Counts key journeys and checks the backup age.',
-              code: 'server/server/src/main/kotlin/com/venusta/server/Observability.kt',
+              code: 'server/server/src/main/kotlin/com/venusta/server/monitoring/Metrics.kt',
               rules: ['Every response has an X-Request-ID; the logs carry it as request_id', '/metrics answers only the server computer or the owner\'s Tailscale login'],
               children: [
                 { id: 'count', kind: 'event', name: 'Request ends', trigger: 'A sign-in, sync push, sync pull or AI relay request ends',
@@ -499,7 +485,7 @@ window.ARCH_MODEL = {
                   does: 'Shows the alert in the dashboard and sends it only to the server owner\'s account.' }
               ] },
             { id: 'owner', kind: 'group', name: 'Dashboard API', does: 'Owner sign-in and invitations.',
-              code: 'server/server/src/main/kotlin/com/venusta/server/Dashboard.kt',
+              code: 'server/server/src/main/kotlin/com/venusta/server/dashboard/DashboardRoutes.kt',
               children: [
                 { id: 'launch', kind: 'decision', name: 'Launch token valid?', test: 'the one-use launch token is unused and under 60 s old',
                   branches: { valid: 'server.api.owner.session', otherwise: 'dash.notice (ui)' } },
@@ -508,7 +494,7 @@ window.ARCH_MODEL = {
                 { id: 'private', kind: 'decision', name: 'Private HTTPS address?', test: 'the phone address is a private HTTPS origin',
                   branches: { private: 'server.api.owner.invite', otherwise: 'dash.notice (ui)' } },
                 { id: 'download', kind: 'step', name: 'Download model', in: 'model_file', out: 'model_file',
-                  does: 'Starts a model download from the library through the engine.', code: 'server/server/src/main/kotlin/com/venusta/server/InferenceAdmin.kt' },
+                  does: 'Starts a model download from the library through the engine.', code: 'server/server/src/main/kotlin/com/venusta/server/inference/InferenceAdminService.kt' },
                 { id: 'invite', kind: 'step', name: 'Create invitation', in: 'invite_form', out: 'invite',
                   does: 'Creates a one-use code and a QR code with the phone address.', rules: ['1 to 168 hours', '1 to 20 uses'] }
               ] }
@@ -576,30 +562,26 @@ window.ARCH_MODEL = {
     'person -> app.chat.ask : types or sends a photo (ui)',
     // Saving an entry
     { from: 'app.main.save', to: 'phone.ledger.write.validate', label: 'entry_form', contract: { mode: 'in-app call', timeout: 'none', retry: 'none; the user saves again' } },
-    'phone.ledger.write.post -> phone.ledger.write.balanced : transaction',
-    'phone.ledger.write.diff -> phone.ledger.write.totals : record_change',
-    'phone.ledger.write.totals -> phone.ledger.write.queue : record_change',
-    'phone.ledger.write.totals -> phone.ledger.write.save : record_change',
-    'phone.ledger.write.totals -> phone.ledger.read.balances : period_total',
-    'phone.ledger.read.balances -> phone.ledger.read.convert : balance',
+    'phone.ledger.write.diff -> phone.ledger.write.queue : record_change',
+    'phone.ledger.write.diff -> phone.ledger.write.save : record_change',
+    'phone.ledger.read.balances -> phone.ledger.read.summary : balance',
     'phone.ledger.read.balances -> phone.ledger.read.check : balance',
-    'phone.db -> phone.ledger.read.balances : period_total (store)',
-    'phone.db -> phone.ledger.read.convert : exchange_rate (store)',
-    'phone.db -> phone.ledger.read.statement : period_total (store)',
+    'phone.db -> phone.ledger.read.balances : ledger_state (store)',
+    'phone.db -> phone.ledger.read.statement : ledger_state (store)',
     'phone.db -> phone.ledger.write.locked : month_lock (store)',
     'phone.ledger.read.statement -> app.main.home : statement (ui)',
     'phone.ledger.read.check -> app.main.home : check_result (ui)',
     'phone.ledger.lock -> phone.db : month_lock (store)',
     'phone.ledger.migrate.start -> phone.ledger.migrate.convert : convert the old block (control)',
     'phone.db -> phone.ledger.migrate.convert : ledger_state (store)',
-    'phone.ledger.migrate.convert -> phone.ledger.migrate.match : transaction',
-    'phone.ledger.migrate.retire -> phone.db : transaction (store)',
+    'phone.ledger.migrate.convert -> phone.ledger.migrate.match : record',
+    'phone.ledger.migrate.retire -> phone.db : record (store)',
     { from: 'app.main.check', to: 'phone.ledger.read.check', label: 'balance_check', contract: { mode: 'in-app call', timeout: 'none', retry: 'none; the user enters it again' } },
     { from: 'app.main.month', to: 'phone.ledger.read.statement', label: 'month and account', contract: { mode: 'in-app call', timeout: 'none', retry: 'none; the user opens it again' } },
     { from: 'app.main.lock', to: 'phone.ledger.lock', label: 'month_lock', contract: { mode: 'in-app call', timeout: 'none', retry: 'none; the user taps again' } },
     'phone.ledger.write.queue -> phone.ledger.write.save : sync_change',
     'phone.ledger.write.save -> phone.db : ledger_state (store)',
-    'phone.ledger.read.convert -> app.main.home : summary (ui)',
+    'phone.ledger.read.summary -> app.main.home : summary (ui)',
     'phone.ledger.write.queue -> phone.sync.up.tick : start a sync (control, async)',
     'phone.ledger.remind.due -> phone.ledger.remind.find : check due payments (control)',
     'phone.db -> phone.ledger.remind.find : ledger_state (store)',
@@ -668,10 +650,10 @@ window.ARCH_MODEL = {
     // Confirm and Undo
     { from: 'app.chat.confirm', to: 'phone.assistant.confirm.still_valid', label: 'change_card', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
     'phone.assistant.confirm.keep -> phone.db : undo_record (store)',
-    'phone.assistant.confirm.keep -> phone.ledger.write.post : change_card',
-    'phone.ledger.read.convert -> app.chat.messages : what changed (ui)',
+    'phone.assistant.confirm.keep -> phone.ledger.write.validate : change_card',
+    'phone.ledger.read.summary -> app.chat.messages : what changed (ui)',
     { from: 'app.chat.undo', to: 'phone.assistant.confirm.unchanged', label: 'undo_record', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
-    'phone.assistant.confirm.restore -> phone.ledger.write.post : entry_form',
+    'phone.assistant.confirm.restore -> phone.ledger.write.locked : entry_form',
 
     // Account
     { from: 'app.settings.sign_in', to: 'phone.account.send', label: 'credentials', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
@@ -739,15 +721,12 @@ window.ARCH_MODEL = {
 
   journeys: [
     { id: 'save_entry', name: 'The user saves an entry', type: 'user', critical: true, requirements: ['US-001', 'US-002', 'NFR-001'], paths: [
-      'app.main.save -> phone.ledger.write.validate -> phone.ledger.write.post -> phone.ledger.write.balanced -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
-      'phone.ledger.write.totals -> phone.ledger.read.balances -> phone.ledger.read.convert -> app.main.home',
-      'phone.db -> phone.ledger.read.balances',
-      'phone.db -> phone.ledger.read.convert',
-      'phone.ledger.write.balanced -> app.main.notice',
+      'app.main.save -> phone.ledger.write.validate -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
+      'phone.db -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.main.home',
       'phone.ledger.write.locked -> app.main.notice',
       'phone.ledger.write.queue -> phone.sync.up.tick',
       'phone.ledger.write.validate -> app.main.notice'
-    ], notes: { 'phone.ledger.write.save': 'The entry is safe on the phone before any network is used.', 'phone.ledger.write.totals': 'An edit to an entry from years ago changes one record and at most four monthly totals.' } },
+    ], notes: { 'phone.ledger.write.save': 'The entry is safe on the phone before any network is used.', 'phone.ledger.write.diff': 'An edit to an entry from years ago writes one record.' } },
 
     { id: 'person_uses', name: 'The phone user starts work', type: 'user', requirements: ['US-001', 'US-010'], paths: [
       'person -> app.main.save',
@@ -765,7 +744,7 @@ window.ARCH_MODEL = {
     ] },
 
     { id: 'sync_accepted', name: 'Changes go up and come down', type: 'timer', critical: true, requirements: ['US-015', 'NFR-005'], paths: [
-      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.write -> server.api.sync.outcome -> server.api.sync.commit -> phone.sync.up.resolve -> phone.sync.down.pull -> server.edge.tls -> server.edge.proxy -> server.api.sync.read -> phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.save -> phone.db',
+      'phone.sync.up.tick -> phone.sync.up.lock -> phone.sync.up.batch -> server.edge.tls -> server.edge.proxy -> server.api.sync.receive -> server.api.sync.kind -> server.api.sync.scope -> server.api.sync.version -> server.api.sync.write -> server.api.sync.outcome -> server.api.sync.commit -> phone.sync.up.resolve -> phone.sync.down.pull -> server.edge.tls -> server.edge.proxy -> server.api.sync.read -> phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.save -> phone.db',
       'phone.db -> phone.sync.up.batch',
       'server.api.sync.write -> server.db',
       'server.db -> server.api.sync.read'
@@ -787,7 +766,7 @@ window.ARCH_MODEL = {
 
     { id: 'pull_keeps_local', name: 'A pulled change meets a queued local change', type: 'timer', critical: true, requirements: ['US-015', 'NFR-001'], paths: [
       'phone.sync.down.pull -> server.edge.tls -> server.edge.proxy -> server.api.sync.read -> phone.sync.down.merge -> phone.ledger.write.save -> phone.db',
-      'phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.save'
+      'phone.sync.down.merge -> phone.sync.down.apply -> phone.ledger.write.diff -> phone.ledger.write.save'
     ] },
 
     { id: 'ask_on_device', name: 'The user asks a question, answered on the phone', type: 'user', critical: true, requirements: ['US-010', 'NFR-008'], paths: [
@@ -825,14 +804,14 @@ window.ARCH_MODEL = {
     ], notes: { 'phone.assistant.tools.allowed': 'Security settings are refused, and the model tells the user where to change them.' } },
 
     { id: 'confirm_change', name: 'The user confirms a change card', type: 'user', critical: true, requirements: ['US-011', 'NFR-001'], paths: [
-      'app.chat.confirm -> phone.assistant.confirm.still_valid -> phone.assistant.confirm.keep -> phone.ledger.write.post -> phone.ledger.write.balanced -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
+      'app.chat.confirm -> phone.assistant.confirm.still_valid -> phone.assistant.confirm.keep -> phone.ledger.write.validate -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
       'phone.assistant.confirm.keep -> phone.db',
-      'phone.ledger.write.totals -> phone.ledger.read.balances -> phone.ledger.read.convert -> app.chat.messages',
+      'phone.db -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.chat.messages',
       'phone.assistant.confirm.still_valid -> app.main.notice'
     ] },
 
     { id: 'undo_change', name: 'The user taps Undo', type: 'user', critical: true, requirements: ['US-011'], paths: [
-      'app.chat.undo -> phone.assistant.confirm.unchanged -> phone.assistant.confirm.restore -> phone.ledger.write.post -> phone.ledger.write.balanced -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
+      'app.chat.undo -> phone.assistant.confirm.unchanged -> phone.assistant.confirm.restore -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
       'phone.assistant.confirm.unchanged -> app.main.notice'
     ], notes: { 'phone.assistant.confirm.unchanged': 'Undo never overwrites a change made after the assistant change.' } },
 
@@ -861,7 +840,7 @@ window.ARCH_MODEL = {
     ] },
 
     { id: 'restore_phone', name: 'The user restores a backup', type: 'user', critical: true, requirements: ['US-012'], paths: [
-      'app.settings.restore -> phone.backup.decrypt -> phone.backup.password -> phone.ledger.write.diff -> phone.ledger.write.totals -> phone.ledger.write.save -> phone.db',
+      'app.settings.restore -> phone.backup.decrypt -> phone.backup.password -> phone.ledger.write.diff -> phone.ledger.write.save -> phone.db',
       'files -> phone.backup.decrypt',
       'phone.backup.password -> app.main.notice'
     ] },
@@ -941,6 +920,6 @@ window.ARCH_MODEL = {
       'phone.ledger.migrate.start -> phone.ledger.migrate.convert -> phone.ledger.migrate.match -> phone.ledger.migrate.retire -> phone.db',
       'phone.db -> phone.ledger.migrate.convert',
       'phone.ledger.migrate.match -> phone.ledger.migrate.keep'
-    ], notes: { 'phone.ledger.migrate.match': 'The old block is removed only when every balance matches.' } }
+    ], notes: { 'phone.ledger.migrate.match': 'The old block is removed only when the rows rebuild the same ledger.' } }
   ]
 };

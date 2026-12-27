@@ -4,7 +4,15 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.venusta.app.ai.AiRuntimeClient
 import com.venusta.app.data.InvoiceScanMode
+import com.venusta.app.invoice.INVOICE_TRANSCRIPTION_PROMPT
+import com.venusta.app.invoice.INVOICE_TRANSCRIPTION_SYSTEM_PROMPT
+import com.venusta.app.invoice.InvoiceAiGateway
+import com.venusta.app.invoice.InvoiceParser
+import com.venusta.app.invoice.OnDeviceInvoiceScanner
+import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -12,8 +20,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class InvoicePipelineDeviceTest {
@@ -75,7 +81,7 @@ class InvoicePipelineDeviceTest {
         assertTrue(transcription.isNotBlank())
         assertTrue(transcription.contains("17.60"))
         assertTrue(transcription.contains("VENUSTA", ignoreCase = true) || transcription.contains("Whole Milk", ignoreCase = true))
-        val parsed = InvoiceIntelligence.parse(transcription, listOf("Food", "Transport", "Shopping", "Other"), today = LocalDate.of(2026, 8, 25))
+        val parsed = InvoiceParser.parse(transcription, listOf("Food", "Transport", "Shopping", "Other"), today = LocalDate.of(2026, 8, 25))
         assertEquals(1_760L, parsed.totalMinor)
     }
 

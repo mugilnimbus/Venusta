@@ -10,14 +10,14 @@ import com.venusta.app.data.SyncPushRequest
 import com.venusta.app.data.SyncPushResponse
 import com.venusta.app.data.TokenResponse
 import com.venusta.app.data.UsernameAvailabilityResponse
+import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
-/** Issue #7: the phone reads and writes the same sync JSON as the server (docs/protocol/README.md). */
+/** The phone reads and writes the same sync JSON as the server (docs/protocol/README.md). */
 class SyncContractTest {
     private val strict = Json { ignoreUnknownKeys = false; encodeDefaults = true; explicitNulls = true }
     private val folder = generateSequence(File("").absoluteFile) { it.parentFile }
