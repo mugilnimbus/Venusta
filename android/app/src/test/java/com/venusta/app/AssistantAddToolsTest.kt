@@ -73,7 +73,7 @@ class AssistantAddToolsTest {
     fun theReadToolsWrapTheFullQueries() {
         val food = JSONObject(run("find_activity", """{"period":"this month","kind":"spending","category":"Food"}""").resultJson)
         assertEquals("OK", food.getString("status"))
-        assertEquals("EUR 117.40", food.getJSONObject("data").getJSONObject("totals").getString("economicExpense"))
+        assertEquals("EUR 117.40", food.getJSONObject("data").getJSONObject("totals").getString("spent"))
         val loans = JSONObject(run("get_details", """{"area":"loans","name":"A"}""").resultJson)
         assertEquals("OK", loans.getString("status"))
         assertEquals(1, loans.getJSONObject("data").getInt("count"))

@@ -164,7 +164,7 @@ class AssistantToolsTest {
     fun aGroupNamedPersonalDoesNotAbsorbPersonalRecords() {
         val entries = run(ledger(groupName = "Personal"), "query_activity", """{"types":["SHARED_EXPENSE"],"limit":25}""")
             .getJSONObject("data")
-        assertEquals(3, entries.getInt("factCount"))
+        assertEquals(3, entries.getInt("count"))
     }
 
     @Test
@@ -178,9 +178,26 @@ class AssistantToolsTest {
     fun amountFiltersUseNormalUnits() {
         // Personal entries are below 200.00; each dinner share is 1,000.00.
         val data = run(ledger(), "query_activity", """{"minimumAmount":"500","limit":25}""").getJSONObject("data")
-        assertEquals(3, data.getInt("factCount"))
+        assertEquals(3, data.getInt("count"))
         val bad = run(ledger(), "query_activity", """{"minimumAmount":"12.345"}""")
         assertEquals("ERROR", bad.getString("status"))
+    }
+
+    /** "Largest expense" once named an investment, because the model had not asked for expenses only. */
+    @Test
+    fun aLookUpSaysWhatItCoversAndWhatKindEachEntryIs() {
+        val tools = FinanceAssistantTools({ com.venusta.app.eval.EvalLedger.state })
+        fun data(arguments: String) = JSONObject(tools.execute("c", "find_activity", JSONObject(arguments)).resultJson).getJSONObject("data")
+        val all = data("""{"sort":"largest","kind":"all"}""")
+        assertTrue(all.getString("covers").contains("kind=spending"))
+        val kinds = all.getJSONArray("entries").let { list -> (0 until list.length()).map { list.getJSONObject(it).getString("kind") } }
+        assertTrue("$kinds", kinds.any { it != "spending" })
+        val missing = tools.execute("c", "find_activity", JSONObject("""{"sort":"largest"}""")).resultJson
+        assertTrue(missing, JSONObject(missing).getBoolean("retryable") && missing.contains("kind"))
+        val spending = data("""{"sort":"largest","kind":"spending"}""")
+        assertFalse(spending.getString("covers").contains("every kind"))
+        val entries = spending.getJSONArray("entries")
+        assertTrue((0 until entries.length()).all { entries.getJSONObject(it).getString("kind") == "spending" })
     }
 
     @Test

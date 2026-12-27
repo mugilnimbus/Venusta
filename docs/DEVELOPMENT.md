@@ -46,40 +46,34 @@ Before an update, save an encrypted backup. Install the update over the existing
 
 ## On-device AI app
 
-Venusta uses Nimbus AI through its local endpoint, so the two apps can have different signing keys. On the first assistant message, Nimbus AI asks you to allow Venusta. The [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases/latest) works with a debug build of Venusta. To build Nimbus AI from source too, these commands clone it next to the `Venusta` folder.
-
-Clone Nimbus AI:
-
-```bash
-git clone https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime.git ../Nimbus_Mobile_AI_Runtime
-```
-
-Build it:
-
-```bash
-../Nimbus_Mobile_AI_Runtime/gradlew -p ../Nimbus_Mobile_AI_Runtime :ai-runtime:assembleDebug
-```
-
-Install it:
-
-```bash
-adb install -r ../Nimbus_Mobile_AI_Runtime/ai-runtime/build/outputs/apk/debug/ai-runtime-debug.apk
-```
+Venusta uses Nimbus AI through its SDK, which is in `android/third_party/maven` ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)). The SDK accepts only a Nimbus AI with the release key, or Nimbus AI Dev in Venusta Dev. On the first assistant message, Nimbus AI asks you to allow Venusta. A [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) from 2.0.0-beta.1 works with a debug build of Venusta. To build Nimbus AI from source, use the dev apps below.
 
 ## Dev app
 
-The dev app is a debug build that installs beside the released app, with its own records and settings. Test a change there first. Venusta Dev talks only to Nimbus AI Dev, so install both.
+The dev app is a debug build that installs beside the released app, with its own records and settings. Test a change there first. Venusta Dev uses Nimbus AI Dev, or the installed Nimbus AI when you build it for that.
 
-Build Venusta Dev:
+Build Venusta Dev for Nimbus AI Dev from the same computer. Both have its debug key:
 
 ```bash
 android/gradlew -p android :app:assembleDebug -Pdev
+```
+
+Or build Venusta Dev for the installed Nimbus AI, which needs no second copy of the models. Allow Venusta Dev in Nimbus AI once:
+
+```bash
+android/gradlew -p android :app:assembleDebug -Pdev -PreleasedNimbus
 ```
 
 Install it:
 
 ```bash
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Clone Nimbus AI next to the `Venusta` folder:
+
+```bash
+git clone https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime.git ../Nimbus_Mobile_AI_Runtime
 ```
 
 Build Nimbus AI Dev:
@@ -94,10 +88,10 @@ Install it:
 adb install -r ../Nimbus_Mobile_AI_Runtime/ai-runtime/build/outputs/apk/debug/ai-runtime-debug.apk
 ```
 
-| App | Package | Local endpoint port |
-|---|---|---|
-| Venusta Dev | `com.venusta.app.dev` | — |
-| Nimbus AI Dev | `com.nimbus.ai.runtime.dev` | 8766 |
+| App | Package |
+|---|---|
+| Venusta Dev | `com.venusta.app.dev` |
+| Nimbus AI Dev | `com.nimbus.ai.runtime.dev` |
 
 Nimbus AI Dev keeps its own model files, so it needs the storage for them a second time.
 
@@ -153,7 +147,7 @@ Run them:
 adb shell am instrument -w com.venusta.app.dev.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-A test that needs Nimbus AI Dev or a signed-in server is skipped when that is missing.
+A test that needs Nimbus AI or a signed-in server is skipped when that is missing.
 
 ## Repository layout
 
@@ -259,5 +253,5 @@ The workflow needs four repository secrets, set once: `VENUSTA_KEYSTORE_BASE64`,
 |---|---|
 | `SDK location not found` | Set `ANDROID_HOME` to the Android SDK folder |
 | `INSTALL_FAILED_USER_RESTRICTED` | Allow installs over USB on the phone, then tap **Install** on its prompt. On Xiaomi phones, turn on **Install via USB** in Developer options |
-| The assistant says to turn on the local endpoint | Open Nimbus AI, then turn on **Local endpoint** |
-| The assistant says Nimbus AI did not allow access | Send a message again, then tap **Allow** in the Nimbus AI dialog. To check access, open Nimbus AI and look at its list of apps |
+| The assistant says the installed Nimbus AI is not the genuine app | It was built from source without `-Pdev`. Install a release, or build both dev apps |
+| The assistant says Venusta is not allowed in Nimbus AI | Send a message again, then tap **Allow** on the Nimbus AI screen. To check access, open **Apps** in Nimbus AI |

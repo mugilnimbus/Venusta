@@ -62,3 +62,16 @@ internal fun resolvePush(current: LocalSyncState, results: List<SyncOperationRes
     val cursor = if (reload) 0L else current.cursor
     return PushOutcome(current.copy(pending = pending, entityVersions = versions, held = current.held + held, cursor = cursor), progressed, held)
 }
+
+/**
+ * A group that was deleted on this phone and that the server does not know, or no longer shares with this account,
+ * is gone on both sides. Its refused and unsent changes have nowhere to go, so they are dropped instead of being
+ * reported after every sync. This happens when a group is made and deleted before its first sync.
+ */
+internal fun withoutDeletedGroups(sync: LocalSyncState): LocalSyncState {
+    val gone = sync.held.filter { it.errorCode == "NOT_GROUP_MEMBER" && it.operation.entityType == "GROUP" && it.operation.action == "DELETE" }
+        .map { it.operation.scopeId }.toSet()
+    if (gone.isEmpty()) return sync
+    fun PendingOperation.ofGoneGroup() = scopeType == "GROUP" && scopeId in gone
+    return sync.copy(pending = sync.pending.filterNot { it.ofGoneGroup() }, held = sync.held.filterNot { it.operation.ofGoneGroup() })
+}

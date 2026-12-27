@@ -160,7 +160,7 @@ A `ref` starts with the kind of record:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `find_activity` | `period?`, `start?`, `end?`, `kind?`, `category?`, `account?`, `text?`, `group_by?`, `sort?` | Past entries and totals |
+| `find_activity` | `kind`, `period?`, `start?`, `end?`, `category?`, `account?`, `text?`, `group_by?`, `sort?` | Past entries and totals |
 | `get_details` | `area`, `name?` | Balances, loans, cards, schedules, investments, groups, budgets or settings |
 
 `find_activity` values:
@@ -170,10 +170,22 @@ A `ref` starts with the kind of record:
 | `period` | `TODAY`, `THIS_MONTH`, `LAST_MONTH`, `LAST_30_DAYS`, `THIS_YEAR` |
 | `start`, `end` | `YYYY-MM-DD`. If `end` is not sent, it is today. `end` without `start` or `period` is refused. |
 | `period` with `start` or `end` | When one contains the other, the narrower one counts. A `start` of today does not narrow the period. Other combinations are refused. |
-| `kind` | `spending`, `income`, `transfer`, `loan`, `investment` |
+| `kind` | `spending`, `income`, `transfer`, `loan`, `investment`, `all`. A search for the largest or smallest entry without it is refused |
 | `text` | Words in the note or title, or an exact amount |
 | `group_by` | `category`, `account`, `month`, `day`, `year` |
 | `sort` | `newest` (default), `oldest`, `largest`, `smallest` |
+
+`find_activity` result:
+
+| Field | Holds |
+|---|---|
+| `covers` | Whether the result has every kind of entry, or only the kind that was asked for |
+| `count`, `entriesShown` | Entries found, and how many are listed when not all are |
+| `totals` | `spent` and `earned`; `moneyIn` and `moneyOut` when they differ |
+| `groups` | With `group_by`: the same totals for each group |
+| `entries` | `date`, `kind`, `title`, `amount`, `ref`, and the category, account, person or note when there is one |
+
+On this phone, a result is emptied when the chat fills half of the model's context ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)).
 
 Each entry, loan and bill has a `note` when the user wrote one. It is on one line and at most 100 characters.
 

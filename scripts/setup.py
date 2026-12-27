@@ -1,11 +1,9 @@
 """Set up this project for development on a new machine, step by step.
 
-    uv run scripts/setup.py          guided: explains each step and asks before cloning
+    uv run scripts/setup.py          guided: explains each step
     uv run scripts/setup.py --yes    no questions (CI uses this)
 
-It checks the tools the Android build needs, finds the Android SDK, and makes sure the
-Nimbus AI contract is published in the .packages folder beside this repository: it clones
-Nimbus_Mobile_AI_Runtime next to this repository when it is missing. It is safe to run again.
+It checks the tools the Android build needs and finds the Android SDK. It is safe to run again.
 The personal server has its own setup: uv run server/scripts/venusta.py setup (see docs/SELF_HOSTING.md).
 Needs only Python 3.10+, on Windows, Linux, or macOS.
 """

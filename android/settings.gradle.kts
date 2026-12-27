@@ -18,6 +18,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // The Nimbus AI SDK, unpacked from its release, so this repository builds on its own.
+        maven {
+            url = uri("third_party/maven")
+            content { includeGroup("com.nimbus.mobile") }
+        }
     }
 }
 

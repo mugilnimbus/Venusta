@@ -1,3 +1,6 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -21,7 +24,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["nimbusPackage"] = "com.nimbus.ai.runtime"
         buildConfigField("String", "NIMBUS_PACKAGE", "\"com.nimbus.ai.runtime\"")
-        buildConfigField("int", "NIMBUS_PORT", "8765")
+        // Empty: the released Nimbus AI, whose key the SDK knows.
+        buildConfigField("String", "NIMBUS_DEV_KEY", "\"\"")
     }
 
     // Release signing comes from the environment, so the key never enters git. The release workflow
@@ -46,13 +50,20 @@ android {
             )
         }
         // The dev app: `assembleDebug -Pdev`. It installs beside the release app, with its own data, and uses Nimbus AI Dev.
+        // With -PreleasedNimbus it uses the released Nimbus AI, whose models are already on the phone.
         if (providers.gradleProperty("dev").isPresent) debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
             manifestPlaceholders["appLabel"] = "Venusta Dev"
-            manifestPlaceholders["nimbusPackage"] = "com.nimbus.ai.runtime.dev"
-            buildConfigField("String", "NIMBUS_PACKAGE", "\"com.nimbus.ai.runtime.dev\"")
-            buildConfigField("int", "NIMBUS_PORT", "8766")
+            if (!providers.gradleProperty("releasedNimbus").isPresent) {
+                manifestPlaceholders["nimbusPackage"] = "com.nimbus.ai.runtime.dev"
+                buildConfigField("String", "NIMBUS_PACKAGE", "\"com.nimbus.ai.runtime.dev\"")
+                // Nimbus AI Dev is built on this computer, so it has this computer's debug key.
+                val keys = KeyStore.getInstance("PKCS12")
+                signingConfigs.getByName("debug").storeFile!!.inputStream().use { keys.load(it, "android".toCharArray()) }
+                val digest = MessageDigest.getInstance("SHA-256").digest(keys.getCertificate("androiddebugkey").encoded)
+                buildConfigField("String", "NIMBUS_DEV_KEY", "\"${digest.joinToString("") { "%02x".format(it) }}\"")
+            }
         }
     }
 
@@ -104,10 +115,14 @@ dependencies {
     // Bundled OCR remains available without Google Play or a network connection.
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Runs the model in the Nimbus AI app on this phone (ADR 0016).
+    implementation("com.nimbus.mobile:nimbus-ai-sdk:2.0.0-beta.1")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.nimbus.mobile:nimbus-ai-sdk-testing:2.0.0-beta.1")
     // Runs Room on the JVM in unit tests (in-memory SQLite); supports SDK 35 and 36.
     testImplementation("org.robolectric:robolectric:4.18.1")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

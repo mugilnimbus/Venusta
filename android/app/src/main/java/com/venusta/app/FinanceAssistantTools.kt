@@ -15,6 +15,7 @@ import com.venusta.app.domain.FinanceFactType
 import com.venusta.app.domain.FinanceQuery
 import com.venusta.app.domain.FinanceQueryEngine
 import com.venusta.app.domain.FinanceQueryResult
+import com.venusta.app.domain.FinanceTotals
 import com.venusta.app.domain.CurrencyUnit
 import com.venusta.app.domain.MoneyBag
 import com.venusta.app.domain.Money
@@ -219,6 +220,9 @@ class FinanceAssistantTools(
         mapOf("category" to state.categories.map { it.name }, "account" to state.financialAccounts.map { it.name }).forEach { (key, names) ->
             args.optionalReference(key)?.takeUnless { word -> word.lowercase() in setOf("all", "any", "*") && names.none { it.equals(word, ignoreCase = true) } }
                 ?.let { forward.put(key, it) }
+        }
+        if (args.optionalReference("kind") == null && forward.optString("sort") in setOf(QuerySort.LARGEST_GROSS_FIRST.name, QuerySort.SMALLEST_GROSS_FIRST.name)) {
+            throw ToolContractException("KIND_MISSING", "The largest or smallest entry of which kind?", "Send the same call with kind: spending for an expense, or income, transfer, loan, investment or all.")
         }
         when (val kind = args.optionalReference("kind")?.lowercase()) {
             null, "all", "any" -> Unit
@@ -1225,6 +1229,7 @@ class FinanceAssistantTools(
             When the user corrects a card, call the add tool again with the corrected values; a change exists only after a tool call.
             To change or remove a saved entry, first find it with find_activity or get_details, then use its ref.
             Every change can be undone from the chat. Sign-in, server, sync, backups, app lock and erasing data stay with the user; you cannot move real money.
+            In a follow-up, "it", "he" or "that" is the thing or person in your last reply; answer about that one only.
             If a required detail is missing, ask one short question. For a greeting, reply without numbers.
             Dates are YYYY-MM-DD; leave a date out for today. A date without a year is in today's year. Use the account, loan and category names in the ledger overview.
         """.trimIndent()
@@ -1389,20 +1394,33 @@ internal fun assistantToolError(tool: String, code: String, mistake: String, cor
     .put("status", "ERROR").put("tool", tool).put("retryable", retryable)
     .put("error", JSONObject().put("code", code).put("mistake", mistake.take(300)).put("correction", correction.take(500)))
 
-internal fun ungroundedFinalAuditRequest(latestUserRequest: String): String = JSONObject()
+private val GREETING = Regex(
+    "(hi|hello|hey|hallo|good (morning|afternoon|evening|night)|guten (morgen|tag|abend)|thanks|thank you|many thanks|danke)( there| venusta| so much| very much| a lot)?[\\s!.,]*",
+    RegexOption.IGNORE_CASE
+)
+
+/** A message that is only a greeting or a thank-you asks for nothing, so its reply needs no check. "OK" is not one: it can answer a question. */
+internal fun isGreeting(message: String): Boolean = GREETING.matches(message.trim())
+
+/** The user's message is just above this one in the chat, so it is not repeated here. */
+internal fun ungroundedFinalAuditRequest(): String = JSONObject()
     .put("protocol_error", "A final answer was produced before any Finance tool returned data for this turn.")
-    .put("latest_user_request", latestUserRequest.take(2_000))
     .put(
         "instruction",
-        "Re-read this request and the retained conversation. If it asks about the user's finances, or to add, change or delete something, output the appropriate tool_call now; " +
+        "Re-read the last user_message and the retained conversation. If it asks about the user's finances, or to add, change or delete something, output the appropriate tool_call now; " +
             "an entry exists only after an add tool returns OK. " +
             "The Finance read tools provide data access, so never claim that access is unavailable. Names of groups, loans, accounts and investments, and saved entries to change or delete, can be looked up with a tool. Otherwise repeat your previous response."
     )
     .toString()
 
-internal fun unknownAmountRequest(latestUserRequest: String): String = JSONObject()
+/** Sent once when the model asks a question before it looked anything up: the answer is often in the chat or in the records. */
+internal fun ungroundedQuestionAuditRequest(): String = JSONObject(ungroundedFinalAuditRequest())
+    .put("protocol_error", "You asked the user a question before any Finance tool returned data for this turn.")
+    .put("follow_up", "Words such as it, he, she or that mean the person or thing in your last reply. If that answers your question, call the tool for it now instead of asking.")
+    .toString()
+
+internal fun unknownAmountRequest(): String = JSONObject()
     .put("protocol_error", "Your answer states an amount that is not in the ledger overview or in any tool result of this turn.")
-    .put("latest_user_request", latestUserRequest.take(2_000))
     .put("instruction", "Entries can have been undone, changed or never saved, so amounts from earlier in this chat can be wrong. Call find_activity or get_details now, then answer from its result.")
     .toString()
 
@@ -1526,22 +1544,27 @@ private fun toolMoney(minor: Long, currencyCode: String): String {
     return "${currency.code} ${Money(minor, currency).toMajorString()}"
 }
 
+/** What was found, in few words: the result stays in the model's small context until the user's next question. */
 private fun FinanceQueryResult.toSafeJson(): JSONObject = JSONObject()
-    .put("recordCount", totalMatchingRecordCount)
-    .put("factCount", totalMatchingCount)
-    .put("returnedFactCount", entries.size)
-    .put("nextOffset", nextOffset)
-    .put("totals", JSONObject()
-        .put("gross", totals.gross.toJson()).put("economicIncome", totals.economicIncome.toJson())
-        .put("economicExpense", totals.economicExpense.toJson()).put("economicNet", totals.economicNet.toJson())
-        .put("cashIn", totals.cashIn.toJson()).put("cashOut", totals.cashOut.toJson()).put("cashNet", totals.cashNet.toJson())
-        .put("accountDelta", totals.accountDelta.toJson()))
-    .put("groups", JSONArray(buckets.take(50).map { bucket ->
-        JSONObject().put("key", bucket.key).put("label", bucket.label).put("factCount", bucket.matchingCount)
-            .put("economicIncome", bucket.totals.economicIncome.toJson()).put("economicExpense", bucket.totals.economicExpense.toJson())
-            .put("cashIn", bucket.totals.cashIn.toJson()).put("cashOut", bucket.totals.cashOut.toJson())
-    }))
+    // Without this, a small model calls the largest entry of any kind the largest expense.
+    .put("covers", if (query.directions.isEmpty() && query.factTypes.isEmpty()) "every kind of entry. For expenses only, send kind=spending"
+        else "only the kind you asked for")
+    .put("count", totalMatchingCount)
+    .apply { if (truncated) put("entriesShown", entries.size) }
+    .put("totals", totals.toSafeJson())
+    .apply {
+        if (buckets.isNotEmpty()) put("groups", JSONArray(buckets.take(50).map { it.totals.toSafeJson().put("name", it.label).put("count", it.matchingCount) }))
+    }
     .put("entries", JSONArray(entries.map(FinanceFact::toSafeJson)))
+
+/** Spent and earned are always there, because "0.00" answers a question too; the movements only when there are any. */
+private fun FinanceTotals.toSafeJson(): JSONObject = JSONObject()
+    .put("spent", economicExpense.toJson()).put("earned", economicIncome.toJson())
+    .apply {
+        listOf("moneyIn" to cashIn, "moneyOut" to cashOut).forEach { (key, amount) ->
+            if (amount.amounts().any { it.minor != 0L } && amount != economicExpense && amount != economicIncome) put(key, amount.toJson())
+        }
+    }
 
 /** A note is shown on one line and cut, because ten entries must fit a small context. */
 private fun JSONObject.putNote(note: String): JSONObject = apply {
@@ -1551,10 +1574,23 @@ private fun JSONObject.putNote(note: String): JSONObject = apply {
 
 private const val MAX_NOTE_CHARACTERS = 100
 
+/** The words of find_activity's kind, so that an investment or a transfer is never read as an expense. */
+private fun FinanceFact.kindWord(): String = when {
+    economicExpenseMinor > 0L -> "spending"
+    economicIncomeMinor > 0L -> "income"
+    else -> when (type) {
+        FinanceFactType.LOAN_STARTED, FinanceFactType.LOAN_PAYMENT -> "loan"
+        FinanceFactType.INVESTMENT_CONTRIBUTION, FinanceFactType.INVESTMENT_DISTRIBUTION, FinanceFactType.INVESTMENT_VALUATION -> "investment"
+        FinanceFactType.TRANSFER, FinanceFactType.BUSINESS_TRANSFER -> "transfer"
+        else -> type.name.lowercase().replace('_', ' ')
+    }
+}
+
 /** Compact entry: zero amounts, the personal scope and repeated labels are left out to fit a small context. */
 private fun FinanceFact.toSafeJson(): JSONObject = JSONObject()
-    .put("date", LocalDate.ofEpochDay(moment.epochDay).toString()).put("timeMinute", moment.minuteOfDay)
-    .put("type", type.name).put("title", title)
+    .put("date", LocalDate.ofEpochDay(moment.epochDay).toString())
+    .put("kind", kindWord()).put("title", title)
+    .put("amount", toolMoney(grossMinor, currency.code))
     .apply {
         if (sourceRef.isNotBlank()) put("ref", sourceRef)
         if (scope.type.name != "PERSONAL") put("scope", scope.type.name)
@@ -1564,11 +1600,12 @@ private fun FinanceFact.toSafeJson(): JSONObject = JSONObject()
         if (merchantOrCounterparty.isNotBlank() && !merchantOrCounterparty.startsWith(accountLabel.ifBlank { "\u0000" })) {
             put("counterparty", merchantOrCounterparty)
         }
-        put("gross", toolMoney(grossMinor, currency.code))
-        listOf(
-            "economicIncome" to economicIncomeMinor, "economicExpense" to economicExpenseMinor,
-            "cashIn" to cashInMinor, "cashOut" to cashOutMinor, "accountDelta" to accountDeltaMinor
-        ).forEach { (key, minor) -> if (minor != 0L) put(key, toolMoney(minor, currency.code)) }
+        // Part of the amount, such as the user's share of a group expense or the interest of a loan payment.
+        listOf("spent" to economicExpenseMinor, "earned" to economicIncomeMinor)
+            .forEach { (key, minor) -> if (minor != 0L && minor != grossMinor) put(key, toolMoney(minor, currency.code)) }
+        if (economicExpenseMinor == 0L && economicIncomeMinor == 0L) {
+            listOf("moneyIn" to cashInMinor, "moneyOut" to cashOutMinor).forEach { (key, minor) -> if (minor != 0L) put(key, toolMoney(minor, currency.code)) }
+        }
     }
 
 private fun upcomingPaymentsJson(state: FinanceState, asOf: LocalDate): JSONArray =

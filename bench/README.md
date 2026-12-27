@@ -16,7 +16,7 @@ Measures the Venusta assistant on each model that the app can use: how often it 
 
 | Item | Value |
 |---|---|
-| Workload | The golden set in `android/app/src/test/resources/assistant-eval/cases.json`: 71 cases with 92 scored turns, on the made-up ledger in `EvalLedger.kt`. See [The golden set](#the-golden-set) |
+| Workload | The golden set in `android/app/src/test/resources/assistant-eval/cases.json`: 78 cases with 101 scored turns, on the made-up ledger in `EvalLedger.kt`. See [The golden set](#the-golden-set) |
 | Models | `google/gemma-4-e2b` and `gemma-4-e4b-it` (phone-size), `gemma-4-26b-a4b-it-qat` (server-size) |
 | Server | LM Studio on the server computer, OpenAI-compatible API at `http://127.0.0.1:1234/v1`. Or a Venusta server, through the phone's own client: see [Through a Venusta server](#through-a-venusta-server) |
 | Warm-up | One case per model before the measured runs, so model load time is not counted |
@@ -59,6 +59,16 @@ Each case is one request with its expected result, or a conversation of several 
 | `context` | A long chat, a trimmed chat, and a ledger too large for the overview |
 
 A turn with `"save": true` saves its cards, as when the user taps Save. The next turn then carries the new ledger overview, as in the app. The eval saves expense and income cards only.
+
+## As on the phone
+
+This runs the phone's own session code and tool set, with a model on this computer in place of Nimbus AI. It also covers what Venusta keeps in the model's context. Cases that need a server-only tool, such as an edit or a budget, fail here.
+
+```bash
+VENUSTA_EVAL_PHONE=1 VENUSTA_EVAL_MODEL=gemma-4-e4b-it VENUSTA_EVAL_LABEL=phone android/gradlew -p android :app:testDebugUnitTest --tests '*AssistantEvalTest*' --rerun
+```
+
+The report is `var/eval/gemma-4-e4b-it-phone.md`. `VENUSTA_EVAL_ONLY` takes case IDs, separated by commas.
 
 ## Through a Venusta server
 

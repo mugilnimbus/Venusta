@@ -19,5 +19,6 @@ One record for each major decision. A record is never edited to change its decis
 | [0013](0013-one-llm-api-for-every-engine.md) | One LLM API for every engine | Unreleased | Accepted |
 | [0014](0014-the-app-keeps-the-chat.md) | The app keeps the chat | Unreleased | Accepted |
 | [0015](0015-the-assistant-reads-notes.md) | The assistant reads notes | Unreleased | Accepted |
+| [0016](0016-the-phone-uses-the-nimbus-ai-sdk.md) | The phone uses the Nimbus AI SDK | Unreleased | Accepted |
 
 The records hold product and architecture decisions, in build order: app, server, sync, network, backups, AI, assistant, design. Records 0001 to 0006 are recovered from the code and older notes, and the owner accepted them.

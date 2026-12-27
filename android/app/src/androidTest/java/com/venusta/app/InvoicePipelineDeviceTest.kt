@@ -57,7 +57,7 @@ class InvoicePipelineDeviceTest {
     }
 
     @Test
-    fun financeAndRuntimeExchangeAnInvoiceImageWithSessionProtocolThree() = runBlocking {
+    fun nimbusAiReadsAnInvoiceImage() = runBlocking {
         val client = AiRuntimeClient(context)
         assumeTrue("Nimbus AI must be installed for the device bridge test", client.isInstalled())
         val image = copyFixture("invoices/venusta-test-market-receipt.png", File(context.cacheDir, "invoice_ai/bridge-fixture.png"))
@@ -77,6 +77,21 @@ class InvoicePipelineDeviceTest {
         assertTrue(transcription.contains("VENUSTA", ignoreCase = true) || transcription.contains("Whole Milk", ignoreCase = true))
         val parsed = InvoiceIntelligence.parse(transcription, listOf("Food", "Transport", "Shopping", "Other"), today = LocalDate.of(2026, 8, 25))
         assertEquals(1_760L, parsed.totalMinor)
+    }
+
+    /** Nimbus AI says when a reply stopped at its limit; half a receipt must not pass as a whole one. */
+    @Test
+    fun aReceiptThatDoesNotFitTheReplyIsRefused() = runBlocking {
+        val client = AiRuntimeClient(context)
+        assumeTrue("Nimbus AI must be installed for the device bridge test", client.isInstalled())
+        val image = copyFixture("invoices/venusta-test-market-receipt.png", File(context.cacheDir, "invoice_ai/bridge-fixture.png"))
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", image)
+
+        val reply = withTimeout(240_000) {
+            runCatching { client.generate(INVOICE_TRANSCRIPTION_SYSTEM_PROMPT, INVOICE_TRANSCRIPTION_PROMPT, uri, maxOutputTokens = 32) }
+        }
+
+        assertTrue(reply.toString(), reply.exceptionOrNull()?.message.orEmpty().contains("longer than the model's limit"))
     }
 
     private fun copyFixture(assetName: String, destination: File): File {

@@ -92,7 +92,7 @@ internal fun AssistantSettingsCard(
         Spacer(Modifier.height(6.dp))
         Text("Session", fontWeight = FontWeight.SemiBold)
         Text(
-            "The model, context size, sampling and thinking are set where the model runs: in Nimbus AI on this phone, or on the server's dashboard.",
+            "The model and its context size are set where the model runs: in Nimbus AI on this phone, or on the server's dashboard.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )

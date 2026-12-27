@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -33,6 +32,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nimbus.ai.sdk.AccessRequest
+import com.nimbus.ai.sdk.NimbusAccessContract
 import com.venusta.app.data.PrivacyPreferences
 import com.venusta.app.ui.FinanceApp
 import com.venusta.app.ui.FrameRateRoot
@@ -46,16 +47,16 @@ class MainActivity : FragmentActivity() {
     private var privacy = PrivacyPreferences()
     private var backgroundedAtElapsed: Long? = null
     private var promptOpen = false
-    /** The Nimbus AI access request that is open, if any (ADR 0013). */
-    private var pendingNimbusAccess: CompletableDeferred<Intent?>? = null
-    private val nimbusAccess = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        pendingNimbusAccess?.complete(result.data)
+    /** The Nimbus AI access request that is open, if any (ADR 0016). */
+    private var pendingNimbusAccess: CompletableDeferred<Unit>? = null
+    private val nimbusAccess = registerForActivityResult(NimbusAccessContract(nimbusTarget)) {
+        pendingNimbusAccess?.complete(Unit)
         pendingNimbusAccess = null
     }
-    private val nimbusLauncher: suspend (Intent) -> Intent? = { request ->
-        pendingNimbusAccess?.complete(null)
-        val answer = CompletableDeferred<Intent?>().also { pendingNimbusAccess = it }
-        // Never over another app: a wake-up that comes while the user is elsewhere waits until Venusta is back.
+    private val nimbusLauncher: suspend (AccessRequest) -> Unit = { request ->
+        pendingNimbusAccess?.complete(Unit)
+        val answer = CompletableDeferred<Unit>().also { pendingNimbusAccess = it }
+        // Never over another app: a request that comes while the user is elsewhere waits until Venusta is back.
         withResumed { nimbusAccess.launch(request) }
         answer.await()
     }
@@ -85,7 +86,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         if (NimbusAccess.launcher === nimbusLauncher) NimbusAccess.launcher = null
-        pendingNimbusAccess?.complete(null)
+        pendingNimbusAccess?.complete(Unit)
         super.onDestroy()
     }
 

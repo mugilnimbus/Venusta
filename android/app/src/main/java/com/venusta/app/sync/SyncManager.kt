@@ -111,6 +111,7 @@ class SyncManager private constructor(context: Context) {
             runCatching { withAccess { api, token -> api.serverAlerts(token) } }.getOrNull()?.alerts?.let { ServerAlertNotifier.show(appContext, it) }
             val groupProblems = syncGroupServers()
 
+            repository.forgetDeletedGroups()
             val held = repository.syncState.value.held
             _uiState.value = SyncUiState(
                 if (held.isEmpty()) SyncPhase.UP_TO_DATE else SyncPhase.ATTENTION,

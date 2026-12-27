@@ -58,7 +58,7 @@ class FinanceAssistantEndToEndDeviceTest {
     }
 
     @Test
-    fun retainedRuntimeActuallyProvidesPreviousUserAndModelTurns() = runBlocking {
+    fun theModelRemembersTheEarlierMessages() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val conversationId = UUID.randomUUID().toString()
         val runtime = AiRuntimeClient(context)
@@ -77,9 +77,23 @@ class FinanceAssistantEndToEndDeviceTest {
             session.close()
         }
     }
+
+    @Test
+    fun anAnswerThatStopsAtItsLimitIsMarkedAndTheChatGoesOn() = runBlocking {
+        val session = AiRuntimeClient(InstrumentationRegistry.getInstrumentation().targetContext)
+            .openOrSkip(nativeConfig("Venusta limit test", UUID.randomUUID().toString()).copy(maxOutputTokens = 32))
+        try {
+            assertTrue("a long answer", session.sendUserMessageDetailed("Write one hundred words about why people save money.").cutOff)
+            val next = session.sendUserMessageDetailed("Now answer with only the word: done")
+            assertFalse(next.toString(), next.cutOff)
+            assertTrue(next.text, next.text.contains("done", ignoreCase = true))
+        } finally {
+            session.close()
+        }
+    }
 }
 
-/** The app's phone chat (ADR 0013): native tools, the core tool set, the default prompt. */
+/** The app's phone chat (ADR 0016): native tools, the core tool set, the default prompt. */
 private fun nativeConfig(clientName: String, sessionId: String, overview: String? = null): AiRuntimeSessionConfig =
     assistantNativeSessionConfig(
         AiRuntimeSessionConfig(clientName = clientName, systemPrompt = "", sessionId = sessionId),
@@ -88,7 +102,7 @@ private fun nativeConfig(clientName: String, sessionId: String, overview: String
 
 /**
  * Issue #11: a phone without Nimbus AI, its model, or access for this app skips these tests, with the reason,
- * instead of failing. Access needs the app's own screen once (ADR 0013), so allow Venusta in Nimbus AI first.
+ * instead of failing. Access needs the app's own screen once (ADR 0016), so allow Venusta in Nimbus AI first.
  */
 private suspend fun AiRuntimeClient.openOrSkip(config: AiRuntimeSessionConfig): AiInferenceSession {
     assumeTrue("Nimbus AI must be installed for this device test", isInstalled())

@@ -60,4 +60,16 @@ class SyncResolutionTest {
         assertEquals(0L, outcome.sync.cursor)
         assertTrue(outcome.progressed)
     }
+
+    /** A group made and deleted before its first sync: the server refuses everything, and there is nothing to report. */
+    @Test
+    fun aDeletedGroupTakesItsRefusedChangesWithIt() {
+        fun change(id: String, type: String, action: String, group: String) = PendingOperation(id, type, if (type == "GROUP") group else id, action, "GROUP", group, null, null)
+        val gone = listOf(change("expense", "GROUP_EXPENSE", "UPSERT", "g1"), change("paid", "SETTLEMENT", "UPSERT", "g1"), change("del", "GROUP", "DELETE", "g1"))
+        val kept = change("other", "GROUP_EXPENSE", "UPSERT", "g2")
+        val refused = resolvePush(LocalSyncState(pending = gone + kept + op("mine")), (gone + kept).map { result(it.operationId, "REJECTED", code = "NOT_GROUP_MEMBER") }).sync
+        val after = withoutDeletedGroups(refused)
+        assertEquals("a group that is still on the phone keeps its warning", listOf("other"), after.held.map { it.operation.operationId })
+        assertEquals(listOf("mine"), after.pending.map { it.operationId })
+    }
 }

@@ -4,15 +4,32 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
+**Breaking for AI on this phone:** Venusta now needs Nimbus AI 2.0 (2.0.0-beta.1 or later), which needs Android 15. Update both apps. The server assistant and everything else work as before.
+
+### Changed
+
+- Venusta connects to Nimbus AI through its SDK instead of a local network address. If you allowed Venusta in Nimbus AI before, it stays allowed.
+- On this phone, a message with several entries is answered faster, because the model no longer reads the whole chat again.
+- When a chat on this phone gets too long for the model, Venusta drops its older half and keeps your newest balances. The app and the server still have the whole chat.
+- The assistant on this phone keeps its chat short: once it is half full, what old look-ups returned is removed. Your messages, the replies and the cards stay.
+- When Nimbus AI cannot answer, the assistant says why and what to do, for example that the phone is too hot or has too little free memory.
+- A release build no longer allows any unencrypted connection.
+
 ### Fixed
 
+- A greeting such as "Hi" made the model answer twice, and its internal check put your words into the chat a second time. A greeting now gets one reply, and no check repeats your words. An answer whose amounts all match your records is not checked again either, so it comes faster.
+- After other questions, "Which was my largest expense?" could name an investment. A search for the largest entry must now say which kind it means, and each result names the kind of its entries.
+- A follow-up such as "How much does it cost?" could be answered with an unrelated amount or "I couldn't check that amount". The assistant may now repeat its last checked reply while your records are the same.
 - After a long chat on your server, a switch to this phone failed with "The runtime could not complete the request" until you cleared the chat. Venusta now carries over the part of the chat that fits the phone. The server still gets the whole chat when you switch back.
 - **Move account to Trash**, **Delete permanently now** and **Erase everything** stopped with a database error before the phone data was erased. They now erase it.
 - An erase also removes the assistant chat. It stayed on the phone before.
 - **Earlier versions** of an entry was always empty. It now shows what each edit replaced.
 - After a sign-in on a new phone, a shared group could miss expenses and settlements that were added before the group last changed, such as when a member joined. They were still on the server. To get them back on a phone that misses them, sign out and sign in again.
+- A group that you made and deleted before it synced left "changes could not sync: you are no longer in that group" in **Sync & backup** for good. The message no longer appears, and it goes away on a phone that already shows it.
 - **Sync & backup** could stay on "Syncing…" with **Sync now** off, although the sync had finished.
 - When the phone had stopped the app three times, the server refused the assistant with "Close an existing inference session before opening another" for up to 30 minutes. It now closes your longest unused chat instead. Update the server to get this.
+- On this phone, a message with two entries, such as "8 on coffee and 23.50 on groceries", could show only the first card. Each entry now gets its card.
+- On this phone, an answer that stops at its length limit says that it is not complete. A receipt that is too long for one model reply is read with the phone's own text recognition, instead of losing its last lines without a message.
 - On a server that was restored from a backup, the permanent deletion of a person who shares a group could fail with a server error. It now works. Update the server to get this.
 
 ## 1.5.0

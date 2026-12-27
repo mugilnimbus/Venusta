@@ -174,6 +174,12 @@ class FinanceRepository internal constructor(context: Context, private val datab
     }
 
     @Synchronized
+    fun forgetDeletedGroups() {
+        val next = withoutDeletedGroups(_syncState.value)
+        if (next != _syncState.value) saveSync(next)
+    }
+
+    @Synchronized
     fun queueInitialUploadIfNeeded() {
         ensureWritable()
         if (_syncState.value.initialUploadQueued) return

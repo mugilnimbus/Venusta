@@ -11,8 +11,7 @@
 
 Exit code 0 when every check passes, 1 when one fails.
 
-The Android checks need JDK 17 or newer, the Android SDK (ANDROID_HOME) and the Nimbus AI
-contract in the .packages folder beside this repository (see the README Development table).
+The Android checks need JDK 17 or newer and the Android SDK (ANDROID_HOME).
 The server checks use a local JDK 17, or a JDK 17 container when the computer has none. With Docker,
 they also test the server on a throwaway PostgreSQL, never on the real database.
 """

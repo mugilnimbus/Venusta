@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. The phone path is superseded by [ADR 0016](0016-the-phone-uses-the-nimbus-ai-sdk.md) |
 | Version | Unreleased |
 | Supersedes | The phone path of [ADR 0012](0012-internal-tool-registry.md) (reply-schema tool calls) |
 

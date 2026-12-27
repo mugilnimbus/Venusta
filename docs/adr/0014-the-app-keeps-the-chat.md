@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. How the phone gets the chat is superseded by [ADR 0016](0016-the-phone-uses-the-nimbus-ai-sdk.md) |
 | Version | Unreleased |
 | Builds on | [ADR 0013](0013-one-llm-api-for-every-engine.md) |
 

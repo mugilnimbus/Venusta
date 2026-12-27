@@ -113,15 +113,82 @@ class AssistantFullDeviceTest {
     @Test fun aLongServerChatMovesToThisPhoneAndBack() {
         assumeTrue("Nimbus AI is not installed", chat.runtimeInstalled)
         runOn(server)
-        repeat(7) { round ->
-            val shops = (1..38).joinToString(", ") { "shop $it was ${it * (round + 1) + 3}.${10 + it} EUR on ${it % 28 + 1} November" }
-            ask("Do not add anything. Just remember note ${round + 1} and answer only OK: $shops")
-        }
+        sendLongNotes()
         Log.i(TAG, "chat characters ${chat.messages.sumOf { it.text.length }}")
         askForTheFoodTotal()
         runOn(phone); askForTheFoodTotal()
         runOn(server); askForTheFoodTotal()
         assertTrue("the chat is kept", chat.messages.size >= 20)
+    }
+
+    /** More text than the phone's model can hold at once. */
+    @Test fun aChatLongerThanTheContextOnThisPhone() {
+        runOn(phone)
+        sendLongNotes()
+        askForTheFoodTotal()
+        ask("Hello again")
+    }
+
+    private fun sendLongNotes() = repeat(7) { round ->
+        val shops = (1..38).joinToString(", ") { "shop $it was ${it * (round + 1) + 3}.${10 + it} EUR on ${it % 28 + 1} November" }
+        ask("Do not add anything. Just remember note ${round + 1} and answer only OK: $shops")
+    }
+
+    // ---------- many messages on this phone ----------
+
+    /** A person's mixed messages, one after the other: every one must be answered without an error. */
+    @Test fun manyMessagesOnThisPhone() {
+        runOn(phone)
+        val before = ledger.transactions
+        listOf(
+            "Hello", "How much money do I have?", "How much did I spend this month?", "And on food?",
+            "Which was my largest expense?", "Who owes me money?", "Thanks", "What bills are due soon?"
+        ).forEach(::ask)
+        ask("Spent 12.40 on lunch today from Savings"); assertEquals(1_240L, chat.entryDrafts.single().amountMinor); tap("Cancel")
+        waitFor(10, "cancel") { chat.entryDrafts.isEmpty() }
+        ask("Spent 8 on coffee and 23.50 on groceries from Savings"); assertEquals(setOf(800L, 2_350L), chat.entryDrafts.map { it.amountMinor }.toSet())
+        instrumentation.runOnMainSync { model.clearAssistantConversation() }
+        waitFor(10, "an empty chat") { chat.messages.isEmpty() && !chat.busy }
+        ask("Wie viel habe ich diesen Monat für Essen ausgegeben?")
+        ask("Explain in detail, with examples, ten ways to save money every month. Write at least 600 words.")
+        ask("Which of those is the best for me?")
+        askForTheFoodTotal()
+        assertEquals("nothing is saved without Save", before, ledger.transactions)
+    }
+
+    /** The model can send several entries in one reply or one after the other; each must get its card every time. */
+    @Test fun severalEntriesInOneMessageOnThisPhone() {
+        runOn(phone)
+        repeat(3) {
+            listOf(
+                "Spent 8 on coffee and 23.50 on groceries from Savings" to listOf(800L, 2_350L),
+                "Spent 8 on coffee, 23.50 on groceries and 15 on a taxi, all from Savings" to listOf(800L, 1_500L, 2_350L)
+            ).forEach { (message, amounts) ->
+                ask(message)
+                assertEquals(message, amounts, chat.entryDrafts.map { it.amountMinor }.sorted())
+                instrumentation.runOnMainSync { model.clearAssistantConversation() }
+                waitFor(10, "an empty chat") { chat.messages.isEmpty() && !chat.busy }
+            }
+        }
+    }
+
+    /** Clearing the chat and leaving the app in the middle of one must not break the next message. */
+    @Test fun anInterruptedAnswerDoesNotBreakTheChat() {
+        runOn(phone)
+        ask("Hello")
+        write("Explain in detail ten ways to save money every month."); tap("Send")
+        waitFor(60, "some text") { chat.partial.isNotBlank() }
+        instrumentation.runOnMainSync { model.clearAssistantConversation() }
+        waitFor(10, "an empty chat") { !chat.busy && chat.messages.isEmpty() }
+        askForTheFoodTotal()
+        write("Explain in detail five ways to save money every month."); tap("Send")
+        waitFor(60, "some text") { chat.partial.isNotBlank() }
+        val messages = chat.messages.size
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        waitFor(150, "an answer while the app is hidden") { !chat.busy }
+        Log.i(TAG, "hidden: messages ${chat.messages.size - messages} error=${chat.error}")
+        assertNull(chat.error)
+        assertTrue(chat.messages.size > messages)
     }
 
     // ---------- entries ----------

@@ -72,9 +72,7 @@ data class AiRuntimeSessionConfig(
     val contextTokens: Int? = null,
     val sessionId: String = UUID.randomUUID().toString(),
     /** The chat kept by the app, so a new engine chat starts with the whole conversation. */
-    val transcript: ChatTranscript? = null,
-    /** The most characters of [transcript] that an opening request carries; null when the engine fits the chat itself. */
-    val carriedCharacters: Int? = null
+    val transcript: ChatTranscript? = null
 )
 
 data class AiInferenceUsage(
@@ -94,7 +92,12 @@ data class AiInferenceUsage(
     val tokensPerSecond: Double = if (generationMilliseconds > 0) outputTokens * 1_000.0 / generationMilliseconds else 0.0
 )
 
-data class AiInferenceResponse(val text: String, val usage: AiInferenceUsage)
+/**
+ * [cutOff] is true when the reply stopped at a length limit, so [text] is not complete. When [text] is a tool call,
+ * [moreToolCalls] holds the other calls of the same reply, in the same form: "8 on coffee and 23.50 on groceries"
+ * can come as two calls at once.
+ */
+data class AiInferenceResponse(val text: String, val usage: AiInferenceUsage, val cutOff: Boolean = false, val moreToolCalls: List<String> = emptyList())
 
 interface AiInferenceSession {
     val sessionId: String
@@ -102,6 +105,9 @@ interface AiInferenceSession {
     val contextLimit: Int get() = 0
     suspend fun sendUserMessageDetailed(prompt: String, attachmentUri: Uri? = null, onDelta: (String) -> Unit = {}): AiInferenceResponse
     suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit = {}): AiInferenceResponse
+    /** Answers every call of one reply, as pairs of call id and result. */
+    suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit = {}): AiInferenceResponse =
+        results.single().let { (id, result) -> sendToolResultDetailed(id, result, onDelta) }
     suspend fun close()
 
 }
@@ -252,6 +258,7 @@ class OnDeviceInvoiceScanner(
 }
 
 private fun friendlyRuntimeError(error: Throwable): String = when (error) {
+    is com.nimbus.ai.sdk.NimbusException -> nimbusErrorText(error.error).removeSuffix(".")
     is OutOfMemoryError -> "the phone did not have enough memory"
     else -> error.message?.substringAfter(": ")?.take(120)?.ifBlank { null } ?: "no active compatible model was ready"
 }

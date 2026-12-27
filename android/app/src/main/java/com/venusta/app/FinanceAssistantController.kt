@@ -2,6 +2,7 @@ package com.venusta.app
 
 import android.content.Context
 import android.net.Uri
+import com.nimbus.ai.sdk.NimbusException
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.incomeCategories
 import com.venusta.app.domain.CurrencyUnit
@@ -166,6 +167,7 @@ class FinanceAssistantController(
     /** The tools the open session's model has: the core set on this phone, all of them on the server. */
     private var sessionToolSet = AssistantToolSet.FULL
     private var overviewSent: String? = null
+    private val checkedReply = CheckedReply()
     private var activeJob: Job? = null
 
     /** Applies a basic app setting for the assistant; the ViewModel sets it, since it owns the setters. */
@@ -210,7 +212,7 @@ class FinanceAssistantController(
         scope.launch {
             runCatching { remote.status() }
                 .onSuccess { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = it, remoteStatusError = null) }
-                .onFailure { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = null, remoteStatusError = serverError(it)) }
+                .onFailure { _state.value = _state.value.copy(remoteConfigured = true, remoteStatus = null, remoteStatusError = assistantErrorText(it)) }
         }
     }
 
@@ -278,7 +280,7 @@ class FinanceAssistantController(
                     // waiting on an unanswered tool call. Open a fresh one next time.
                     runCatching { inferenceSession?.close() }
                     inferenceSession = null
-                    val error = userError(failure)
+                    val error = assistantErrorText(failure)
                     addAssistantMessage(error, authoritative = false)
                     _state.value = _state.value.copy(error = error)
                 }
@@ -409,6 +411,7 @@ class FinanceAssistantController(
             inferenceSession?.close()
             inferenceSession = null
             transcript.clear()
+            checkedReply.clear()
             val oldId = _state.value.conversationId
             withContext(Dispatchers.IO) {
                 if (oldId.isNotBlank()) store.closeAndClear(oldId, System.currentTimeMillis())
@@ -452,8 +455,8 @@ class FinanceAssistantController(
         }
         sessionOnServer = false
         val settings = _state.value.settings
-        // ADR 0013: both targets take the same Responses chat. The model, context and sampling are set in Nimbus AI
-        // or on the server dashboard. The overview is the chat's first message, so user turns stay short requests.
+        // Both places take the same chat (ADR 0013, ADR 0016). The model and its context are set in Nimbus AI or on the
+        // server dashboard. The overview is the chat's first message, so user turns stay short requests.
         val config = AiRuntimeSessionConfig(
             clientName = "Venusta assistant",
             systemPrompt = "",
@@ -502,7 +505,7 @@ class FinanceAssistantController(
                 remoteAttempt?.getOrNull() ?: run {
                     remoteAttempt?.exceptionOrNull()?.let {
                         trace("Fallback", "Private server was unavailable before session start; using this phone")
-                        _state.value = _state.value.copy(remoteStatusError = serverError(it))
+                        _state.value = _state.value.copy(remoteStatusError = assistantErrorText(it))
                     }
                     require(runtime.isInstalled()) {
                         remoteAttempt?.exceptionOrNull()?.message
@@ -599,10 +602,11 @@ class FinanceAssistantController(
                     showCards(turnDrafts.toList())
                 }
             }
-        }, knownFacts = overview) } catch (failure: Throwable) {
+        }, knownFacts = checkedReply.knownFacts(overview, financeState)) } catch (failure: Throwable) {
             finishTurn("error", emptyList(), started)
             throw failure
         }
+        checkedReply.record(outcome, financeState)
         finishTurn(
             when (outcome) {
                 is AssistantTurnOutcome.Answer -> "answer"
@@ -655,15 +659,6 @@ class FinanceAssistantController(
             store.saveMessage(message.id, _state.value.conversationId, "ASSISTANT", clean, if (authoritative) "AUTHORITATIVE" else "DELIVERED", null, System.currentTimeMillis(), saved?.encode(), undo?.encode())
         }
     }
-
-    /** A turn's failure, worded for where it ran: the server, or Nimbus AI on this phone. */
-    private fun userError(failure: Throwable): String = assistantErrorText(
-        failure,
-        onServer = sessionOnServer || _state.value.settings.inferenceLocation == FinanceAssistantInferenceLocation.PRIVATE_SERVER
-    )
-
-    /** A failure while asking the server for its status, which is always the server's. */
-    private fun serverError(failure: Throwable): String = assistantErrorText(failure, onServer = true)
 
     private fun stage(label: String) { _state.value = _state.value.copy(progressLabel = label) }
 
@@ -812,14 +807,10 @@ private fun jsonString(value: String): String = buildString(value.length + 2) {
  * What the chat says when a turn fails. Network failures get a plain cause and fix instead of
  * Android's own wording, such as "No address associated with hostname".
  */
-internal fun assistantErrorText(failure: Throwable, onServer: Boolean = true): String {
+internal fun assistantErrorText(failure: Throwable): String {
     val chain = generateSequence(failure) { it.cause }.take(8).toList()
     return when {
-        // On this phone the assistant talks to Nimbus AI, so a network failure is never the server's.
-        !onServer && chain.any { it is java.net.SocketTimeoutException } ->
-            "Nimbus AI on this phone took too long to answer. Try again; if it happens again, open Nimbus AI and check that its model is ready."
-        !onServer && chain.any { it is java.net.ConnectException } ->
-            "Nimbus AI on this phone isn't answering. Open Nimbus AI once, then try again."
+        chain.any { it is NimbusException } -> nimbusErrorText(chain.firstNotNullOf { it as? NimbusException }.error)
         chain.any { it is java.net.UnknownHostException } ->
             "I can't find your server on the network. If it runs on Tailscale, turn Tailscale on in this phone. Or tap **Your server** above and switch to **This phone**."
         chain.any { it is java.net.SocketTimeoutException } ->

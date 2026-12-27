@@ -18,6 +18,27 @@ sealed interface AssistantTurnOutcome {
     data class Entries(val drafts: List<AssistantEntryDraft>, val question: String? = null) : AssistantTurnOutcome
 }
 
+/** Follows an answer that stopped at the reply limit. */
+internal const val CUT_OFF_NOTE = "\n\n_This answer reached the length limit and is not complete. Ask me to continue, or ask for a shorter answer._"
+
+/**
+ * The last reply whose numbers were checked. While the records are the same, its amounts are still right, so a follow-up
+ * such as "How much does it cost?" may repeat them.
+ */
+class CheckedReply {
+    private var state: FinanceState? = null
+    private var text = ""
+
+    /** What the model may state without a look-up: the [overview], and the last checked reply if [current] is unchanged. */
+    fun knownFacts(overview: String, current: FinanceState): String = if (state == current) "$overview\n$text" else overview
+
+    fun record(outcome: AssistantTurnOutcome, current: FinanceState) {
+        if (outcome is AssistantTurnOutcome.Answer && outcome.authoritative) { state = current; text = outcome.text }
+    }
+
+    fun clear() { state = null; text = "" }
+}
+
 /** What the app shows while a turn runs. Every call is optional. */
 interface AssistantTurnListener {
     fun onDelta(text: String) {}
@@ -99,7 +120,7 @@ fun assistantSystemPrompt(
         "\nResponse style: " + settings.responseStyle.instruction +
         ledgerOverviewMessage(overview).let { if (it.isEmpty()) it else "\n$it" }
 
-private fun ledgerOverviewMessage(overview: String?): String =
+internal fun ledgerOverviewMessage(overview: String?): String =
     overview?.let { "Ledger overview (background facts, not a request):\n$it" }.orEmpty()
 
 /**
@@ -142,18 +163,28 @@ class AssistantTurnRunner(
         /** What the model may state without a tool: the current ledger overview. */
         knownFacts: String = ""
     ): AssistantTurnOutcome {
-        suspend fun send(message: String): String =
-            session.sendUserMessageDetailed(message) { listener.onDelta(it) }.also { listener.onUsage(it.usage) }.text
+        var cutOff = false
+        var moreCalls = emptyList<String>()
+        fun read(reply: AiInferenceResponse): String {
+            listener.onUsage(reply.usage)
+            moreCalls = reply.moreToolCalls
+            cutOff = reply.cutOff
+            return reply.text
+        }
+        suspend fun send(message: String): String = read(session.sendUserMessageDetailed(message) { listener.onDelta(it) })
+        fun shown(text: String): String = if (cutOff) "$text$CUT_OFF_NOTE" else text
 
         var raw = send(request)
         var usedFinanceData = false
         val toolResults = StringBuilder()
         var awaitingToolCorrection = false
-        var auditedUngroundedFinal = false
+        // Set once a reply without a look-up was checked. A reply to a greeting is not checked.
+        var auditedUngroundedFinal = isGreeting(userText)
         var questionedAmount = false
         var questionedUnknownAmount = false
         val drafts = mutableListOf<AssistantEntryDraft>()
-        val preparedCalls = mutableSetOf<String>()
+        /** The result of each call since the first card, by name and arguments. */
+        val preparedCalls = mutableMapOf<String, String>()
         fun entries(question: String? = null): AssistantTurnOutcome {
             listener.onTrace("Entry", "Prepared ${drafts.size} entr${if (drafts.size == 1) "y" else "ies"} for the user to confirm")
             return AssistantTurnOutcome.Entries(drafts.toList(), question)
@@ -172,11 +203,11 @@ class AssistantTurnRunner(
                         // A named group, loan or account can usually be looked up instead of asked about.
                         auditedUngroundedFinal = true
                         listener.onTrace("Grounding", "Gemma asked a question before using a tool; checking once")
-                        raw = send(ungroundedFinalAuditRequest(userText))
+                        raw = send(ungroundedQuestionAuditRequest())
                         return@repeat
                     }
                     listener.onTrace("Clarification", "The model requested one missing detail")
-                    return AssistantTurnOutcome.Clarification(directive.message)
+                    return AssistantTurnOutcome.Clarification(shown(directive.message))
                 }
                 is AssistantModelDirective.Final -> {
                     // The cards are the result. The model's words are not shown: they could claim a save.
@@ -188,11 +219,12 @@ class AssistantTurnRunner(
                         )
                         return@repeat
                     }
-                    // Every tool-free answer is checked once: the model may describe an entry it never prepared.
-                    if (!usedFinanceData && !auditedUngroundedFinal) {
+                    // A tool-free answer is checked once: the model may describe an entry it never prepared. An answer whose
+                    // amounts are all in the known facts needs no check, and a second try can only make it worse.
+                    if (!usedFinanceData && !auditedUngroundedFinal && !answersFromKnownFacts(directive.message, userText, knownFacts)) {
                         auditedUngroundedFinal = true
                         listener.onTrace("Grounding", "Gemma produced a tool-free final; checking it in the same retained session")
-                        raw = send(ungroundedFinalAuditRequest(userText))
+                        raw = send(ungroundedFinalAuditRequest())
                         return@repeat
                     }
                     // From memory the model can add up entries that were undone or never saved, so such an amount is never shown.
@@ -203,63 +235,76 @@ class AssistantTurnRunner(
                         }
                         questionedUnknownAmount = true
                         listener.onTrace("Grounding", "The answer has an amount from no tool result; asking for a look-up")
-                        raw = send(unknownAmountRequest(userText))
+                        raw = send(unknownAmountRequest())
                         return@repeat
                     }
                     val grounded = usedFinanceData && numbersAreGrounded(directive.message, toolResults.toString())
                     listener.onTrace("Answer", when {
+                        cutOff -> "The answer stopped at the reply limit"
                         grounded -> "Answered from Finance tool results"
                         usedFinanceData -> "Answer contains numbers that are not in the Finance results"
                         else -> "Answered without a financial claim"
                     })
-                    // The mark under the answer says that its numbers were checked, so an answer without a number gets none.
-                    return AssistantTurnOutcome.Answer(directive.message, authoritative = grounded && directive.message.any(Char::isDigit))
+                    // The mark under the answer says that its numbers were checked, so an answer without a number gets none,
+                    // and neither does one that was cut off, because its last number may be incomplete.
+                    return AssistantTurnOutcome.Answer(shown(directive.message), authoritative = grounded && !cutOff && directive.message.any(Char::isDigit))
                 }
                 is AssistantModelDirective.ToolCall -> {
+                    // One reply can hold several calls, such as two expenses in one message. Each one runs, and the model
+                    // gets every result, so none is lost.
+                    val calls = listOf(directive) + moreCalls.mapNotNull { runCatching { AssistantDirectiveParser.parse(it) }.getOrNull() as? AssistantModelDirective.ToolCall }
                     // A small model may repeat the add call it just made instead of finishing.
-                    if (drafts.isNotEmpty() && !preparedCalls.add(directive.name + directive.arguments)) return entries()
-                    listener.onTrace("Tool", "${directive.name} ${directive.arguments.toString().take(200)}")
-                    listener.onToolCall(directive.name, directive.arguments)
-                    val result = withContext(Dispatchers.IO) {
-                        if (!questionedAmount && amountNeverGiven(directive, userText)) {
-                            questionedAmount = true
-                            AssistantToolResult(assistantToolError(
-                                directive.name, "AMOUNT_NOT_GIVEN", "The user's message has no amount.",
-                                "Never invent an amount. If the user gave it in words or earlier in this chat, send the same call again. Otherwise ask the user how much it was.",
-                                retryable = false
-                            ).toString(), authoritative = false)
-                        } else tools.execute(conversationId, directive.name, directive.arguments, toolSet)
+                    if (drafts.isNotEmpty() && calls.all { (it.name + it.arguments) in preparedCalls }) return entries()
+                    awaitingToolCorrection = false
+                    val results = calls.map { call ->
+                        // The same call twice is a repeat, not a second entry.
+                        preparedCalls[call.name + call.arguments]?.let { return@map call.id to it }
+                        listener.onTrace("Tool", "${call.name} ${call.arguments.toString().take(200)}")
+                        listener.onToolCall(call.name, call.arguments)
+                        val result = withContext(Dispatchers.IO) {
+                            if (!questionedAmount && amountNeverGiven(call, userText)) {
+                                questionedAmount = true
+                                AssistantToolResult(assistantToolError(
+                                    call.name, "AMOUNT_NOT_GIVEN", "The user's message has no amount.",
+                                    "Never invent an amount. If the user gave it in words or earlier in this chat, send the same call again. Otherwise ask the user how much it was.",
+                                    retryable = false
+                                ).toString(), authoritative = false)
+                            } else tools.execute(conversationId, call.name, call.arguments, toolSet)
+                        }
+                        val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit / calls.size)
+                        val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
+                        val draft = result.draft?.takeIf { status == "OK" }
+                        listener.onToolDone(call.name, call.arguments, delivered.length, status)
+                        listener.onToolResult(draft)
+                        if (draft != null) {
+                            drafts += draft
+                            if (drafts.size >= MAX_ENTRIES_PER_TURN) return entries()
+                        }
+                        if (status == "OK") {
+                            usedFinanceData = true
+                            toolResults.append(delivered)
+                            listener.onTrace("Venusta", if (draft != null) "Prepared an unsaved entry" else "Returned validated read-only data to Gemma")
+                        } else {
+                            val retryable = runCatching { JSONObject(delivered).optBoolean("retryable", false) }.getOrDefault(false)
+                            if (retryable) awaitingToolCorrection = true
+                            val problem = runCatching { JSONObject(delivered).getJSONObject("error").getString("mistake") }
+                                .getOrDefault("Tool arguments did not match the contract")
+                            listener.onTrace(if (retryable) "Correction" else "Venusta", if (retryable) "$problem Gemma can retry in this session" else problem)
+                        }
+                        if (drafts.isNotEmpty()) preparedCalls[call.name + call.arguments] = delivered
+                        call.id to delivered
                     }
-                    val delivered = compactAssistantToolResult(result.resultJson, toolResultLimit)
-                    val status = runCatching { JSONObject(delivered).optString("status") }.getOrDefault("ERROR")
-                    val draft = result.draft?.takeIf { status == "OK" }
-                    listener.onToolDone(directive.name, directive.arguments, delivered.length, status)
-                    listener.onToolResult(draft)
-                    if (draft != null) {
-                        drafts += draft
-                        preparedCalls += directive.name + directive.arguments
-                        if (drafts.size >= MAX_ENTRIES_PER_TURN) return entries()
-                    }
-                    if (status == "OK") {
-                        usedFinanceData = true
-                        toolResults.append(delivered)
-                        awaitingToolCorrection = false
-                        listener.onTrace("Venusta", if (draft != null) "Prepared an unsaved entry" else "Returned validated read-only data to Gemma")
-                    } else {
-                        val retryable = runCatching { JSONObject(delivered).optBoolean("retryable", false) }.getOrDefault(false)
-                        awaitingToolCorrection = retryable
-                        val problem = runCatching { JSONObject(delivered).getJSONObject("error").getString("mistake") }
-                            .getOrDefault("Tool arguments did not match the contract")
-                        listener.onTrace(if (retryable) "Correction" else "Venusta", if (retryable) "$problem Gemma can retry in this session" else problem)
-                    }
-                    raw = session.sendToolResultDetailed(directive.id, delivered) { listener.onDelta(it) }
-                        .also { listener.onUsage(it.usage) }.text
+                    raw = read(session.sendToolResultsDetailed(results) { listener.onDelta(it) })
                 }
             }
         }
         if (drafts.isNotEmpty()) return entries()
         error("The assistant exceeded the safe tool-call limit")
     }
+
+    /** A message with a number may be an entry to record, so its reply is always checked. */
+    private fun answersFromKnownFacts(reply: String, userText: String, knownFacts: String): Boolean =
+        userText.none(Char::isDigit) && !numberWord.containsMatchIn(userText) && statesUnknownMoney(reply, "") && !statesUnknownMoney(reply, knownFacts)
 
     /** An add call whose amount is neither in this message nor on an earlier card of this chat. */
     private fun amountNeverGiven(call: AssistantModelDirective.ToolCall, userText: String): Boolean =

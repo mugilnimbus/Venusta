@@ -147,16 +147,17 @@ internal suspend fun <T> withRenewedTokenOn401(token: () -> String, renew: suspe
  * The model's native tool call in a finished response, as the assistant's tool_call directive, so the turn runner
  * handles native and JSON replies the same way. Null when the reply is text.
  */
-internal fun responsesFunctionCall(response: JSONObject): String? {
-    val output = response.optJSONArray("output") ?: return null
-    for (index in 0 until output.length()) {
-        val item = output.optJSONObject(index) ?: continue
-        if (item.optString("type") != "function_call") continue
+internal fun responsesFunctionCall(response: JSONObject): String? = responsesFunctionCalls(response).firstOrNull()
+
+/** Every native tool call of a reply, in order. */
+internal fun responsesFunctionCalls(response: JSONObject): List<String> {
+    val output = response.optJSONArray("output") ?: return emptyList()
+    return (0 until output.length()).mapNotNull { index ->
+        val item = output.optJSONObject(index)?.takeIf { it.optString("type") == "function_call" } ?: return@mapNotNull null
         val arguments = runCatching { JSONObject(item.optString("arguments").ifBlank { "{}" }) }.getOrElse { JSONObject() }
-        return JSONObject().put("type", "tool_call").put("id", item.optString("call_id")).put("name", item.optString("name"))
+        JSONObject().put("type", "tool_call").put("id", item.optString("call_id")).put("name", item.optString("name"))
             .put("arguments", arguments).toString()
     }
-    return null
 }
 
 /** A code block or tags that a model puts around its request. */

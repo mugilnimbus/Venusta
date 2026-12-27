@@ -41,6 +41,8 @@ class AssistantEvalTest {
         val label = System.getenv("VENUSTA_EVAL_LABEL") ?: "run"
         val only = System.getenv("VENUSTA_EVAL_ONLY")
         val serverLogin = System.getenv("VENUSTA_EVAL_SERVER_SESSION")?.takeIf { it.isNotBlank() }?.let { ServerEvalLogin(File(it)) }
+        // The phone's own session and tool set, with a model on this computer in place of Nimbus AI.
+        val onPhone = System.getenv("VENUSTA_EVAL_PHONE") == "1"
         val cases = JSONArray(javaClass.getResource("/assistant-eval/cases.json")!!.readText())
         val today = EvalLedger.today
         val settings = FinanceAssistantSettings()
@@ -57,27 +59,30 @@ class AssistantEvalTest {
         for (index in 0 until cases.length()) {
             val case = cases.getJSONObject(index)
             val id = case.getString("id")
-            if (!only.isNullOrBlank() && only != id) continue
+            if (!only.isNullOrBlank() && id !in only.split(",")) continue
             val context = ledger(case.optString("ledger", "default"))
             // The server's context by default; a case can set a smaller one to make the history trim.
             val contextTokens = case.optInt("contextTokens", SERVER_CONTEXT_TOKENS)
             val historyCharacters = ((contextTokens - settings.maxOutputTokens) * 4 - context.systemPrompt.length).coerceAtLeast(1_024)
-            val session: EvalSession = if (serverLogin == null) {
-                OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
-            } else {
+            // Like the app: native tool calling, with the ledger overview as the chat's first message.
+            val toolSet = if (onPhone) AssistantToolSet.CORE else AssistantToolSet.FULL
+            val config = assistantNativeSessionConfig(AiRuntimeSessionConfig(
+                clientName = "Venusta eval", systemPrompt = context.systemPrompt, contextTokens = settings.contextTokens, maxOutputTokens = settings.maxOutputTokens
+            ), settings, FinanceAssistantTools.ledgerOverview(context.state, today), toolSet)
+            val session: EvalSession = when {
                 // The server trims history by its own context, so a case's contextTokens has no effect here.
-                // Like the app: native tool calling, with the ledger overview as the chat's first message.
-                ServerEvalSession.open(serverLogin, assistantNativeSessionConfig(AiRuntimeSessionConfig(
-                    clientName = "Venusta eval", systemPrompt = context.systemPrompt, contextTokens = settings.contextTokens
-                ), settings, FinanceAssistantTools.ledgerOverview(context.state, today)))
+                serverLogin != null -> ServerEvalSession.open(serverLogin, config)
+                onPhone -> PhoneEvalSession(baseUrl, model!!, config)
+                else -> OpenAiChatSession(baseUrl, model!!, context.systemPrompt, settings.maxOutputTokens, historyCharacters = historyCharacters)
             }
             // A conversation can save cards, so each case works on its own copy of the ledger.
             var state = context.state
+            val checked = CheckedReply()
             var overviewSent = FinanceAssistantTools.ledgerOverview(state, today)
             // Like the app: the next turn tells the model which proposed cards the user saved.
             var appEvents = emptyList<String>()
             val runner = AssistantTurnRunner(FinanceAssistantTools({ state }, { today }), settings.maxToolCalls,
-                assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length))
+                assistantToolResultLimit(settings.contextTokens, settings.maxOutputTokens, settings.systemPrompt.length), toolSet)
             // Like the app, a turn after a saved card carries the new overview as a ledger update.
             fun request(text: String): String {
                 val overview = FinanceAssistantTools.ledgerOverview(state, today)
@@ -87,7 +92,7 @@ class AssistantEvalTest {
             case.optJSONArray("before")?.let { before ->
                 for (b in 0 until before.length()) {
                     val text = before.getString(b)
-                    runCatching { runner.run(session, request(text), text, "eval-$id", object : AssistantTurnListener {}, knownFacts = overviewSent) }
+                    runCatching { runner.run(session, request(text), text, "eval-$id", object : AssistantTurnListener {}, knownFacts = checked.knownFacts(overviewSent, state)).also { checked.record(it, state) } }
                 }
                 session.resetCounters()
             }
@@ -104,7 +109,7 @@ class AssistantEvalTest {
                     runner.run(session, request(say), say, "eval-$id", object : AssistantTurnListener {
                         override fun onTrace(label: String, detail: String) { traces += "$label: $detail" }
                         override fun onToolResult(draft: AssistantEntryDraft?) { if (draft != null) drafts += draft }
-                    }, knownFacts = overviewSent)
+                    }, knownFacts = checked.knownFacts(overviewSent, state)).also { checked.record(it, state) }
                 }
                 val score = score(turnId, turn.getJSONObject("expect"), outcome, drafts, placeholders(FinanceAssistantTools.ledgerOverview(state, today)), session, traces).let {
                     val trimmed = if (session.droppedExchanges == 0) it else it.copy(detail = "${it.detail} [history trimmed: ${session.droppedExchanges} exchanges]")
