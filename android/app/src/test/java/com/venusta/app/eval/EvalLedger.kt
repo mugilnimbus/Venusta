@@ -16,6 +16,7 @@ import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.ScheduledPayment
+import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import java.time.LocalDate
@@ -81,6 +82,23 @@ object EvalLedger {
             Transaction("saved-${state.transactions.size + index}", draft.amountMinor, draft.type, draft.category, draft.accountId,
                 draft.date.toEpochDay(), draft.note)
         }
+    )
+
+    /**
+     * Accounts in euros and in rupees, so every total has two amounts that must not be mixed up. EUR 20.00 of the food is a
+     * share of a group expense: it was spent, but it left no account, so the money that went out is not the spending.
+     */
+    val twoCurrencies = state.copy(
+        financialAccounts = state.financialAccounts + FinancialAccount("eval-india", "India bank", FinancialAccountType.BANK, openingBalanceMinor = 5_632_500, currencyCode = "INR"),
+        transactions = listOf(
+            tx("c1", 40.0, TransactionType.EXPENSE, "Food", DEFAULT_SAVINGS_ACCOUNT_ID, 12, 13, "Internet bill"),
+            tx("c2", 15.0, TransactionType.EXPENSE, "Food", DEFAULT_SAVINGS_ACCOUNT_ID, 12, 13),
+            tx("c3", 500.0, TransactionType.EXPENSE, "Food", "eval-india", 12, 15),
+            tx("c4", 30.0, TransactionType.EXPENSE, "Transport", DEFAULT_BANK_ACCOUNT_ID, 12, 14, "Bus pass"),
+            tx("c5", 45.0, TransactionType.EXPENSE, "Transport", DEFAULT_CASH_ACCOUNT_ID, 12, 11, "Taxi"),
+            tx("c6", 1200.0, TransactionType.EXPENSE, "Transport", "eval-india", 12, 9, "Train")
+        ),
+        groups = listOf(FriendGroup("grp-trip", "Trip", listOf("Robin", "Alex"), expenses = listOf(SharedExpense("s1", "101", 4_000, "Alex", listOf("Robin", "Alex"), day(12, 15), category = "Food"))))
     )
 
     /**

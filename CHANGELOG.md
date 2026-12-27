@@ -42,6 +42,8 @@ Each version lists what was added, changed, fixed and removed.
 - After you added or changed an account, new entries started with that account. They now start with your first account.
 - The details of a loan and of a repayment showed a wrong change to Personal. Borrowed or repaid principal does not change it; only interest does.
 - A greeting such as "Hi" made the model answer twice, and its internal check put your words into the chat a second time. A greeting now gets one reply, and no check repeats your words. An answer whose amounts all match your records is not checked again either, so it comes faster.
+- Asked what you spent, the assistant could answer with the money that left your accounts, which leaves out your share of a group expense. It now gets only the spending total.
+- The assistant put an entry under the wrong account when one account's name is part of another's, such as Bank and India bank, and a group expense that someone else paid under your account. The account now comes from the entry itself.
 - A photo entry in a locked month was reported as saved, although it was not. Venusta now says so.
 - When the assistant changed a transfer between two currencies, the amount received was lost. It now stays, and the amounts of such a transfer change only in its editor.
 - After other questions, "Which was my largest expense?" could name an investment. A search for the largest entry must now say which kind it means, and each result names the kind of its entries.

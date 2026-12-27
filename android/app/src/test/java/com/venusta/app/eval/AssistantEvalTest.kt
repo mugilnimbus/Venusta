@@ -59,8 +59,8 @@ class AssistantEvalTest {
         val cases = JSONArray(javaClass.getResource("/assistant-eval/cases.json")!!.readText())
         val today = EvalLedger.today
         val settings = FinanceAssistantSettings()
-        // A case names its ledger: the small default one, or "large", where the overview cannot list every account.
-        fun ledger(name: String) = if (name == "large") EvalLedger.large else EvalLedger.state
+        // A case names its ledger: the small default one, or "large", where the overview cannot list every account, or "two currencies".
+        fun ledger(name: String) = when (name) { "large" -> EvalLedger.large; "two currencies" -> EvalLedger.twoCurrencies; else -> EvalLedger.state }
         // Like the app: the phone gets the core tools, the server every tool.
         val toolSet = if (onPhone) AssistantToolSet.CORE else AssistantToolSet.FULL
         val systemPrompt = AssistantPrompt.systemPrompt(toolSet)

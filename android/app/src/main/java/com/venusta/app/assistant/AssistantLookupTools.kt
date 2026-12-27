@@ -64,6 +64,9 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
                 (account == null || account.id in entry.accountIds) && (category == null || entry.category.equals(category, ignoreCase = true)) &&
                 (text == null || entry.matches(text))
         }
+        // A question about spending or income has one total. What moved in the accounts can differ, such as for a card purchase
+        // or a share of a group expense, and the model then took it for the spending.
+        val withMovements = kindWord !in setOf("spending", "spent", "expense", "expenses", "income", "earnings")
         val shown = found.sortedWith(order.thenBy { it.ref }).take(MAX_ENTRIES)
         // Small results: they stay in the model's context until the user's next question.
         val data = JSONObject()
@@ -71,9 +74,9 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
             .put("covers", if (ofKind == null) "every kind of entry. For expenses only, send kind=spending" else "only the kind you asked for")
             .put("count", found.size)
         if (shown.size < found.size) data.put("entriesShown", shown.size)
-        data.put("totals", totals(found))
+        data.put("totals", totals(found, withMovements))
         if (group != null && found.isNotEmpty()) data.put("groups", JSONArray(
-            found.groupBy { it.groupName(group) }.toSortedMap().entries.take(50).map { (name, entries) -> totals(entries).put("name", name).put("count", entries.size) }
+            found.groupBy { it.groupName(group) }.toSortedMap().entries.take(50).map { (name, entries) -> totals(entries, withMovements).put("name", name).put("count", entries.size) }
         ))
         data.put("entries", JSONArray(shown.map(::entryJson)))
         if (range != null) data.put("range", JSONObject().put("start", range.first.toString()).put("endInclusive", range.second.toString()))
@@ -292,11 +295,11 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     /** Spent and earned are always there, because "0.00" answers a question too; the movements only when they add something. */
-    private fun totals(entries: List<LedgerEntry>): JSONObject {
+    private fun totals(entries: List<LedgerEntry>, withMovements: Boolean = true): JSONObject {
         val spent = inEach(entries) { it.spentMinor }
         val earned = inEach(entries) { it.earnedMinor }
         return JSONObject().put("spent", spent).put("earned", earned).also { json ->
-            listOf("moneyIn" to inEach(entries) { it.moneyInMinor }, "moneyOut" to inEach(entries) { it.moneyOutMinor }).forEach { (key, amount) ->
+            if (withMovements) listOf("moneyIn" to inEach(entries) { it.moneyInMinor }, "moneyOut" to inEach(entries) { it.moneyOutMinor }).forEach { (key, amount) ->
                 if (amount != "0.00" && amount != spent && amount != earned) json.put(key, amount)
             }
         }

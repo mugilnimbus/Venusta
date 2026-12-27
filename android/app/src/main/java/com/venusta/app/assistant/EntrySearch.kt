@@ -49,12 +49,12 @@ internal fun ledgerEntries(book: PersonalBook): List<LedgerEntry> {
     val transactions = state.transactions.associateBy { it.id }
     val payments = state.loanPayments.associateBy { it.id }
     val loans = state.loans.associateBy { it.id }
+    val ownAccounts = state.financialAccounts.associateBy { it.id }
     return reportLines(book, ReportQuery(LocalDate.of(1900, 1, 1), LocalDate.of(2200, 12, 31))).map { line ->
         val inGroup = line.id.startsWith("group:") || line.id.startsWith("settlement:")
         val sharedTitle = if (line.id.startsWith("group:")) state.groups.firstOrNull { it.id == line.id.split(':')[1] }
             ?.expenses?.firstOrNull { it.id == line.id.substringAfter(':').substringAfter(':') }?.title else null
-        val named = state.financialAccounts.filter { line.accountOrPayer.contains(it.name, ignoreCase = true) }.sortedByDescending { it.name.equals(line.accountOrPayer, ignoreCase = true) }
-        val accounts = if (line.type == ReportLineType.TRANSFER) named else named.take(1)
+        val accounts = line.accountIds.mapNotNull(ownAccounts::get)
         val onCard = accounts.any { it.type == FinancialAccountType.CREDIT_CARD }
         LedgerEntry(
             ref = when {

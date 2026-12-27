@@ -55,7 +55,9 @@ data class ReportLine(
     val minuteOfDay: Int? = null,
     val paymentMethod: String = "",
     val parentTransactionId: String? = null,
-    val lineItemDescription: String = ""
+    val lineItemDescription: String = "",
+    /** The user's own accounts that the entry moved money in, the paying one first. Empty when someone else paid. */
+    val accountIds: List<String> = emptyList()
 )
 
 fun ReportLine.categoryFor(measure: ReportMeasure): String = if (measure == ReportMeasure.CASH_FLOW) cashFlowCategory else category
@@ -80,6 +82,9 @@ private class Impact(postings: List<Posting>) {
     val cash = postings.filter { it.account.liquid }.sumExact { it.amountMinor }
 }
 
+private fun ownAccounts(postings: List<Posting>): List<String> =
+    postings.sortedBy { it.amountMinor }.mapNotNull { (it.account.key as? AccountKey.Own)?.accountId }.distinct()
+
 private fun ReportLine.with(impact: Impact) = copy(
     incomeImpactMinor = impact.income, expenseImpactMinor = impact.expense, spendingImpactMinor = impact.spending,
     cashInImpactMinor = impact.cash.coerceAtLeast(0L), cashOutImpactMinor = (-impact.cash).coerceAtLeast(0L)
@@ -101,8 +106,9 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
     private fun postings(kind: RecordKind, id: String, groupId: String? = null): List<Posting> =
         book.journal.entryOf(RecordRef(kind, id, groupId))?.postings.orEmpty()
 
-    /** [line] with what [postings] did in its currency, and a line for the own account when that holds another currency. */
-    private fun split(line: ReportLine, postings: List<Posting>, flowCategory: (cash: Long) -> String = { line.cashFlowCategory }): List<ReportLine> {
+    /** [entry] with what [postings] did in its currency, and a line for the own account when that holds another currency. */
+    private fun split(entry: ReportLine, postings: List<Posting>, flowCategory: (cash: Long) -> String = { entry.cashFlowCategory }): List<ReportLine> {
+        val line = entry.copy(accountIds = ownAccounts(postings))
         val sides = postings.groupBy { it.account.currency }
         val main = Impact(sides[line.currencyCode].orEmpty())
         return listOf(line.with(main).copy(cashFlowCategory = flowCategory(main.cash))) + sides.filterKeys { it != line.currencyCode }.map { (currency, side) ->
@@ -132,7 +138,7 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
                 note = if (part == null) item.note else "${item.note.ifBlank { item.category }} • ${part.description}",
                 attachmentNames = if (index == 0) item.attachments.map { it.fileName } else emptyList(),
                 minuteOfDay = item.minuteOfDay, paymentMethod = item.paymentMethod,
-                parentTransactionId = item.id, lineItemDescription = part?.description.orEmpty()
+                parentTransactionId = item.id, lineItemDescription = part?.description.orEmpty(), accountIds = ownAccounts(money)
             ).with(Impact(listOf(posting) + money.map { it.copy(amountMinor = -posting.amountMinor) }))
         }
     }
@@ -181,14 +187,15 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
                 else -> "Loan setup"
             },
             note = if (loan.purpose == LoanPurpose.CASH) "Principal only; not income or spending. ${loan.note}".trim()
-            else "Financed principal became debt and was not added as cash. ${loan.note}".trim()
+            else "Financed principal became debt and was not added as cash. ${loan.note}".trim(),
+            accountIds = ownAccounts(principal)
         ).with(impact)
         listOf(start) + downPayment.map { posting ->
             ReportLine(
                 id = "loan-down-payment:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
                 type = ReportLineType.EXPENSE, category = "${loan.purpose.label} down payment",
                 accountOrPayer = party, amountMinor = posting.amountMinor, currencyCode = currency,
-                note = "Initial payment recorded when this financed purchase was added."
+                note = "Initial payment recorded when this financed purchase was added.", accountIds = ownAccounts(principal)
             ).with(Impact(listOf(posting)))
         }
     }
@@ -212,7 +219,9 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
     private fun ownPartOf(group: FriendGroup): List<ReportLine> = group.expenses.filter { it.epochDay in days }.flatMap { entry ->
         val postings = postings(RecordKind.GROUP_ENTRY, entry.id, group.id).ifEmpty { return@flatMap emptyList() }
         val share = postings.filter { it.account.key is AccountKey.Category }.sumExact { abs(it.amountMinor) }
-        split(sharedEntry(group, entry, if (share == 0L) entry.amountMinor else share), postings)
+        val line = sharedEntry(group, entry, if (share == 0L) entry.amountMinor else share)
+        // The account is the payer's, so it is the user's only when the user paid.
+        split(if (ownAccounts(postings).isEmpty()) line.copy(accountOrPayer = entry.paidBy) else line, postings)
     } + group.settlements.filter { it.epochDay in days }.flatMap { settlement ->
         val postings = postings(RecordKind.SETTLEMENT, settlement.id, group.id).ifEmpty { return@flatMap emptyList() }
         val received = group.currentName(settlement.to, settlement.toUserId) == state.ownerName

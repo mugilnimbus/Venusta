@@ -226,6 +226,16 @@ class AssistantLookupToolsTest {
         assertEquals("ERROR", status(lookUp("get_details", """{"area":"weather"}""")))
     }
 
+    @Test fun `a spending total stands alone, without the money that left the accounts`() {
+        val tools = FinanceAssistantTools({ EvalLedger.twoCurrencies }, { EvalLedger.today })
+        fun totals(args: String) = JSONObject(tools.execute("find_activity", JSONObject(args)).resultJson).getJSONObject("data").getJSONObject("totals")
+        val spending = totals("""{"kind":"spending","category":"Food","period":"THIS_MONTH"}""")
+        assertEquals("EUR 75.00 and INR 500.00", spending.getString("spent"))
+        assertFalse(spending.toString(), spending.has("moneyOut"))
+        // Without a kind the question can be about the money itself.
+        assertEquals("EUR 55.00 and INR 500.00", totals("""{"category":"Food","period":"THIS_MONTH"}""").getString("moneyOut"))
+    }
+
     @Test fun `two currencies are never added together`() {
         val state = FinanceState(
             currencyCode = "EUR",

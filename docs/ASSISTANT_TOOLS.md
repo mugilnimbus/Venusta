@@ -177,7 +177,7 @@ A `ref` starts with the kind of record:
 |---|---|
 | `covers` | Whether the result has every kind of entry, or only the kind that was asked for |
 | `count`, `entriesShown` | Entries found, and how many are listed when not all are |
-| `totals` | `spent` and `earned`; `moneyIn` and `moneyOut` when they differ |
+| `totals` | `spent` and `earned`; `moneyIn` and `moneyOut` when they differ, except for spending or income |
 | `groups` | With `group_by`: the same totals for each group |
 | `entries` | `date`, `kind`, `title`, `amount`, `ref`, and the category, account, person or note when there is one |
 
