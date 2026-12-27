@@ -124,16 +124,16 @@ private suspend fun InferenceAdminService.readyOrLoad(): Boolean = withContext(D
     activeModelReady().also { ready -> if (!ready) runCatching { requestActiveModelLoad() } }
 }
 
-/** A turn is the user's text, or the result of the model's native tool call (ADR 0012). */
-private fun turnItem(input: JsonElement?): JsonObject = toolOutputInput(input) ?: run {
+/** A turn is the user's text, or the results of the model's native tool calls (ADR 0012). */
+private fun turnItems(input: JsonElement?): List<JsonObject> = toolOutputInput(input) ?: run {
     val text = input?.let(::responsesInputText).orEmpty().trim()
     require(text.isNotBlank() && text.length <= MAX_INPUT_CHARS) { "Input must contain 1-$MAX_INPUT_CHARS characters" }
-    userInputItem(text)
+    listOf(userInputItem(text))
 }
 
 /** Streams one answer to the phone and keeps it in the chat. Returns whether the model finished it. */
 private suspend fun ApplicationCall.answer(user: AuthUser, chats: InferenceSessionRegistry, engine: EngineClient, sessionId: String, turn: JsonElement?): Boolean {
-    val input = turnItem(turn)
+    val input = turnItems(turn)
     val (session, items) = chats.begin(user.userId, sessionId, input)
     try {
         val stream = openStream(engine, engineRequest(session, items)) ?: return false

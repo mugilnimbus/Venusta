@@ -41,6 +41,9 @@ class ServerEvalSession private constructor(private val inner: AiInferenceSessio
     override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit) =
         count { inner.sendToolResultDetailed(toolCallId, resultJson, onDelta) }
 
+    override suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit) =
+        count { inner.sendToolResultsDetailed(results, onDelta) }
+
     override fun keepToolResults(results: List<Pair<String, String>>) = inner.keepToolResults(results)
     override suspend fun close() = inner.close()
 

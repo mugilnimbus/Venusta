@@ -28,14 +28,16 @@ internal fun isUserMessageItem(item: JsonElement): Boolean {
     return (objectItem["type"]?.jsonPrimitive?.contentOrNull ?: "message") == "message" && objectItem["role"]?.jsonPrimitive?.contentOrNull == "user"
 }
 
-/** A turn that returns a tool's result: one function_call_output item with the call's id. */
-internal fun toolOutputInput(input: JsonElement?): JsonObject? {
-    val item = ((input as? JsonArray)?.singleOrNull() as? JsonObject)?.takeIf(::isToolOutputItem) ?: return null
-    val callId = item["call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-    val output = item["output"]?.jsonPrimitive?.contentOrNull.orEmpty()
-    require(callId.isNotBlank() && callId.length <= 128) { "A tool result needs the call_id of its tool call" }
-    require(output.isNotBlank() && output.length <= MAX_INPUT_CHARS) { "A tool result must contain 1-$MAX_INPUT_CHARS characters" }
-    return buildJsonObject { put("type", "function_call_output"); put("call_id", callId); put("output", output) }
+/** A turn that returns the results of tool calls: one function_call_output item for each call, with its ID. Null for any other input. */
+internal fun toolOutputInput(input: JsonElement?): List<JsonObject>? {
+    val items = (input as? JsonArray)?.filterIsInstance<JsonObject>()?.takeIf { it.isNotEmpty() && it.size == input.size && it.all(::isToolOutputItem) } ?: return null
+    return items.map { item ->
+        val callId = item["call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val output = item["output"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        require(callId.isNotBlank() && callId.length <= 128) { "A tool result needs the call_id of its tool call" }
+        require(output.isNotBlank() && output.length <= MAX_INPUT_CHARS) { "A tool result must contain 1-$MAX_INPUT_CHARS characters" }
+        buildJsonObject { put("type", "function_call_output"); put("call_id", callId); put("output", output) }
+    }
 }
 
 /** A reply item as the history keeps it: a tool call keeps only what the engine needs to see it again. */

@@ -16,7 +16,7 @@ class InferenceSessionRegistryTest {
     private val chats = InferenceSessionRegistry(idleTtlMillis = 60_000, maxSessionsPerUser = 2) { now }
     private val asha = UUID.randomUUID()
     private val ben = UUID.randomUUID()
-    private val hello = userInputItem("hello")
+    private val hello = listOf(userInputItem("hello"))
 
     private fun open(owner: UUID = asha, id: String = UUID.randomUUID().toString()): InferenceSession {
         now += 10
@@ -47,14 +47,14 @@ class InferenceSessionRegistryTest {
         chats.begin(asha, chat.id, hello)
         assertFailsWith<IllegalArgumentException> { chats.begin(asha, chat.id, hello) }
         chats.complete(chat, hello, listOf(JsonPrimitive("answer")), InferenceUsage(8, 4, 3))
-        assertEquals(listOf(hello, JsonPrimitive("answer"), userInputItem("next")), chats.begin(asha, chat.id, userInputItem("next")).second)
+        assertEquals(hello + JsonPrimitive("answer") + userInputItem("next"), chats.begin(asha, chat.id, listOf(userInputItem("next"))).second)
     }
 
     @Test fun `an answer that failed leaves the chat as it was`() {
         val chat = open()
         chats.begin(asha, chat.id, hello)
         chats.finish(chat)
-        assertEquals(listOf(hello), chats.begin(asha, chat.id, hello).second)
+        assertEquals(hello, chats.begin(asha, chat.id, hello).second)
     }
 
     @Test fun `one more chat closes the longest unused one of the same user`() {
@@ -81,7 +81,7 @@ class InferenceSessionRegistryTest {
     @Test fun `a tool result is taken only in a chat with tools`() {
         val chat = open()
         val result = buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "{}") }
-        assertFailsWith<IllegalArgumentException> { chats.begin(asha, chat.id, result) }
+        assertFailsWith<IllegalArgumentException> { chats.begin(asha, chat.id, listOf(result)) }
     }
 
     @Test fun `a prompt that leaves no room for a chat is refused`() {

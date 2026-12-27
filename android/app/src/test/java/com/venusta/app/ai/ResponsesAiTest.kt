@@ -56,6 +56,35 @@ class ResponsesAiTest {
         assertEquals(1, later.getJSONArray("input").length())
     }
 
+    @Test fun `every tool call of a reply gets its result in one request`() {
+        val requests = mutableListOf<JSONObject>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/v1/responses") { exchange ->
+                requests += JSONObject(exchange.requestBody.readBytes().decodeToString())
+                val output = if (requests.size == 1) (1..2).joinToString(",", "[", "]") { """{"type":"function_call","call_id":"c$it","name":"show_chart","arguments":"{}"}""" }
+                    else """[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Yes"}]}]"""
+                val stream = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r${requests.size}\",\"status\":\"completed\",\"output\":$output}}\n\n".encodeToByteArray()
+                exchange.sendResponseHeaders(200, stream.size.toLong())
+                exchange.responseBody.use { it.write(stream) }
+            }
+            start()
+        }
+        val endpoint = ResponsesEndpoint(RemoteCredentials("http://127.0.0.1:${server.address.port}", "token") { it }, label = "Server", modelName = null)
+        try {
+            runBlocking {
+                val session = ResponsesSession(endpoint, AiRuntimeSessionConfig(clientName = "test", systemPrompt = "", tools = "[]"))
+                val reply = session.sendUserMessageDetailed("Two charts")
+                assertEquals("c2", JSONObject(reply.moreToolCalls.single()).getString("id"))
+                session.sendToolResultsDetailed(listOf("c1" to "{}", "c2" to "{}"))
+            }
+        } finally {
+            server.stop(0)
+        }
+        assertTrue("the app asks for several calls when it opens the chat", requests[0].getBoolean("parallel_tool_calls"))
+        val results = requests[1].getJSONArray("input")
+        assertEquals(listOf("c1", "c2"), (0 until results.length()).map { results.getJSONObject(it).getString("call_id") })
+    }
+
     @Test fun `after a kept tool result the next message opens the chat again with the whole chat`() {
         val requests = mutableListOf<JSONObject>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {

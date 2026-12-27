@@ -27,6 +27,12 @@ class EngineRequestTest {
         assertEquals("gemma", body.text("model")); assertEquals(768, body.number("max_output_tokens")); assertEquals("0.5", body.text("temperature"))
     }
 
+    @Test fun `a reply holds several tool calls only when the app asked for that`() {
+        val tools = """[{"type":"function","name":"find","parameters":{"type":"object"}}]"""
+        assertEquals("false", request(plain.copy(tools = tools)).text("parallel_tool_calls"))
+        assertEquals("true", request(plain.copy(tools = tools, parallelToolCalls = true)).text("parallel_tool_calls"))
+    }
+
     @Test fun `thinking has its own budget on top of the answer`() {
         val body = request(settings = EngineSettings(maxOutputTokens = 2_048, thinkingTokens = 1_024))
         assertEquals(3_072, body.number("max_output_tokens")); assertEquals(1_024, body.number("reasoning_budget_tokens"))

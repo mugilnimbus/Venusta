@@ -54,23 +54,23 @@ internal class InferenceSessionRegistry(
         makeRoom(ownerUserId, request.sessionId)
         existing?.let(::end)
         return InferenceSession(
-            request.sessionId, ownerUserId, request.systemPrompt, settings, request.responseFormat, responseSchema, tools,
+            request.sessionId, ownerUserId, request.systemPrompt, settings, request.responseFormat, responseSchema, tools, request.parallelToolCalls,
             ChatHistory(settings.promptTokens, fixedCharacters, contextItem), nowMillis()
         ).also { sessions[it.id] = it }
     }
 
     /** Starts one answer in a chat. Returns the chat and everything to send to the engine. */
-    fun begin(ownerUserId: UUID, sessionId: String, input: JsonElement): Pair<InferenceSession, List<JsonElement>> {
+    fun begin(ownerUserId: UUID, sessionId: String, input: List<JsonElement>): Pair<InferenceSession, List<JsonElement>> {
         closeExpired()
         val session = owned(ownerUserId, sessionId) ?: throw IllegalArgumentException("Inference session is missing or expired")
-        require(session.tools != null || !isToolOutputItem(input)) { "Tool results need a session opened with tools" }
-        require(input.toString().length <= session.history.roomCharacters()) { "Input is too large for the remaining session context" }
+        require(session.tools != null || input.none(::isToolOutputItem)) { "Tool results need a session opened with tools" }
+        require(input.sumOf { it.toString().length } <= session.history.roomCharacters()) { "Input is too large for the remaining session context" }
         require(session.generating.compareAndSet(false, true)) { "Only one response may run in a session at a time" }
         session.lastAccessMillis = nowMillis()
         return session to synchronized(session) { session.history.itemsWith(input) }
     }
 
-    fun complete(session: InferenceSession, input: JsonElement, output: List<JsonElement>, usage: InferenceUsage) {
+    fun complete(session: InferenceSession, input: List<JsonElement>, output: List<JsonElement>, usage: InferenceUsage) {
         synchronized(session) { session.history.add(input, output, usage.inputTokens) }
         countersByOwner.computeIfAbsent(session.ownerUserId) { Counters() }.apply {
             this.input.addAndGet(usage.inputTokens)

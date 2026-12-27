@@ -26,7 +26,7 @@ internal fun engineRequest(session: InferenceSession, history: List<JsonElement>
     put("top_k", session.settings.topK)
     put("top_p", session.settings.topP)
     put("seed", session.settings.seed)
-    put("parallel_tool_calls", false)
+    put("parallel_tool_calls", session.parallelToolCalls)
     // llama.cpp's Responses endpoint ignores text.format; it reads the Chat Completions field response_format.
     if (session.tools != null) {
         put("tools", session.tools)

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.put
 /**
  * What the engine has to be told again with every request, and how much of it fits. [tokenBudget] is the context less
  * the answer and thinking reserve. [fixedCharacters] and [contextItem] are sent every time and are never trimmed.
- * One exchange is the input item, then every output item of that reply; it is kept or dropped whole.
+ * One exchange is the input items, then every output item of that reply; it is kept or dropped whole.
  */
 internal class ChatHistory(private val tokenBudget: Int, private val fixedCharacters: Int, private val contextItem: JsonElement?) {
     private val kept = mutableListOf<List<JsonElement>>()
@@ -38,7 +38,7 @@ internal class ChatHistory(private val tokenBudget: Int, private val fixedCharac
     }
 
     /** Everything to send with [input]. */
-    fun itemsWith(input: JsonElement): List<JsonElement> {
+    fun itemsWith(input: List<JsonElement>): List<JsonElement> {
         val items = listOfNotNull(contextItem) + kept.flatten() + input
         if (dropped == 0) return items
         // The note joins an existing user message: some chat templates refuse two user turns in a row.
@@ -46,12 +46,12 @@ internal class ChatHistory(private val tokenBudget: Int, private val fixedCharac
     }
 
     /** Adds one finished exchange. [promptTokens] is the engine's count of the request, or 0 when it gave none. */
-    fun add(input: JsonElement, output: List<JsonElement>, promptTokens: Long) {
+    fun add(input: List<JsonElement>, output: List<JsonElement>, promptTokens: Long) {
         if (promptTokens > 0) {
-            val promptCharacters = fixedCharacters + characters() + input.toString().length
+            val promptCharacters = fixedCharacters + characters() + input.sumOf { it.toString().length }
             charactersPerToken = (promptCharacters.toDouble() / promptTokens).coerceIn(MIN_CHARACTERS_PER_TOKEN, MAX_CHARACTERS_PER_TOKEN)
         }
-        kept += listOf(input) + output.map(::historyOutputItem)
+        kept += listOf(input + output.map(::historyOutputItem))
         trim()
     }
 

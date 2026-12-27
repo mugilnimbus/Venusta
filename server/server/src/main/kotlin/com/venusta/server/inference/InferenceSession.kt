@@ -18,6 +18,7 @@ internal class InferenceSession(
     val responseSchema: JsonObject?,
     /** The app's tools; with them the engine's tool-call format is the reply shape. */
     val tools: JsonArray?,
+    val parallelToolCalls: Boolean,
     val history: ChatHistory,
     var lastAccessMillis: Long
 ) {

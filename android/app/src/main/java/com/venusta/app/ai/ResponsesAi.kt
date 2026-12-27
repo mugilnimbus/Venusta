@@ -214,10 +214,13 @@ internal class ResponsesSession(
         return send(JSONArray().put(userMessage(prompt)), onDelta)
     }
 
-    override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse {
+    override suspend fun sendToolResultDetailed(toolCallId: String, resultJson: String, onDelta: (String) -> Unit): AiInferenceResponse =
+        sendToolResultsDetailed(listOf(toolCallId to resultJson), onDelta)
+
+    override suspend fun sendToolResultsDetailed(results: List<Pair<String, String>>, onDelta: (String) -> Unit): AiInferenceResponse {
         check(nativeTools) { "Tool results need a chat opened with tools" }
         lastInputWasToolResult = true
-        return send(toolResultItems(listOf(toolCallId to resultJson), toolCallWasText), onDelta)
+        return send(toolResultItems(results, toolCallWasText), onDelta)
     }
 
     override fun keepToolResults(results: List<Pair<String, String>>) {
@@ -313,7 +316,8 @@ internal class ResponsesSession(
                     networkMilliseconds = (elapsedMs - generationMs - queueMs).coerceAtLeast(0),
                     tokensPerSecond = telemetry.optDouble("tokens_per_second", if (generationMs > 0L) outputTokens * 1_000.0 / generationMs else 0.0)
                 ),
-                cutOff = cutOff
+                cutOff = cutOff,
+                moreToolCalls = if (nativeTools) responsesFunctionCalls(response).drop(1) else emptyList()
             )
         } finally {
             cancellation?.dispose()
@@ -387,7 +391,7 @@ internal fun responsesRequestBody(config: AiRuntimeSessionConfig, previousRespon
         .apply {
             config.modelId?.let { put("model", it) }
             config.maxOutputTokens?.let { put("max_output_tokens", it) }
-            config.tools?.let { put("tools", JSONArray(it)) }
+            config.tools?.let { put("tools", JSONArray(it)).put("parallel_tool_calls", true) }
             config.responseSchema?.let { schema ->
                 put("text", JSONObject().put("format", JSONObject().put("type", "json_schema").put("name", "reply").put("schema", JSONObject(schema))))
             }

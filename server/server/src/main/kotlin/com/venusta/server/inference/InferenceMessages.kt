@@ -13,6 +13,8 @@ internal data class InferenceSessionOpenRequest(
     val responseFormat: Boolean = true,
     val responseSchema: String? = null,
     val tools: String? = null,
+    /** Whether one reply may hold several tool calls. The app must then return all their results together. */
+    val parallelToolCalls: Boolean = false,
     val contextMessage: String? = null
 )
 
