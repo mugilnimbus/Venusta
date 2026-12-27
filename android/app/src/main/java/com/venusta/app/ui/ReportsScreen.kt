@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venusta.app.assistant.matches
 import com.venusta.app.data.FinanceState
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.money
 import com.venusta.app.reports.ReportLine
 import com.venusta.app.reports.ReportMeasure
@@ -79,8 +80,11 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
         ReportRangeMode.YEAR -> LocalDate.of(selectedYear, 1, 1) to LocalDate.of(selectedYear, 12, 31)
         ReportRangeMode.CUSTOM -> minOf(parsedStart, parsedEnd) to maxOf(parsedStart, parsedEnd)
     }
+    val book = remember(state) { PersonalBook(state) }
+    var selectedCurrency by rememberSaveable { mutableStateOf<String?>(null) }
+    val currency = selectedCurrency?.takeIf { it in book.currencies } ?: book.home
     val unfilteredQuery = ReportQuery(start, end, scopeType, scopeId, measure = measure)
-    val availableLines = remember(state, unfilteredQuery) { reportLines(state, unfilteredQuery) }
+    val availableLines = remember(book, unfilteredQuery, currency) { reportLines(book, unfilteredQuery).filter { it.currencyCode == currency } }
     val availableCategories = remember(availableLines, measure) {
         availableLines.filter { it.outflowFor(measure) > 0L }.map { it.categoryFor(measure) }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
     }
@@ -88,7 +92,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
         if (selectedCategory != null && availableCategories.none { it.equals(selectedCategory, ignoreCase = true) }) selectedCategory = null
     }
     val query = ReportQuery(start, end, scopeType, scopeId, selectedCategory, measure)
-    val lines = remember(state, query) { reportLines(state, query) }
+    val lines = remember(book, query, currency) { reportLines(book, query).filter { it.currencyCode == currency } }
     val buckets = remember(lines, query, mode) { makeRangeBuckets(lines, query, mode) }
     val income = lines.sumOf { it.inflowFor(measure) }
     val expense = lines.sumOf { it.outflowFor(measure) }
@@ -126,6 +130,13 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 }
             }
         }
+        if (book.currencies.size > 1) item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                book.currencies.forEachIndexed { index, option ->
+                    SegmentedButton(selected = currency == option, onClick = { selectedCurrency = option; selectedCategory = null }, shape = SegmentedButtonDefaults.itemShape(index, book.currencies.size)) { Text(option) }
+                }
+            }
+        }
         item {
             AppCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -149,21 +160,21 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 OutlinedButton(onClick = { chooseScope = true }, modifier = Modifier.fillMaxWidth()) { Text("Scope: $scopeLabel") }
                 OutlinedButton(onClick = { chooseCategory = true }, modifier = Modifier.fillMaxWidth()) { Text("Category: $categoryLabel") }
                 Button(onClick = {
-                    val file = "venusta-${scopeLabel}-${categoryLabel}-${start}-${end}.csv"
-                    shareCsv(context, file, reportCsv(lines, state.currencyCode))
+                    val file = "venusta-${scopeLabel}-${categoryLabel}-${currency}-${start}-${end}.csv"
+                    shareCsv(context, file, reportCsv(lines))
                 }, modifier = Modifier.fillMaxWidth(), enabled = lines.isNotEmpty()) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Export this report as CSV") }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", income, state.currencyCode, IncomeGreen, Modifier.weight(1f)) {
+                ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", income, currency, IncomeGreen, Modifier.weight(1f)) {
                     metricDetail = if (measure == ReportMeasure.CASH_FLOW) {
                         FinancialMetricDetail("Cash in", income, "Money that entered your liquid accounts in this report.", "Income receipts, loan proceeds, repayments received and other external inflows are added. Transfers between your own liquid accounts are excluded.", listOf(FinancialDetailLine("Matching cash-in lines", lines.count { it.cashInImpactMinor > 0L }.toString())))
                     } else {
                         FinancialMetricDetail("Report income", income, "Earned income included by the selected dates, scope and category filter.", "The income impact of every matching report line is added. Borrowed principal, transfers and settlements have no income impact.", listOf(FinancialDetailLine("Matching income lines", lines.count { it.incomeImpactMinor > 0L }.toString())))
                     }
                 }
-                ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", -expense, state.currencyCode, ExpenseRed, Modifier.weight(1f)) {
+                ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", -expense, currency, ExpenseRed, Modifier.weight(1f)) {
                     metricDetail = if (measure == ReportMeasure.CASH_FLOW) {
                         FinancialMetricDetail("Cash out", expense, "Money that actually left your liquid accounts in this report.", "The full cash movement is counted, including loan principal plus interest, payments, lending and external transfers. Internal transfers between your own liquid accounts are excluded.", listOf(FinancialDetailLine("Matching cash-out lines", lines.count { it.cashOutImpactMinor > 0L }.toString())), outgoing = true)
                     } else {
@@ -180,13 +191,13 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                     if (measure == ReportMeasure.CASH_FLOW) "The change produced by external cash entering and leaving liquid accounts during the selected report." else "The economic result for the selected dates, scope and category.",
                     if (measure == ReportMeasure.CASH_FLOW) "Cash in minus cash out. Loan principal is included because it changes available money; internal transfers between your own liquid accounts are excluded." else "Counted income minus counted expenses. In All finances, shared entries use your share; a specific shared-group scope uses the group's full entries.",
                     listOf(
-                        FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", money(income, state.currencyCode)),
-                        FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", money(-expense, state.currencyCode, signed = true))
+                        FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", money(income, currency)),
+                        FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", money(-expense, currency, signed = true))
                     )
                 )
             }) {
                 Text(if (measure == ReportMeasure.CASH_FLOW) "Net cash flow" else "Net for this report", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(money(net, state.currencyCode, signed = true), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = if (net >= 0) IncomeGreen else ExpenseRed)
+                Text(money(net, currency, signed = true), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = if (net >= 0) IncomeGreen else ExpenseRed)
             }
         }
         item { SectionTitle(if (measure == ReportMeasure.CASH_FLOW) "Cash in vs cash out" else "Income vs spending", icon = Icons.AutoMirrored.Filled.ShowChart, description = "Movement across the selected interval") }
@@ -202,7 +213,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 if (categories.isEmpty()) Text("No expenses in this report", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DonutChart(categories, state.currencyCode, reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
+                        DonutChart(categories, currency, reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             categories.take(7).forEach { category -> Text("${category.category} • ${category.amount * 100 / expense.coerceAtLeast(1)}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
                         }
@@ -225,7 +236,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                                     line.inflowFor(measure) > 0L -> line.inflowFor(measure)
                                     else -> line.amountMinor
                                 },
-                                state.currencyCode,
+                                currency,
                                 signed = line.outflowFor(measure) > 0L || line.inflowFor(measure) > 0L
                             ),
                             fontWeight = FontWeight.Bold,
@@ -245,12 +256,12 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     if (chooseScope) ReportScopeDialog(state, { chooseScope = false }) { type, id -> scopeType = type; scopeId = id; chooseScope = false }
     if (chooseCategory) CategoryFilterDialog(availableCategories, selectedCategory, { chooseCategory = false }) { category -> selectedCategory = category; chooseCategory = false }
     if (editCustom) CustomRangeDialog(customStart, customEnd, { editCustom = false }) { from, to -> customStart = from.toString(); customEnd = to.toString(); mode = ReportRangeMode.CUSTOM; editCustom = false }
-    metricDetail?.let { FinancialMetricDialog(it, state.currencyCode) { metricDetail = null } }
+    metricDetail?.let { FinancialMetricDialog(it, currency) { metricDetail = null } }
     if (showCategoryDetails) {
         SpendingCategorySheet(
             title = if (measure == ReportMeasure.CASH_FLOW) "Report cash out by category" else "Report spending by category",
             lines = lines,
-            currency = state.currencyCode,
+            currency = currency,
             amountOf = { it.outflowFor(measure) },
             categoryOf = { it.categoryFor(measure) },
             onDismiss = { showCategoryDetails = false }

@@ -35,7 +35,7 @@ internal fun BudgetsCard(state: FinanceState, numbers: HomeNumbers, onSaveBudget
             EmptyState("No budgets yet", "Add a custom spending category and monthly limit.", "Add budget") { addingBudget = true }
         } else {
             state.budgets.sortedBy { it.category }.forEachIndexed { index, budget ->
-                val spent = numbers.cycleLines.filter { it.category.equals(budget.category, true) }.sumOf { it.spendingImpactMinor }
+                val spent = numbers.home.cycleLines.filter { it.category.equals(budget.category, true) }.sumOf { it.spendingImpactMinor }
                 val progress = (spent.toFloat() / budget.monthlyLimitMinor.coerceAtLeast(1)).coerceIn(0f, 1f)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(budget.category, fontWeight = FontWeight.SemiBold)

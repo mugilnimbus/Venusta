@@ -1,6 +1,8 @@
 package com.venusta.app.edits
 
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.LoanCashTreatment
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPaymentOrigin
@@ -86,5 +88,15 @@ class LoanEditsTest {
         assertEquals("Asha K", ledger.state.loans.single().counterparty)
         loans.deleteLoan("loan")
         assertFalse(loans.saveDetails(loan))
+    }
+
+    @Test fun `a payment from an account in another currency needs the amount that left it`() {
+        save()
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts + FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
+        fun payFromIndia(real: Long?) = loans.saveLoanPayment("loan", "p", 10_000, 10_000, 0, "inr", start.plusMonths(1), "", accountAmountMinor = real)
+        payFromIndia(null)
+        assertTrue(ledger.state.loanPayments.isEmpty())
+        payFromIndia(902_500)
+        assertEquals(902_500L, ledger.state.loanPayments.single().accountAmountMinor)
     }
 }

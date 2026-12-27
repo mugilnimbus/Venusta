@@ -28,7 +28,7 @@ internal fun LedgerEditors(open: OpenEditor, state: FinanceState, edits: LedgerE
             val latest = remember(state.transactions) { state.transactions.sortedByDescending { it.epochDay }.take(60) }
             TransactionEditorSheet(
                 recentCategories = latest.map { it.category }.distinct(), recentAccounts = latest.map { it.account }.distinct(),
-                currencyCode = currency, customExpenseCategories = state.budgetedAndOwnCategories(), customIncomeCategories = state.ownCategories(TransactionType.INCOME),
+                homeCurrency = currency, customExpenseCategories = state.budgetedAndOwnCategories(), customIncomeCategories = state.ownCategories(TransactionType.INCOME),
                 expenseSets = state.expenseSets, accounts = accounts, existing = content.item, initialExpenseSetId = content.expenseSetId,
                 onDismiss = onClose,
                 onSave = { save { edits.entries.saveTransaction(id, it.amountMinor, it.type, it.category, it.account, it.date, it.note, it.expenseSetId, it.attachments, it.lineItems, it.minuteOfDay, it.paymentMethod) } }
@@ -52,27 +52,27 @@ internal fun LedgerEditors(open: OpenEditor, state: FinanceState, edits: LedgerE
             val expected = due?.let { expectedLoanPayment(loan, state, it) }
             val interest = due?.let { loanAccruedInterest(loan, state, it).coerceAtMost(expected ?: Long.MAX_VALUE) }
             LoanPaymentEditorSheet(loan, loanOutstandingPrincipal(loan, state), currency, accounts, content.item, due, expected, interest, onDismiss = onClose) {
-                save { edits.loans.saveLoanPayment(loan.id, id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, it.date, it.note, it.scheduledDueEpochDay) }
+                save { edits.loans.saveLoanPayment(loan.id, id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, it.date, it.note, it.scheduledDueEpochDay, it.accountAmountMinor) }
             }
         }
-        is EditorContent.Schedule -> ScheduledPaymentEditorSheet(currencyCode = currency, customExpenseCategories = state.budgetedAndOwnCategories(), accounts = accounts, existing = content.item, onDismiss = onClose) {
+        is EditorContent.Schedule -> ScheduledPaymentEditorSheet(homeCurrency = currency, customExpenseCategories = state.budgetedAndOwnCategories(), accounts = accounts, existing = content.item, onDismiss = onClose) {
             save { edits.schedules.saveScheduledPayment(id, it.title, it.amountMinor, it.category, it.account, it.startDate, it.intervalCount, it.intervalUnit, it.reminderDaysBefore, it.note, it.active) }
         }
         is EditorContent.Shared -> SharedEntryEditorSheet(
             group = content.group, accounts = accounts, currencyCode = currency, selfName = state.ownerName, customExpenseCategories = state.ownCategories(TransactionType.EXPENSE),
             customIncomeCategories = state.ownCategories(TransactionType.INCOME), existing = content.item, onDismiss = onClose
         ) {
-            save { edits.groups.saveSharedEntry(content.group.id, id, it.title, it.amountMinor, it.type, it.category, it.account, it.paidBy, it.participants, it.date, it.note, it.attachments) }
+            save { edits.groups.saveSharedEntry(content.group.id, id, it.title, it.amountMinor, it.type, it.category, it.account, it.paidBy, it.participants, it.date, it.note, it.attachments, it.accountAmountMinor) }
         }
-        is EditorContent.GroupSettlement -> SettlementEditorDialog(content.group, content.item, currency, state.ownerName, accounts, onDismiss = onClose) { from, to, amount, date, account ->
-            save { edits.groups.saveSettlement(content.group.id, id, from, to, amount, date, account) }
+        is EditorContent.GroupSettlement -> SettlementEditorDialog(content.group, content.item, currency, state.ownerName, accounts, onDismiss = onClose) { from, to, amount, date, account, accountAmount ->
+            save { edits.groups.saveSettlement(content.group.id, id, from, to, amount, date, account, accountAmount) }
         }
         is EditorContent.InvestmentRecord -> InvestmentEntryEditorSheet(state, content.investment, content.item, onDismiss = onClose) {
             save {
                 if (content.isNewInvestment) edits.investments.saveInvestment(content.investment.id, content.investment.name, InvestmentKind.PASSIVE, 10_000, it.date, "")
                 edits.investments.saveInvestmentEntry(
                     id, content.investment.id, it.type, it.amountMinor, it.category, it.personalAccountId, it.investmentAccountId, it.toInvestmentAccountId,
-                    it.basisMinor, it.principalMinor, it.counterparty, it.date, it.note, it.attachments
+                    it.basisMinor, it.principalMinor, it.counterparty, it.date, it.note, it.attachments, it.accountAmountMinor
                 )
             }
         }

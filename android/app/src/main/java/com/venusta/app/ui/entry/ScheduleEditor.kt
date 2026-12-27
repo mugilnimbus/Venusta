@@ -20,6 +20,7 @@ import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.ScheduleIntervalUnit
 import com.venusta.app.data.ScheduledPayment
 import com.venusta.app.data.expenseCategories
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
@@ -46,7 +47,7 @@ private enum class SchedulePreset(val label: String) { MONTHLY("Monthly"), QUART
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduledPaymentEditorSheet(
-    currencyCode: String,
+    homeCurrency: String,
     customExpenseCategories: List<String>,
     accounts: List<FinancialAccount>,
     existing: ScheduledPayment? = null,
@@ -71,6 +72,7 @@ fun ScheduledPaymentEditorSheet(
     var reminderDays by draft.remember("reminderDays") { mutableIntStateOf(existing?.reminderDaysBefore ?: 1) }
     var note by draft.remember("note") { mutableStateOf(existing?.note.orEmpty()) }
     var active by draft.remember("active") { mutableStateOf(existing?.active ?: true) }
+    val currencyCode = accounts.currencyOf(account, homeCurrency)
     val categories = (expenseCategories + customExpenseCategories).distinct()
     val parsedAmount = parseMinor(amount)
     val customCount = intervalCount.toIntOrNull()

@@ -3,7 +3,6 @@ package com.venusta.app.ledger
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.BalanceCheck
 import com.venusta.app.data.Budget
-import com.venusta.app.data.ExchangeRate
 import com.venusta.app.data.ExpenseSet
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
@@ -94,7 +93,6 @@ object LedgerRecords {
         personal("INVESTMENT_ACCOUNT", InvestmentAccount.serializer(), { it.investmentAccounts }, { it.id }) { s, l -> s.copy(investmentAccounts = l) },
         personal("INVESTMENT_ENTRY", InvestmentEntry.serializer(), { it.investmentEntries }, { it.id }) { s, l -> s.copy(investmentEntries = l) },
         personal("INVESTMENT_VALUATION", InvestmentValuation.serializer(), { it.investmentValuations }, { it.id }) { s, l -> s.copy(investmentValuations = l) },
-        personal("EXCHANGE_RATE", ExchangeRate.serializer(), { it.exchangeRates }, { it.id }) { s, l -> s.copy(exchangeRates = l) },
         personal("BALANCE_CHECK", BalanceCheck.serializer(), { it.balanceChecks }, { it.id }) { s, l -> s.copy(balanceChecks = l) },
         personal("MONTH_LOCK", MonthLock.serializer(), { it.monthLocks }, { it.id }) { s, l -> s.copy(monthLocks = l) },
         // A group record is its name and members; its entries and settlements are records of their own.

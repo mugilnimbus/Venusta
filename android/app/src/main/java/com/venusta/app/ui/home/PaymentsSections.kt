@@ -22,6 +22,7 @@ import com.venusta.app.data.accountName
 import com.venusta.app.ledger.UpcomingPaymentKind
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.nextScheduledDue
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.AppCard
 import com.venusta.app.ui.EmptyState
 import com.venusta.app.ui.LocalToday
@@ -38,11 +39,11 @@ internal fun UpcomingPaymentsCard(state: FinanceState, numbers: HomeNumbers, onR
     SectionTitle("Upcoming payments", icon = Icons.Default.EventRepeat, description = "Loans, subscriptions, and scheduled obligations")
     Spacer(Modifier.height(16.dp))
     AppCard(Modifier.fillMaxWidth()) {
-        if (numbers.tomorrowOutgoing > 0L && numbers.tomorrowOutgoing > numbers.available) {
+        numbers.byCurrency.filter { it.tomorrowOutgoing > 0L && it.tomorrowOutgoing > it.figures.available }.forEach { own ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.WarningAmber, null, tint = ExpenseRed)
                 Spacer(Modifier.width(8.dp))
-                Text("Tomorrow's ${money(-numbers.tomorrowOutgoing, state.currencyCode, signed = true)} payments exceed your available ${money(numbers.available, state.currencyCode, signed = true)}.", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                Text("Tomorrow's ${money(-own.tomorrowOutgoing, own.currency, signed = true)} payments exceed your available ${money(own.figures.available, own.currency, signed = true)}.", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(10.dp)); HorizontalDivider()
         }
@@ -65,7 +66,7 @@ internal fun UpcomingPaymentsCard(state: FinanceState, numbers: HomeNumbers, onR
                         }
                         Text("$dueText • ${state.accountName(payment.account)}", style = MaterialTheme.typography.bodySmall, color = if (payment.dueDate.isBefore(now)) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(money(if (payment.incoming) payment.amountMinor else -payment.amountMinor, state.currencyCode, signed = true), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(money(if (payment.incoming) payment.amountMinor else -payment.amountMinor, payment.currencyCode, signed = true), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     IconButton(onClick = {
                         if (payment.kind == UpcomingPaymentKind.LOAN) state.loans.firstOrNull { it.id == payment.referenceId }?.let(onRecordLoanPayment)
                         else state.scheduledPayments.firstOrNull { it.id == payment.referenceId }?.let(onPaySchedule)
@@ -91,7 +92,7 @@ internal fun SchedulesCard(state: FinanceState, onAddScheduledPayment: () -> Uni
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(payment.title, fontWeight = FontWeight.SemiBold)
-                    Text("${money(payment.amountMinor, state.currencyCode)} • ${if (payment.intervalCount == 1) "Every ${payment.intervalUnit.label.dropLastWhile { it == 's' }.lowercase()}" else "Every ${payment.intervalCount} ${payment.intervalUnit.label.lowercase()}"}${due?.let { " • next ${it.format(DateTimeFormatter.ofPattern("d MMM"))}" }.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${money(payment.amountMinor, referenceCurrency(state, payment.account))} • ${if (payment.intervalCount == 1) "Every ${payment.intervalUnit.label.dropLastWhile { it == 's' }.lowercase()}" else "Every ${payment.intervalCount} ${payment.intervalUnit.label.lowercase()}"}${due?.let { " • next ${it.format(DateTimeFormatter.ofPattern("d MMM"))}" }.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { onEditScheduledPayment(payment) }) { Icon(Icons.Default.Edit, "Edit schedule") }
                 IconButton(onClick = { deletingSchedule = payment }) { Icon(Icons.Default.DeleteOutline, "Delete schedule") }
@@ -117,7 +118,7 @@ internal fun PayScheduleDialog(payment: ScheduledPayment, state: FinanceState, o
         onDismissRequest = { onDismiss() },
         title = { Text("Mark ${payment.title} as paid?") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("This creates a ${money(payment.amountMinor, state.currencyCode)} expense in ${payment.category} from ${state.accountName(payment.account)}. You can undo it immediately, and deleting the activity later reopens this due payment.")
+            Text("This creates a ${money(payment.amountMinor, referenceCurrency(state, payment.account))} expense in ${payment.category} from ${state.accountName(payment.account)}. You can undo it immediately, and deleting the activity later reopens this due payment.")
             DateSelector("Actual payment date", paidDate, { paidDate = it })
         } },
         confirmButton = { TextButton(onClick = { onPaid(paidDate) }) { Text("Mark paid") } },

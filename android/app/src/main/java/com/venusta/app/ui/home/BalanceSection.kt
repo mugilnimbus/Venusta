@@ -17,8 +17,7 @@ import androidx.compose.ui.unit.sp
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.accountName
 import com.venusta.app.ledger.money
-import com.venusta.app.ledger.totalLoanLiabilities
-import com.venusta.app.ledger.totalLoanReceivables
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.FinancialDetailLine
 import com.venusta.app.ui.FinancialMetricDetail
 import com.venusta.app.ui.FinancialMetricDialog
@@ -49,10 +48,22 @@ internal fun HomeHeader(state: FinanceState, onOpenSettings: () -> Unit) {
     }
 }
 
-/** What can be used right now. Tap a number to see how it is calculated. */
+/** What can be used right now, in each currency. Tap a number to see how it is calculated. */
 @Composable
 internal fun BalanceSection(state: FinanceState, numbers: HomeNumbers) {
-    val now = LocalToday.current
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        numbers.byCurrency.forEach { CurrencyBalance(state, numbers, it) }
+        if (numbers.incomplete.isNotEmpty()) Text(
+            "Not complete: ${numbers.incomplete.take(3).joinToString()}${if (numbers.incomplete.size > 3) " and ${numbers.incomplete.size - 3} more" else ""}. The accounts hold different currencies. Edit the entry in Activity and add the amount in the other currency.",
+            style = MaterialTheme.typography.bodySmall, color = ExpenseRed
+        )
+    }
+}
+
+/** The balance of one currency. The home currency leads in large type. */
+@Composable
+private fun CurrencyBalance(state: FinanceState, numbers: HomeNumbers, own: CurrencyNumbers) {
+    val leads = own === numbers.home
     val accents = VenustaVisuals.accents
     var metricDetail by remember { mutableStateOf<FinancialMetricDetail?>(null) }
     fun detail(
@@ -65,11 +76,10 @@ internal fun BalanceSection(state: FinanceState, numbers: HomeNumbers) {
     ) {
         metricDetail = FinancialMetricDetail(title, amount, meaning, calculation, lines, outgoing)
     }
-    // Glance: what you can use right now. Tap any number for how Finance calculated it.
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Available to use", style = MaterialTheme.typography.bodyMedium, color = accents.muted)
-            if (numbers.available < 0) {
+            Text(if (leads) "Available to use" else "Available in ${own.currency}", style = MaterialTheme.typography.bodyMedium, color = accents.muted)
+            if (own.figures.available < 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Below zero",
@@ -79,47 +89,46 @@ internal fun BalanceSection(state: FinanceState, numbers: HomeNumbers) {
             }
         }
         FitText(
-            money(numbers.available, state.currencyCode, signed = true),
-            style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Light, letterSpacing = (-1).sp),
+            money(own.figures.available, own.currency, signed = true),
+            style = (if (leads) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium).copy(fontWeight = FontWeight.Light, letterSpacing = (-1).sp),
             modifier = Modifier.clickable(onClickLabel = "How this is calculated") {
                 detail(
                     "Overall balance",
-                    numbers.available,
+                    own.figures.available,
                     "Money currently available to use across your liquid asset accounts.",
                     "The current balance of every active liquid asset account is added together. Receivables, debts, cards and non-liquid assets are not included.",
-                    numbers.availableByAccount.map { (account, balance) -> FinancialDetailLine(state.accountName(account), money(balance, state.currencyCode, signed = true)) }
+                    numbers.availableByAccount.filterKeys { referenceCurrency(state, it) == own.currency }.map { (account, balance) -> FinancialDetailLine(state.accountName(account), money(balance, own.currency, signed = true)) }
                 )
             }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            QuietFigure("Personal", money(numbers.netWorth, state.currencyCode, signed = true)) {
+            QuietFigure("Personal", money(own.figures.netWorth, own.currency, signed = true)) {
                 detail(
                     "Personal",
-                    numbers.netWorth,
+                    own.figures.netWorth,
                     "Your net worth: everything you own minus everything you owe. Borrowing or lending does not change it.",
                     "All asset accounts, shared-group balances, money you lent and investment value, minus cards and other liability accounts, borrowed principal and accrued interest.",
                     listOf(
-                        FinancialDetailLine("Loan receivables", money(totalLoanReceivables(state, now), state.currencyCode, signed = true)),
-                        FinancialDetailLine("Loan liabilities", money(-totalLoanLiabilities(state, now), state.currencyCode, signed = true))
+                        FinancialDetailLine("Loan receivables", money(own.figures.loansOwedToUser, own.currency, signed = true)),
+                        FinancialDetailLine("Loan liabilities", money(-own.figures.loanDebt, own.currency, signed = true))
                     )
                 )
             }
-            QuietFigure("Owed to you", money(numbers.owedToYou, state.currencyCode)) {
-                val loanReceivables = totalLoanReceivables(state, now)
+            QuietFigure("Owed to you", money(own.figures.owedToUser, own.currency)) {
                 detail(
                     "Owed to you",
-                    numbers.owedToYou,
+                    own.figures.owedToUser,
                     "Money other people still need to repay you. It is a receivable, not money already available in Overall.",
                     "Positive unsettled shared-group balances and outstanding loans you made are added together. Amounts you owe are kept separate and never cancel this number.",
                     listOf(
-                        FinancialDetailLine("Shared groups", money((numbers.owedToYou - loanReceivables).coerceAtLeast(0L), state.currencyCode)),
-                        FinancialDetailLine("Loans you made", money(loanReceivables, state.currencyCode))
+                        FinancialDetailLine("Shared groups", money(own.figures.groupsOweUser, own.currency)),
+                        FinancialDetailLine("Loans you made", money(own.figures.loansOwedToUser, own.currency))
                     )
                 )
             }
         }
     }
-    metricDetail?.let { FinancialMetricDialog(it, state.currencyCode) { metricDetail = null } }
+    metricDetail?.let { FinancialMetricDialog(it, own.currency) { metricDetail = null } }
 }
 
 /** A secondary number under the balance: quiet label, tappable for its calculation. */

@@ -9,6 +9,8 @@ import com.venusta.app.data.InvestmentEntry
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.InvestmentValuation
+import com.venusta.app.ledger.accountAmount
+import com.venusta.app.ledger.homeCurrency
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -100,16 +102,19 @@ class InvestmentEdits(private val ledger: LedgerWriter) {
     fun saveInvestmentEntry(
         id: String? = null, investmentId: String, type: InvestmentEntryType, amountMinor: Long, category: String,
         personalAccountId: String?, investmentAccountId: String?, toInvestmentAccountId: String?, basisMinor: Long,
-        principalMinor: Long, counterparty: String, date: LocalDate, note: String, attachments: List<EntryAttachment> = emptyList()
+        principalMinor: Long, counterparty: String, date: LocalDate, note: String, attachments: List<EntryAttachment> = emptyList(),
+        accountAmountMinor: Long? = null
     ) {
         if (amountMinor <= 0 || basisMinor < 0 || principalMinor < 0 || basisMinor > 999_999_999_999L || principalMinor > amountMinor) return
         if (type == InvestmentEntryType.BUSINESS_TRANSFER && (investmentAccountId == null || toInvestmentAccountId == null || investmentAccountId == toInvestmentAccountId)) return
         val crossesPersonal = type in setOf(InvestmentEntryType.CONTRIBUTION, InvestmentEntryType.DIVIDEND, InvestmentEntryType.OWNER_SALARY, InvestmentEntryType.CAPITAL_RETURN, InvestmentEntryType.INVESTMENT_SALE, InvestmentEntryType.INVESTMENT_FEE)
         if (crossesPersonal && personalAccountId == null) return
+        if (personalAccountId != null && accountAmount(ledger.state, personalAccountId, homeCurrency(ledger.state), amountMinor, accountAmountMinor) == null) return
         val item = InvestmentEntry(
             id ?: UUID.randomUUID().toString(), investmentId, type, amountMinor, category.trim().ifBlank { type.label }.take(80),
             personalAccountId, investmentAccountId, toInvestmentAccountId, basisMinor, principalMinor,
-            counterparty.trim().take(120), date.toEpochDay(), note.trim().take(2_000), attachments.take(3)
+            counterparty.trim().take(120), date.toEpochDay(), note.trim().take(2_000), attachments.take(3),
+            accountAmountMinor = accountAmountMinor
         )
         ledger.update(listOf(saved("INVESTMENT_ENTRY", item.id, item))) { current ->
             current.copy(investmentEntries = listOf(item) + current.investmentEntries.filterNot { it.id == item.id })

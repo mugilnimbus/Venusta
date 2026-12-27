@@ -28,9 +28,12 @@ internal fun mergeRemote(state: FinanceState, change: SyncChange): FinanceState 
             "FINANCIAL_ACCOUNT" -> {
                 if (delete) state.copy(financialAccounts = state.financialAccounts.map {
                     if (it.id == change.entityId) it.copy(active = false) else it
-                }) else state.copy(financialAccounts = mergeItem(state.financialAccounts, change.entityId, false, change.payload) {
-                    json.decodeFromJsonElement(FinancialAccount.serializer(), it)
-                })
+                }) else {
+                    // The order counts: new entries start with the first account.
+                    val incoming = json.decodeFromJsonElement(FinancialAccount.serializer(), change.payload!!)
+                    val known = state.financialAccounts.any { it.id == change.entityId }
+                    state.copy(financialAccounts = if (known) state.financialAccounts.map { if (it.id == change.entityId) incoming else it } else state.financialAccounts + incoming)
+                }
             }
             "CATEGORY" -> state.copy(categories = mergeItem(state.categories, change.entityId, delete, change.payload) { json.decodeFromJsonElement(LedgerCategory.serializer(), it) })
             "TRANSACTION" -> state.copy(transactions = mergeItem(state.transactions, change.entityId, delete, change.payload) { json.decodeFromJsonElement(Transaction.serializer(), it) })
@@ -43,7 +46,8 @@ internal fun mergeRemote(state: FinanceState, change: SyncChange): FinanceState 
             "INVESTMENT_ACCOUNT" -> state.copy(investmentAccounts = mergeItem(state.investmentAccounts, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentAccount.serializer(), it) })
             "INVESTMENT_ENTRY" -> state.copy(investmentEntries = mergeItem(state.investmentEntries, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentEntry.serializer(), it) })
             "INVESTMENT_VALUATION" -> state.copy(investmentValuations = mergeItem(state.investmentValuations, change.entityId, delete, change.payload) { json.decodeFromJsonElement(InvestmentValuation.serializer(), it) })
-            "EXCHANGE_RATE" -> state.copy(exchangeRates = mergeItem(state.exchangeRates, change.entityId, delete, change.payload) { json.decodeFromJsonElement(ExchangeRate.serializer(), it) })
+            // Rates for totals in one currency. Older versions still send them, and nothing uses them.
+            "EXCHANGE_RATE" -> state
             "BALANCE_CHECK" -> state.copy(balanceChecks = mergeItem(state.balanceChecks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(BalanceCheck.serializer(), it) })
             "MONTH_LOCK" -> state.copy(monthLocks = mergeItem(state.monthLocks, change.entityId, delete, change.payload) { json.decodeFromJsonElement(MonthLock.serializer(), it) })
             "BUDGET" -> {
@@ -99,7 +103,6 @@ private inline fun <reified T : Any> mergeItem(items: List<T>, id: String, delet
 
 private fun itemId(item: Any): String = when (item) {
     is Transaction -> item.id
-    is FinancialAccount -> item.id
     is LedgerCategory -> item.id
     is ExpenseSet -> item.id
     is AccountTransfer -> item.id
@@ -112,7 +115,6 @@ private fun itemId(item: Any): String = when (item) {
     is InvestmentValuation -> item.id
     is SharedExpense -> item.id
     is Settlement -> item.id
-    is ExchangeRate -> item.id
     is BalanceCheck -> item.id
     is MonthLock -> item.id
     else -> error("no sync ID for ${item::class.simpleName}")

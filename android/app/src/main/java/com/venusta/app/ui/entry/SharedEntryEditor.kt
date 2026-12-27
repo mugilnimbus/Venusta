@@ -22,6 +22,7 @@ import com.venusta.app.data.TransactionType
 import com.venusta.app.data.expenseCategories
 import com.venusta.app.data.incomeCategories
 import com.venusta.app.invoice.InvoiceCategories
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
@@ -34,7 +35,7 @@ import java.time.LocalDate
 data class SharedEntryDraft(
     val title: String, val amountMinor: Long, val type: TransactionType, val category: String,
     val account: String, val paidBy: String, val participants: List<String>, val date: LocalDate, val note: String,
-    val attachments: List<EntryAttachment>
+    val attachments: List<EntryAttachment>, val accountAmountMinor: Long?
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -53,7 +54,10 @@ fun SharedEntryEditorSheet(group: FriendGroup, accounts: List<FinancialAccount>,
     var date by draft.remember("date") { mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.epochDay) } ?: LocalDate.now()) }
     var attachments by draft.remember("attachments") { mutableStateOf(existing?.attachments.orEmpty()) }
     val categories = if (type == TransactionType.EXPENSE) (expenseCategories + customExpenseCategories).distinct() else (incomeCategories + customIncomeCategories).distinct()
-    val valid = title.isNotBlank() && parseMinor(amount)?.let { it > 0 } == true && selected.isNotEmpty()
+    // The account matters only when the person using the app paid.
+    val accountCurrency = if (payer == selfName) accounts.currencyOf(account, currencyCode) else currencyCode
+    val accountAmount = rememberAccountAmount(draft, existing?.accountAmountMinor, parseMinor(amount), currencyCode, accountCurrency)
+    val valid = title.isNotBlank() && parseMinor(amount)?.let { it > 0 } == true && selected.isNotEmpty() && accountAmount.complete
     ProtectedEntrySheet(onDismiss) {
         EditorSheetContent(
             draft = draft, editing = existing != null, onDismiss = onDismiss,
@@ -64,7 +68,7 @@ fun SharedEntryEditorSheet(group: FriendGroup, accounts: List<FinancialAccount>,
                 else -> "Add to group"
             },
             actionEnabled = valid,
-            onAction = { onSave(SharedEntryDraft(title, parseMinor(amount)!!, type, category, account, payer, selected.toList(), date, note, attachments)) }
+            onAction = { onSave(SharedEntryDraft(title, parseMinor(amount)!!, type, category, account, payer, selected.toList(), date, note, attachments, accountAmount.minor)) }
         ) {
             val expense = type == TransactionType.EXPENSE
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,6 +92,7 @@ fun SharedEntryEditorSheet(group: FriendGroup, accounts: List<FinancialAccount>,
                 AccountLine("Account", accounts, account) { account = it }
                 DateLine(date) { date = it }
             }
+            accountAmount.Lines(if (expense) "Paid" else "Received")
             DetailsGroup {
                 DetailLine(Icons.Default.Groups, if (expense) "Split between" else "Share between", divider = false) {
                     LineValue(if (selected.size == group.members.size) "Everyone" else "${selected.size} of ${group.members.size}")

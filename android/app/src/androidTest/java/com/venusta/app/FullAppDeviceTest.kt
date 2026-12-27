@@ -10,7 +10,7 @@ import com.venusta.app.data.AppColorTheme
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
-import com.venusta.app.ledger.groupBalances
+import com.venusta.app.ledger.GroupBook
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.*
@@ -123,12 +123,12 @@ class FullAppDeviceTest {
         amount("100"); type("What", "Dinner"); tap("Add €100.00", part = true)
         val entry = group().expenses.single()
         assertEquals("no cent is lost", 10_000L, entry.amountMinor)
-        assertEquals(6_667L, groupBalances(group())[ledger.ownerName]!!, 1L)
-        assertEquals("debts add up to nothing", 0L, groupBalances(group()).values.sum())
+        assertEquals(6_667L, GroupBook(group(), "EUR").balances(LocalDate.MAX)[ledger.ownerName]!!, 1L)
+        assertEquals("debts add up to nothing", 0L, GroupBook(group(), "EUR").balances(LocalDate.MAX).values.sum())
         see("Maya owes you")
         repeat(2) { tap("Settle", last = false); tap("Record €", part = true) }
         see("Everyone is settled up")
-        assertTrue(groupBalances(group()).values.all { it == 0L })
+        assertTrue(GroupBook(group(), "EUR").balances(LocalDate.MAX).values.all { it == 0L })
         tap("Back", last = false); tap("Delete group"); tap("Delete")
         assertTrue(ledger.groups.none { it.name == mark })
     }

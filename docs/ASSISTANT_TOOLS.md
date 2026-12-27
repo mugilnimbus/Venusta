@@ -100,7 +100,7 @@ Two more checks return an error once, so the model corrects itself before a card
 |---|---|---|
 | `add_expense` | `amount`, `category`, `account?`, `date?`, `note?` | Money spent |
 | `add_income` | `amount`, `category`, `account?`, `date?`, `note?` | Money earned. Never borrowed money. |
-| `add_transfer` | `amount`, `from`, `to`, `date?`, `note?` | Money moved between the user's own accounts |
+| `add_transfer` | `amount`, `from`, `to`, `received?`, `date?`, `note?` | Money moved between the user's own accounts. `received` is what arrived, when the accounts hold different currencies |
 | `add_loan` | `direction`, `person`, `amount`, `account?`, `date?`, `months?`, `due?` | A loan. `BORROWED`: the user got money to repay. `LENT`: the user gave money to get back. |
 | `add_loan_payment` | `person`, `amount`, `account?`, `date?` | A payment on an existing loan, in either direction |
 | `add_investment` | `name`, `amount`, `account?`, `date?` | Money put into a new or existing investment |
@@ -114,7 +114,7 @@ Rules that Venusta checks:
 | Tool | Venusta refuses the call when |
 |---|---|
 | `add_expense`, `add_income` | The amount is missing, zero or too large. The category is missing. The date is in the future or more than 10 years ago. There is no active account. |
-| `add_transfer` | `from` or `to` is missing, or both name the same account |
+| `add_transfer` | `from` or `to` is missing, both name the same account, or the accounts hold different currencies and `received` is missing |
 | `add_loan` | `direction`, `person`, or both `months` and `due` are missing. The due date is not after the loan date. |
 | `add_loan_payment` | The loan is already paid off, or the amount is more than the amount still owed |
 | `add_investment` | The name matches more than one investment |
@@ -184,11 +184,13 @@ On this phone, a result is emptied when the chat fills half of the model's conte
 
 Each entry, loan and bill has a `note` when the user wrote one. It is on one line and at most 100 characters.
 
+An amount is in the currency of its account. A total names every currency that has an amount, such as `EUR 55.00 and INR 500.00`, and never adds two currencies. An entry between two currencies is listed once in each.
+
 `get_details` areas:
 
 | `area` | Returns |
 |---|---|
-| `status` | Balances, totals, available money and upcoming payments |
+| `status` | Balances, totals, available money and upcoming payments. `incomplete` names entries that still need the amount in the other currency |
 | `loans` | Each loan, with a sentence that says who owes whom and when the next payment is |
 | `cards` | Credit cards and their balances |
 | `schedules` | Bills and subscriptions, with due dates |

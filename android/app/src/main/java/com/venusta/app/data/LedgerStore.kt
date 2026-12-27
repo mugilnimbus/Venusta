@@ -1,12 +1,12 @@
 package com.venusta.app.data
 
 import com.venusta.app.ledger.RecordChange
-import com.venusta.app.ledger.accountBalances
-import com.venusta.app.ledger.firstRecordDay
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.loanOutstandingPrincipal
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Callable
+import java.time.LocalDate
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -125,14 +125,11 @@ internal class LedgerStore(
         }
     }
 
-    /** Every account balance and loan amount still owed, as of the latest date in the ledger. */
-    private fun balancesOf(finance: FinanceState): Map<String, Long> {
-        val asOf = java.time.LocalDate.ofEpochDay(maxOf(java.time.LocalDate.now().toEpochDay(), firstRecordDay(finance) ?: 0L, latestDay(finance)))
-        return accountBalances(finance, asOf) + finance.loans.associate { "loan:${it.id}" to loanOutstandingPrincipal(it, finance) }
+    /** Every account balance and loan amount still owed, after everything recorded. */
+    private fun balancesOf(finance: FinanceState): Map<String, Long> = PersonalBook(finance).let { book ->
+        finance.financialAccounts.associate { it.id to book.balance(it.id, LocalDate.MAX) } +
+            finance.loans.associate { "loan:${it.id}" to loanOutstandingPrincipal(it, finance) }
     }
-
-    private fun latestDay(finance: FinanceState): Long =
-        (finance.transactions.map { it.epochDay } + finance.transfers.map { it.epochDay } + finance.loanPayments.map { it.epochDay }).maxOrNull() ?: 0L
 
     /** Keeps the earlier version of each edited or deleted record (M-08), inside the caller's transaction. */
     fun saveHistory(changes: List<RecordChange>, changedAtMillis: Long) = inTransaction {
@@ -188,7 +185,6 @@ internal class LedgerStore(
             investmentAccounts = ledger.read(Kinds.INVESTMENT_ACCOUNT),
             investmentEntries = ledger.read(Kinds.INVESTMENT_ENTRY),
             investmentValuations = ledger.read(Kinds.INVESTMENT_VALUATION),
-            exchangeRates = ledger.read(Kinds.EXCHANGE_RATE),
             balanceChecks = ledger.read(Kinds.BALANCE_CHECK),
             monthLocks = ledger.read(Kinds.MONTH_LOCK)
         )
@@ -414,7 +410,6 @@ internal class LedgerStore(
             add(RecordList(Kinds.INVESTMENT_ACCOUNT.name, Kinds.INVESTMENT_ACCOUNT, finance.investmentAccounts))
             add(RecordList(Kinds.INVESTMENT_ENTRY.name, Kinds.INVESTMENT_ENTRY, finance.investmentEntries))
             add(RecordList(Kinds.INVESTMENT_VALUATION.name, Kinds.INVESTMENT_VALUATION, finance.investmentValuations))
-            add(RecordList(Kinds.EXCHANGE_RATE.name, Kinds.EXCHANGE_RATE, finance.exchangeRates))
             add(RecordList(Kinds.BALANCE_CHECK.name, Kinds.BALANCE_CHECK, finance.balanceChecks))
             add(RecordList(Kinds.MONTH_LOCK.name, Kinds.MONTH_LOCK, finance.monthLocks))
         }
@@ -433,7 +428,6 @@ internal class LedgerStore(
             groups = emptyList(), expenseSets = emptyList(), transfers = emptyList(), loans = emptyList(),
             loanPayments = emptyList(), scheduledPayments = emptyList(), investments = emptyList(),
             investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList(),
-            exchangeRates = emptyList(),
             balanceChecks = emptyList(),
             monthLocks = emptyList()
         )
@@ -566,7 +560,6 @@ internal class LedgerStore(
         val INVESTMENT_ACCOUNT = Kind("investment_account", InvestmentAccount.serializer(), { it.id })
         val INVESTMENT_ENTRY = Kind("investment_entry", InvestmentEntry.serializer(), { it.id }, { it.attachments }, { item, list -> item.copy(attachments = list) })
         val INVESTMENT_VALUATION = Kind("investment_valuation", InvestmentValuation.serializer(), { it.id })
-        val EXCHANGE_RATE = Kind("exchange_rate", ExchangeRate.serializer(), { it.id })
         val BALANCE_CHECK = Kind("balance_check", BalanceCheck.serializer(), { it.id })
         val MONTH_LOCK = Kind("month_lock", MonthLock.serializer(), { it.id })
         val PENDING = Kind("pending", PendingOperation.serializer(), { it.operationId })

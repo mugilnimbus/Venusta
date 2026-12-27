@@ -25,6 +25,7 @@ import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
 import com.venusta.app.ledger.FinanceActivity
 import com.venusta.app.ledger.FinanceActivityKind
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.RecordChange
 import com.venusta.app.ledger.financeActivity
 import java.time.LocalDate
@@ -57,7 +58,7 @@ fun TransactionsScreen(
     var pendingDelete by remember { mutableStateOf<FinanceActivity?>(null) }
     var selectedActivity by remember { mutableStateOf<FinanceActivity?>(null) }
     val today = LocalToday.current
-    val allItems = remember(state) { financeActivity(state) }
+    val allItems = remember(state) { financeActivity(PersonalBook(state)) }
     val items = allItems
         .filter { item ->
             when (filter) {
@@ -109,7 +110,7 @@ fun TransactionsScreen(
                 item(key = "card-$date") {
                     AppCard(Modifier.fillMaxWidth()) {
                         dayItems.forEach { activity ->
-                            ActivityRow(activity, state.currencyCode, onClick = { selectedActivity = activity })
+                            ActivityRow(activity, onClick = { selectedActivity = activity })
                         }
                     }
                 }

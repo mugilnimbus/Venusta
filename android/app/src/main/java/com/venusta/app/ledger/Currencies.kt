@@ -1,104 +1,55 @@
 package com.venusta.app.ledger
 
-import com.venusta.app.assistant.matches
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import java.math.BigDecimal
-import java.math.MathContext
 import java.math.RoundingMode
 
 /**
- * Accounts in any currency (docs/MONEY_MODEL.md sections 2, 4 and 7; rules M-02, M-03, M-12).
- * Every amount stays in hundredths of its own currency , so a conversion is a rate times an
- * amount, rounded half-even to hundredths of the target currency.
+ * Accounts in any currency (docs/MONEY_MODEL.md sections 2, 4 and 7; rules M-02, M-03, M-12). Every amount stays in
+ * hundredths of its own currency. Money changes currency only inside an entry, at the two amounts of that entry.
  */
 
-/** The currency of the profile: the home currency for totals. */
+/** The currency of the profile: the home currency. */
 fun homeCurrency(state: FinanceState): String = ledgerCurrencyCodeOrNull(state.currencyCode) ?: state.currencyCode
 
 /** The currency an account holds: its own valid ISO 4217 code, or the home currency. */
 fun accountCurrency(state: FinanceState, account: FinancialAccount?): String =
     account?.currencyCode?.let(::ledgerCurrencyCodeOrNull) ?: homeCurrency(state)
 
-/** The currency of the account a record refers to (by ID, then name ignoring case); unknown references use the home currency. */
-fun referenceCurrency(state: FinanceState, reference: String): String = accountCurrency(
-    state,
-    state.financialAccounts.firstOrNull { it.id == reference } ?: state.financialAccounts.firstOrNull { it.name.equals(reference, true) }
-)
+/** The currency of the account a record refers to; unknown references use the home currency. */
+fun referenceCurrency(state: FinanceState, reference: String): String = state.financialAccounts.currencyOf(reference, homeCurrency(state))
+
+/** The currency of the account named [reference], by ID and then by name ignoring case, or [home]. */
+fun List<FinancialAccount>.currencyOf(reference: String, home: String): String =
+    (firstOrNull { it.id == reference } ?: firstOrNull { it.name.equals(reference, true) })?.currencyCode?.let(::ledgerCurrencyCodeOrNull) ?: home
 
 /**
- * What arrives in the destination account: the amount sent when both accounts hold the same currency, otherwise
- * [AccountTransfer.receivedMinor]. Null when the currencies differ and no received amount was entered: then the
- * transfer moves no money anywhere until it is completed.
+ * What an account paid or received for [amountMinor] of [currency]: the same amount when the account holds that currency,
+ * otherwise [entered], the real amount in the account's currency. Null while that amount is not entered.
  */
-fun transferReceivedMinor(state: FinanceState, transfer: AccountTransfer): Long? =
-    if (referenceCurrency(state, transfer.fromAccount) == referenceCurrency(state, transfer.toAccount)) transfer.amountMinor
-    else transfer.receivedMinor?.takeIf { it > 0 }
+fun accountAmount(state: FinanceState, reference: String, currency: String, amountMinor: Long, entered: Long?): Long? =
+    if (referenceCurrency(state, reference) == currency) amountMinor else entered?.takeIf { it > 0 }
 
-/** The rate a transfer between currencies used: 1 sent unit = rate received units. Null for one currency or no received amount. */
-fun transferRate(state: FinanceState, transfer: AccountTransfer): BigDecimal? {
-    if (referenceCurrency(state, transfer.fromAccount) == referenceCurrency(state, transfer.toAccount)) return null
-    val received = transfer.receivedMinor?.takeIf { it > 0 } ?: return null
-    if (transfer.amountMinor <= 0) return null
-    return BigDecimal.valueOf(received).divide(BigDecimal.valueOf(transfer.amountMinor), RATE_CONTEXT).stripTrailingZeros()
-}
+/** What arrives in the destination account. Null while it is not entered: until then the transfer moves no money. */
+fun transferReceivedMinor(state: FinanceState, transfer: AccountTransfer): Long? =
+    accountAmount(state, transfer.toAccount, referenceCurrency(state, transfer.fromAccount), transfer.amountMinor, transfer.receivedMinor)
+
+/** The rate that two amounts of one entry give: 1 unit of [amountMinor] = rate units of [otherMinor]. */
+fun exchangeRate(amountMinor: Long, otherMinor: Long): BigDecimal? =
+    if (amountMinor <= 0 || otherMinor <= 0) null
+    else BigDecimal.valueOf(otherMinor).divide(BigDecimal.valueOf(amountMinor), 6, RoundingMode.HALF_EVEN).stripTrailingZeros()
+
+/** [amountMinor] at [rate], rounded half-even to hundredths of the other currency. Null when the result is not a usable amount. */
+fun atRate(amountMinor: Long, rate: BigDecimal): Long? =
+    BigDecimal.valueOf(amountMinor).multiply(rate).setScale(0, RoundingMode.HALF_EVEN)
+        .takeIf { it.signum() > 0 && it < BigDecimal.valueOf(Long.MAX_VALUE) }?.toLong()
 
 /** A positive decimal rate written with a dot, or null. */
 fun parseRate(text: String): BigDecimal? =
     text.trim().takeIf { it.matches(Regex("""\d{1,12}(\.\d{1,12})?""")) }?.toBigDecimal()?.takeIf { it.signum() > 0 }
 
-/**
- * Every rate known for a ledger: the rates the user entered and the rates used by transfers between currencies.
- * [rate] gives the latest rate dated on or before a day, for the pair or its inverse. It never invents a rate:
- * a pair with no rate on or before the day has none.
- */
-class ExchangeRates(state: FinanceState) {
-    private class Dated(val epochDay: Long, val order: Int, val rate: BigDecimal)
-
-    private val byPair: Map<Pair<String, String>, List<Dated>>
-
-    init {
-        val all = mutableListOf<Triple<Pair<String, String>, Long, BigDecimal>>()
-        state.exchangeRates.forEach { entered ->
-            val base = ledgerCurrencyCodeOrNull(entered.base) ?: return@forEach
-            val quote = ledgerCurrencyCodeOrNull(entered.quote) ?: return@forEach
-            val rate = parseRate(entered.rate) ?: return@forEach
-            if (base != quote) all += Triple(base to quote, entered.epochDay, rate)
-        }
-        state.transfers.forEach { transfer ->
-            val rate = transferRate(state, transfer) ?: return@forEach
-            all += Triple(referenceCurrency(state, transfer.fromAccount) to referenceCurrency(state, transfer.toAccount), transfer.epochDay, rate)
-        }
-        // Both directions; on one day the entry listed first (newest change) wins.
-        byPair = all.withIndex()
-            .flatMap { (index, entry) ->
-                val (pair, day, rate) = entry
-                listOf(
-                    pair to Dated(day, index, rate),
-                    (pair.second to pair.first) to Dated(day, index, BigDecimal.ONE.divide(rate, RATE_CONTEXT))
-                )
-            }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, rates) -> rates.sortedWith(compareBy<Dated> { it.epochDay }.thenBy { it.order }) }
-    }
-
-    /** 1 [from] = rate [to], dated on or before [epochDay]; 1 for the same currency; null when none is known. */
-    fun rate(from: String, to: String, epochDay: Long): BigDecimal? {
-        if (from == to) return BigDecimal.ONE
-        val rates = byPair[from to to] ?: return null
-        return rates.lastOrNull { it.epochDay <= epochDay }?.let { latest ->
-            // Several on the latest day: the newest change, which sorts first among them.
-            rates.first { it.epochDay == latest.epochDay }.rate
-        }
-    }
-
-    /** [minor] hundredths of [from] in hundredths of [to], half-even; null when there is no rate. */
-    fun convert(minor: Long, from: String, to: String, epochDay: Long): Long? {
-        if (from == to) return minor
-        val rate = rate(from, to, epochDay) ?: return null
-        return BigDecimal.valueOf(minor).multiply(rate).setScale(0, RoundingMode.HALF_EVEN).longValueExact()
-    }
-}
-
-private val RATE_CONTEXT = MathContext(20, RoundingMode.HALF_EVEN)
+/** One figure in several currencies, such as "€55.00 and ₹500.00". The first one always shows, the others when they are not zero. */
+fun moneyInEach(figures: List<Pair<String, Long>>, show: (Long, String) -> String = { minor, currency -> money(minor, currency) }): String =
+    figures.filterIndexed { index, (_, minor) -> index == 0 || minor != 0L }.joinToString(" and ") { (currency, minor) -> show(minor, currency) }

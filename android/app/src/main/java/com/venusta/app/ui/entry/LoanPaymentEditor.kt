@@ -14,6 +14,7 @@ import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPayment
 import com.venusta.app.data.LoanPlanType
 import com.venusta.app.ledger.calculateEmiPaymentMinor
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
@@ -30,7 +31,8 @@ data class LoanPaymentDraft(
     val account: String,
     val date: LocalDate,
     val note: String,
-    val scheduledDueEpochDay: Long?
+    val scheduledDueEpochDay: Long?,
+    val accountAmountMinor: Long?
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,7 +40,7 @@ data class LoanPaymentDraft(
 fun LoanPaymentEditorSheet(
     loan: Loan,
     outstandingMinor: Long,
-    currencyCode: String,
+    homeCurrency: String,
     accounts: List<FinancialAccount>,
     existing: LoanPayment? = null,
     scheduledDueDate: LocalDate? = null,
@@ -48,6 +50,7 @@ fun LoanPaymentEditorSheet(
     onSave: (LoanPaymentDraft) -> Unit
 ) {
     val draft = rememberEntryDraft("loan-payment", existing?.id, if (existing == null) "${loan.id}/${scheduledDueDate?.toEpochDay()}" else loan.id)
+    val currencyCode = accounts.currencyOf(loan.account, homeCurrency)
     val monthlyInterest = (suggestedInterestMinor
         ?: kotlin.math.round(outstandingMinor * (loan.annualInterestBps / 10_000.0 / 12.0)).toLong()).coerceAtLeast(0)
     val suggestedTotal = when (loan.planType) {
@@ -65,8 +68,9 @@ fun LoanPaymentEditorSheet(
     var date by draft.remember("date") { mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.epochDay) } ?: LocalDate.now()) }
     var note by draft.remember("note") { mutableStateOf(existing?.note.orEmpty()) }
     val totalMinor = parseMinor(total); val principalMinor = parseMinor(principal); val interestMinor = parseMinor(interest)
+    val accountAmount = rememberAccountAmount(draft, existing?.accountAmountMinor, totalMinor, currencyCode, accounts.currencyOf(account, homeCurrency))
     val available = outstandingMinor + (existing?.principalMinor ?: 0L)
-    val valid = totalMinor?.let { it > 0 } == true && principalMinor != null && interestMinor != null && principalMinor >= 0 && interestMinor >= 0 && principalMinor + interestMinor == totalMinor && principalMinor <= available
+    val valid = totalMinor?.let { it > 0 } == true && principalMinor != null && interestMinor != null && principalMinor >= 0 && interestMinor >= 0 && principalMinor + interestMinor == totalMinor && principalMinor <= available && accountAmount.complete
 
     ProtectedEntrySheet(onDismiss) {
         EditorSheetContent(
@@ -74,7 +78,7 @@ fun LoanPaymentEditorSheet(
             title = if (existing == null) "Record loan payment" else "Edit loan payment",
             actionLabel = if (existing == null) totalMinor?.takeIf { it > 0 }?.let { "Save ${money(it, currencyCode)}" } ?: "Save payment" else "Save changes",
             actionEnabled = valid,
-            onAction = { onSave(LoanPaymentDraft(totalMinor!!, principalMinor!!, interestMinor!!, account, date, note, existing?.scheduledDueEpochDay ?: scheduledDueDate?.toEpochDay())) }
+            onAction = { onSave(LoanPaymentDraft(totalMinor!!, principalMinor!!, interestMinor!!, account, date, note, existing?.scheduledDueEpochDay ?: scheduledDueDate?.toEpochDay(), accountAmount.minor)) }
         ) {
             val accents = VenustaVisuals.accents
             Text(
@@ -105,6 +109,7 @@ fun LoanPaymentEditorSheet(
                 DateLine(date) { date = it }
                 NoteLine(note, { note = it })
             }
+            accountAmount.Lines(if (loan.direction == LoanDirection.BORROWED) "Paid" else "Received")
             when {
                 principalMinor != null && principalMinor > available -> EditorHint("Principal is more than the ${money(available, currencyCode)} left.", error = true)
                 totalMinor != null && principalMinor != null && interestMinor != null && principalMinor + interestMinor != totalMinor ->

@@ -17,8 +17,7 @@ import com.venusta.app.data.FinanceState
 import com.venusta.app.data.Loan
 import com.venusta.app.ledger.loanBalanceWithAccruedInterest
 import com.venusta.app.ledger.money
-import com.venusta.app.ledger.totalLoanLiabilities
-import com.venusta.app.ledger.totalLoanReceivables
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.AppCard
 import com.venusta.app.ui.LocalToday
 import com.venusta.app.ui.SectionTitle
@@ -33,13 +32,11 @@ internal fun LoansCard(state: FinanceState, numbers: HomeNumbers, onAddLoan: () 
     SectionTitle("Loans", "Add", { onAddLoan() }, Icons.Default.AccountBalance, "Remaining liabilities and receivables")
     Spacer(Modifier.height(16.dp))
     AppCard(Modifier.fillMaxWidth()) {
-        val liabilities = totalLoanLiabilities(state, now)
-        val receivables = totalLoanReceivables(state, now)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text("You owe", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(-liabilities, state.currencyCode, signed = true), color = ExpenseRed, fontWeight = FontWeight.Bold) }
-            Column(horizontalAlignment = Alignment.End) { Text("Owed to you", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(receivables, state.currencyCode), color = IncomeGreen, fontWeight = FontWeight.Bold) }
+            Column { Text("You owe", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(numbers.inEachCurrency(signed = true) { -it.figures.loanDebt }, color = ExpenseRed, fontWeight = FontWeight.Bold) }
+            Column(horizontalAlignment = Alignment.End) { Text("Owed to you", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(numbers.inEachCurrency { it.figures.loansOwedToUser }, color = IncomeGreen, fontWeight = FontWeight.Bold) }
         }
-        Text("Personal ${money(numbers.netWorth, state.currencyCode, signed = true)} is your net worth. A loan adds the same amount to cash and to what is owed, so it changes Personal only through interest and how the money is spent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Personal ${numbers.inEachCurrency(signed = true) { it.figures.netWorth }} is your net worth. A loan adds the same amount to cash and to what is owed, so it changes Personal only through interest and how the money is spent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.loans.isEmpty()) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onAddLoan, modifier = Modifier.fillMaxWidth()) { Text("Add borrowing or lending") }
@@ -50,7 +47,7 @@ internal fun LoansCard(state: FinanceState, numbers: HomeNumbers, onAddLoan: () 
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(loan.counterparty, fontWeight = FontWeight.SemiBold)
-                        Text("${loan.purpose.label} • ${loan.planType.label} • ${money(outstanding, state.currencyCode)} left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${loan.purpose.label} • ${loan.planType.label} • ${money(outstanding, referenceCurrency(state, loan.account))} left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(loan.cashTreatment.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(enabled = outstanding > 0, onClick = { onRecordLoanPayment(loan) }) { Icon(Icons.Default.Payments, "Record payment") }

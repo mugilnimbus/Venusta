@@ -14,6 +14,8 @@ import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
 import com.venusta.app.data.DEFAULT_SAVINGS_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.TransactionType
@@ -125,5 +127,21 @@ class AssistantCardEditsTest {
         assertFalse(cards.applySetting("password", "x"))
         assertFalse(cards.applySetting("month_start", "40"))
         assertFalse(cards.applySetting("color", "beige"))
+    }
+
+    @Test fun `a card between currencies waits in Review for the real amount`() {
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts + FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
+        val before = ledger.state
+        val transfer = card().copy(toAccountId = "inr", toAccountName = "Indian bank")
+        val fromIndia = card().copy(accountId = "inr", accountName = "Indian bank")
+        listOf(
+            transfer, fromIndia.copy(loanPayment = AssistantLoanPaymentTerms("l", "Asha", LoanDirection.BORROWED)), fromIndia.copy(investment = AssistantInvestmentTerms(null, "Gold"))
+        ).forEach { card ->
+            val outcome = cards.save(card)
+            assertTrue("${card.kind}: ${outcome.detail}", !outcome.saved && "Open Review" in outcome.detail)
+        }
+        assertEquals("nothing was saved, not even the new investment", before, ledger.state)
+        assertTrue(cards.save(transfer.copy(receivedMinor = 135_000)).saved)
+        assertEquals(135_000L, ledger.state.transfers.first { it.toAccount == "inr" }.receivedMinor)
     }
 }

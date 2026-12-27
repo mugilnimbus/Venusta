@@ -29,10 +29,15 @@ import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
-import com.venusta.app.ledger.groupBalances
+import com.venusta.app.ledger.GroupBook
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.money
-import com.venusta.app.ledger.simplifyDebts
+import com.venusta.app.ledger.moneyInEach
+import com.venusta.app.ledger.referenceCurrency
+import com.venusta.app.reports.ReportLine
+import com.venusta.app.reports.ReportQuery
 import com.venusta.app.reports.ReportScopeType
+import com.venusta.app.reports.reportLines
 import com.venusta.app.sync.groupInviteDeepLink
 import com.venusta.app.ui.entry.CreateExpenseSetDialog
 import com.venusta.app.ui.entry.SharedEntryDraft
@@ -53,9 +58,9 @@ fun GroupsScreen(
     onBack: () -> Unit,
     onCreate: (String, List<String>) -> Unit,
     onDelete: (String) -> Unit,
-    onSaveSharedEntry: (String, String?, String, Long, TransactionType, String, String, String, List<String>, LocalDate, String, List<EntryAttachment>) -> Unit,
+    onSaveSharedEntry: (String, String?, String, Long, TransactionType, String, String, String, List<String>, LocalDate, String, List<EntryAttachment>, Long?) -> Unit,
     onDeleteSharedEntry: (String, String) -> Unit,
-    onSettle: (String, String, String, Long, String?) -> Unit,
+    onSettle: (String, String, String, Long, String?, Long?) -> Unit,
     onSaveExpenseSet: (String?, String, String) -> Unit,
     onDeleteExpenseSet: (String, Boolean) -> Unit,
     onAddToExpenseSet: (String) -> Unit,
@@ -71,9 +76,9 @@ fun GroupsScreen(
     when {
         selectedGroup != null -> SharedGroupDetail(
             selectedGroup, state, modifier, onBack,
-            { existing, draft -> onSaveSharedEntry(selectedGroup.id, existing?.id, draft.title, draft.amountMinor, draft.type, draft.category, draft.account, draft.paidBy, draft.participants, draft.date, draft.note, draft.attachments) },
+            { existing, draft -> onSaveSharedEntry(selectedGroup.id, existing?.id, draft.title, draft.amountMinor, draft.type, draft.category, draft.account, draft.paidBy, draft.participants, draft.date, draft.note, draft.attachments, draft.accountAmountMinor) },
             { onDeleteSharedEntry(selectedGroup.id, it) },
-            { from, to, amount, account -> onSettle(selectedGroup.id, from, to, amount, account) },
+            { from, to, amount, account, accountAmount -> onSettle(selectedGroup.id, from, to, amount, account, accountAmount) },
             { onOpenReport(ReportScopeType.SHARED_GROUP, selectedGroup.id) }, serverUrl, { done -> onInvite(selectedGroup.id, done) }, onScanQr
         )
         selectedSet != null -> ExpenseSetDetail(
@@ -114,7 +119,7 @@ private fun GroupsLanding(
         if (area == GroupArea.SHARED) {
             if (state.groups.isEmpty()) item { AppCard(Modifier.fillMaxWidth()) { EmptyState("No shared groups", "Create one to split expenses and income with friends.", "Create group") { createGroup = true } } }
             else items(state.groups, key = { it.id }) { group ->
-                val yours = groupBalances(group)[state.ownerName] ?: 0L
+                val yours = GroupBook(group, state.currencyCode).balances(LocalToday.current)[state.ownerName] ?: 0L
                 AppCard(Modifier.fillMaxWidth().clickable { onSelectGroup(group.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GroupAvatar(group.name); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) {
@@ -128,9 +133,9 @@ private fun GroupsLanding(
         } else {
             if (state.expenseSets.isEmpty()) item { AppCard(Modifier.fillMaxWidth()) { EmptyState("No expense sets", "Group private entries for a solo trip, project, event, or goal.", "Create expense set") { createSet = true } } }
             else items(state.expenseSets, key = { it.id }) { set ->
-                val entries = state.transactions.filter { it.expenseSetId == set.id }; val spent = entries.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountMinor }
+                val entries = state.transactions.filter { it.expenseSetId == set.id }; val spent = remember(state, set.id) { expenseSetTotal(state, set) { it.expenseImpactMinor } }
                 AppCard(Modifier.fillMaxWidth().clickable { onSelectSet(set.id) }) { Row(verticalAlignment = Alignment.CenterVertically) {
-                    GroupAvatar(set.name); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(set.name, fontWeight = FontWeight.Bold); Text("${entries.size} entries • ${money(spent, state.currencyCode)} spent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (set.description.isNotBlank()) Text(set.description, maxLines = 1, overflow = TextOverflow.Ellipsis) }; IconButton(onClick = { deleteSet = set }) { Icon(Icons.Default.DeleteOutline, "Delete expense set") }
+                    GroupAvatar(set.name); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(set.name, fontWeight = FontWeight.Bold); Text("${entries.size} entries • $spent spent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (set.description.isNotBlank()) Text(set.description, maxLines = 1, overflow = TextOverflow.Ellipsis) }; IconButton(onClick = { deleteSet = set }) { Icon(Icons.Default.DeleteOutline, "Delete expense set") }
                 } }
             }
         }
@@ -160,6 +165,13 @@ private fun GroupsLanding(
     }
 }
 
+/** What an expense set spent or earned, in each currency of its entries. */
+private fun expenseSetTotal(state: FinanceState, set: ExpenseSet, amount: (ReportLine) -> Long): String {
+    val book = PersonalBook(state)
+    val lines = reportLines(book, ReportQuery(LocalDate.MIN, LocalDate.MAX, ReportScopeType.EXPENSE_SET, set.id)).groupBy { it.currencyCode }
+    return moneyInEach(book.currencies.map { it to lines[it].orEmpty().sumOf(amount) })
+}
+
 @Composable private fun GroupAvatar(name: String) { Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(52.dp)) { Box(contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } } }
 
 @Composable
@@ -169,10 +181,10 @@ private fun ExpenseSetDetail(set: ExpenseSet, state: FinanceState, modifier: Mod
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { DetailHeader(set.name, set.description.ifBlank { "Private grouped expenses" }, onBack) { IconButton(onClick = { edit = true }) { Icon(Icons.Default.Edit, "Edit expense set") } } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = { onAdd(set.id) }, Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Add entry") }; FilledTonalButton(onClick = onReport, Modifier.weight(1f)) { Icon(Icons.Default.BarChart, null); Spacer(Modifier.width(6.dp)); Text("Report") } } }
-        item { AppCard(Modifier.fillMaxWidth()) { Text("Spent", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(money(entries.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountMinor }, state.currencyCode), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Income ${money(entries.filter { it.type == TransactionType.INCOME }.sumOf { it.amountMinor }, state.currencyCode)}") } }
+        item { AppCard(Modifier.fillMaxWidth()) { Text("Spent", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(remember(state, set.id) { expenseSetTotal(state, set) { it.expenseImpactMinor } }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Income ${remember(state, set.id) { expenseSetTotal(state, set) { it.incomeImpactMinor } }}") } }
         item { SectionTitle("Entries", icon = Icons.AutoMirrored.Filled.ReceiptLong, description = "Tap an entry to edit its details") }
         if (entries.isEmpty()) item { AppCard(Modifier.fillMaxWidth()) { EmptyState("No entries", "Add the first expense or income to this set.", "Add entry") { onAdd(set.id) } } }
-        else item { AppCard(Modifier.fillMaxWidth()) { entries.forEach { entry -> TransactionRow(entry, state.currencyCode, state.accountName(entry.account), onClick = { onEditTransaction(entry) }) } } }
+        else item { AppCard(Modifier.fillMaxWidth()) { entries.forEach { entry -> TransactionRow(entry, referenceCurrency(state, entry.account), state.accountName(entry.account), onClick = { onEditTransaction(entry) }) } } }
         item { Spacer(Modifier.height(72.dp)) }
     }
     if (edit) CreateExpenseSetDialog(set, { edit = false }) { name, description -> onSave(set.id, name, description) }
@@ -182,12 +194,12 @@ private fun ExpenseSetDetail(set: ExpenseSet, state: FinanceState, modifier: Mod
 private fun SharedGroupDetail(
     group: FriendGroup, state: FinanceState, modifier: Modifier, onBack: () -> Unit,
     onSaveEntry: (SharedExpense?, SharedEntryDraft) -> Unit, onDeleteEntry: (String) -> Unit,
-    onSettle: (String, String, Long, String?) -> Unit, onReport: () -> Unit, serverUrl: String,
+    onSettle: (String, String, Long, String?, Long?) -> Unit, onReport: () -> Unit, serverUrl: String,
     onInvite: ((Result<String>) -> Unit) -> Unit, onScanQr: () -> Unit
 ) {
     var addEntry by remember { mutableStateOf(false) }; var editing by remember { mutableStateOf<SharedExpense?>(null) }; var pendingDelete by remember { mutableStateOf<SharedExpense?>(null) }
     var settleDebt by remember { mutableStateOf<Debt?>(null) }; var inviteCode by remember { mutableStateOf<String?>(null) }; var inviteBusy by remember { mutableStateOf(false) }; var inviteError by remember { mutableStateOf<String?>(null) }
-    val debts = simplifyDebts(group); val context = LocalContext.current
+    val debts = GroupBook(group, state.currencyCode).debts(LocalToday.current); val context = LocalContext.current
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { DetailHeader(group.name, group.members.joinToString(), onBack) { IconButton(onClick = onReport) { Icon(Icons.Default.BarChart, "Group report") }; IconButton(onClick = onScanQr) { Icon(Icons.Default.QrCodeScanner, "Scan invitation") } } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = { addEntry = true }, Modifier.weight(1f).height(52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Add entry") }; FilledTonalButton(enabled = !inviteBusy, onClick = { inviteBusy = true; onInvite { result -> inviteBusy = false; result.onSuccess { inviteCode = it }.onFailure { inviteError = it.message } } }, modifier = Modifier.height(52.dp)) { Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text("Invite") } } }
@@ -216,7 +228,7 @@ private fun SharedGroupDetail(
         selfName = state.ownerName,
         onDismiss = { addEntry = false; editing = null }
     ) { draft -> onSaveEntry(editing, draft); addEntry = false; editing = null }
-    settleDebt?.let { debt -> SettlementDialog(debt, state.currencyCode, state.ownerName, state.financialAccounts, { settleDebt = null }) { amount, account -> onSettle(debt.from, debt.to, amount, account) } }
+    settleDebt?.let { debt -> SettlementDialog(debt, state.currencyCode, state.ownerName, state.financialAccounts, { settleDebt = null }) { amount, account, accountAmount -> onSettle(debt.from, debt.to, amount, account, accountAmount) } }
     pendingDelete?.let { entry -> AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Delete ${entry.title}?") }, text = { Text("This removes the shared entry for every group member after sync.") }, confirmButton = { TextButton(onClick = { onDeleteEntry(entry.id); pendingDelete = null }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
     inviteCode?.let { GroupInviteQrDialog(group.name, serverUrl, it) { inviteCode = null } }
     inviteError?.let { error -> AlertDialog(onDismissRequest = { inviteError = null }, title = { Text("Invitation unavailable") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { inviteError = null }) { Text("OK") } }) }

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.accountName
 import com.venusta.app.ledger.money
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.ActivityRow
 import com.venusta.app.ui.AppCard
 import com.venusta.app.ui.CategorySpend
@@ -41,7 +42,7 @@ internal fun RecentEntries(state: FinanceState, numbers: HomeNumbers, onOpenActi
     Column(Modifier.fillMaxWidth()) {
         numbers.recent.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = accents.glassEdge.copy(alpha = if (accents.dark) .6f else 1f))
-            ActivityRow(item, state.currencyCode)
+            ActivityRow(item)
         }
     }
 }
@@ -51,15 +52,15 @@ internal fun InvestmentsCard(state: FinanceState, numbers: HomeNumbers, onOpenIn
     SectionTitle("Investments", action = "Open", onAction = onOpenInvestments, icon = Icons.Default.PieChart, description = "Stake value, cost basis and realised or unrealised return")
     Spacer(Modifier.height(16.dp))
     AppCard(Modifier.fillMaxWidth()) {
-        if (numbers.investments.isEmpty()) {
+        if (numbers.home.figures.investments.isEmpty()) {
             Text("No investments yet", fontWeight = FontWeight.SemiBold)
             Text("Track passive holdings or a startup without mixing company cash into personal Overall.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val value = numbers.investments.sumOf { it.currentValueMinor }
-            val basis = numbers.investments.sumOf { it.costBasisMinor }
+            val value = numbers.home.figures.investments.sumOf { it.currentValueMinor }
+            val basis = numbers.home.figures.investments.sumOf { it.costBasisMinor }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Current stake value"); Text(money(value, state.currencyCode), fontWeight = FontWeight.Bold) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Remaining cost basis"); Text(money(basis, state.currencyCode)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total return"); Text(money(numbers.investments.sumOf { it.totalReturnMinor }, state.currencyCode, true), color = if (numbers.investments.sumOf { it.totalReturnMinor } >= 0) IncomeGreen else ExpenseRed) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total return"); Text(money(numbers.home.figures.investments.sumOf { it.totalReturnMinor }, state.currencyCode, true), color = if (numbers.home.figures.investments.sumOf { it.totalReturnMinor } >= 0) IncomeGreen else ExpenseRed) }
         }
     }
 }
@@ -71,34 +72,35 @@ internal fun AccountBalancesCard(state: FinanceState, numbers: HomeNumbers) {
         numbers.availableByAccount.forEach { (account, balance) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(state.accountName(account), fontWeight = FontWeight.SemiBold)
-                Text(money(balance, state.currencyCode, signed = true), fontWeight = FontWeight.Bold, color = if (balance < 0) ExpenseRed else IncomeGreen)
+                Text(money(balance, referenceCurrency(state, account), signed = true), fontWeight = FontWeight.Bold, color = if (balance < 0) ExpenseRed else IncomeGreen)
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("This is where your available ${money(numbers.available, state.currencyCode)} is held. Transfers between liquid assets keep this total unchanged; paying a card or moving value to a non-liquid account reduces available cash without reducing net worth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("This is where your available ${numbers.inEachCurrency { it.figures.available }} is held. Transfers between liquid assets keep this total unchanged; paying a card or moving value to a non-liquid account reduces available cash without reducing net worth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun OwedAccountsCard(state: FinanceState, numbers: HomeNumbers) {
-    AppCard(Modifier.fillMaxWidth()) { numbers.owedByAccount.forEach { (account, balance) -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(state.accountName(account), fontWeight = FontWeight.SemiBold); Text(money(-balance, state.currencyCode, signed = true), fontWeight = FontWeight.Bold, color = if (balance > 0) ExpenseRed else IncomeGreen) } } }
+    AppCard(Modifier.fillMaxWidth()) { numbers.owedByAccount.forEach { (account, balance) -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(state.accountName(account), fontWeight = FontWeight.SemiBold); Text(money(-balance, referenceCurrency(state, account), signed = true), fontWeight = FontWeight.Bold, color = if (balance > 0) ExpenseRed else IncomeGreen) } } }
 }
 
 /** All spending by category; tap it for the entries. */
 @Composable
-internal fun SpendingCard(state: FinanceState, numbers: HomeNumbers, onAdd: () -> Unit) {
-    var showSpendingDetails by remember { mutableStateOf(false) }
+internal fun SpendingCard(numbers: HomeNumbers, onAdd: () -> Unit) {
+    var details by remember { mutableStateOf<CurrencyNumbers?>(null) }
     AppCard(Modifier.fillMaxWidth()) {
-        if (numbers.categories.isEmpty()) EmptyState("No spending yet", "Personal, expense-set, and shared-group spending will appear here.", "Add entry", onAdd)
-        else CategoryBreakdown(numbers.categories, state.currencyCode) { showSpendingDetails = true }
+        val spent = numbers.byCurrency.filter { it.categories.isNotEmpty() }
+        if (spent.isEmpty()) EmptyState("No spending yet", "Personal, expense-set, and shared-group spending will appear here.", "Add entry", onAdd)
+        else Column(verticalArrangement = Arrangement.spacedBy(20.dp)) { spent.forEach { own -> CategoryBreakdown(own.categories, own.currency) { details = own } } }
     }
-    if (showSpendingDetails) {
+    details?.let { own ->
         SpendingCategorySheet(
             title = "Overall spending by category",
-            lines = numbers.allLines,
-            currency = state.currencyCode,
+            lines = own.allLines,
+            currency = own.currency,
             amountOf = { it.spendingImpactMinor },
-            onDismiss = { showSpendingDetails = false }
+            onDismiss = { details = null }
         )
     }
 }

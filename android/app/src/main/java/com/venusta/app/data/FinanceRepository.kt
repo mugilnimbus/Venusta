@@ -359,7 +359,6 @@ class FinanceRepository internal constructor(context: Context, private val datab
             state.loanPayments.forEach { add(upsert("LOAN_PAYMENT", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
             state.investmentEntries.forEach { add(upsert("INVESTMENT_ENTRY", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
             state.investmentValuations.forEach { add(upsert("INVESTMENT_VALUATION", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
-            state.exchangeRates.forEach { add(upsert("EXCHANGE_RATE", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
             state.balanceChecks.forEach { add(upsert("BALANCE_CHECK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
             state.monthLocks.forEach { add(upsert("MONTH_LOCK", it.id, "PERSONAL", "SELF", json.encodeToString(it))) }
             state.budgets.forEach { add(upsert("BUDGET", stableId("budget:${it.category}"), "PERSONAL", "SELF", json.encodeToString(it))) }

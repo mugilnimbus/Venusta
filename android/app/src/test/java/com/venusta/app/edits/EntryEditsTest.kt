@@ -3,6 +3,8 @@ package com.venusta.app.edits
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
 import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.ScheduledPayment
 import com.venusta.app.data.TransactionLineItem
 import com.venusta.app.data.TransactionType
@@ -95,5 +97,13 @@ class EntryEditsTest {
         entries.deleteTransfer("t")
         assertEquals(listOf("UPSERT TRANSFER", "DELETE TRANSFER"), ledger.synced)
         assertTrue(ledger.state.transfers.isEmpty())
+    }
+
+    @Test fun `a transfer to another currency is saved only with the amount that arrived`() {
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts + FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
+        entries.saveTransfer("t", 5_000, DEFAULT_BANK_ACCOUNT_ID, "inr", day, "")
+        assertTrue(ledger.state.transfers.isEmpty())
+        entries.saveTransfer("t", 5_000, DEFAULT_BANK_ACCOUNT_ID, "inr", day, "", receivedMinor = 450_000)
+        assertEquals(450_000L, ledger.state.transfers.single().receivedMinor)
     }
 }

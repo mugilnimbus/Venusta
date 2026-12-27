@@ -2,11 +2,12 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted by the owner (ADR 0010). Built: one row per record, accounts in any currency (`ledger/Currencies.kt`), balance checks, tracking start and month lock (`ledger/LedgerChecks.kt`), edit history, the monthly statement (`ledger/AccountBalances.kt`) and their screens. Planned: Home and Reports totals converted to the home currency |
-| How the app calculates | From the saved records. Planned: from the postings on this page, as the only calculation |
-| Basis | Double-entry bookkeeping, as used worldwide and in IFRS. Foreign currency follows the principles of IAS 21. Simplified for one person's own finances |
+| Status | Accepted by the owner (ADR 0010) and built |
+| How the app calculates | Each saved record becomes one entry with the postings on this page. Every balance, statement, Home figure, report and assistant answer adds up these postings ([ADR 0017](adr/0017-postings-are-the-only-calculation.md)) |
+| In the code | `ledger/`: `Journal.kt` (entries and balances), `PersonalBook.kt`, `GroupBook.kt` and `BusinessBook.kt` (posting rules), `Figures.kt` (Home figures), `Currencies.kt` (the two amounts of an entry between currencies), `LedgerChecks.kt` (balance checks, tracking start, month lock) |
+| Basis | Double-entry bookkeeping, as used worldwide and in IFRS. Simplified for one person's own finances |
 | Requirements | R-95 (storage and balances), Issue #34 (monthly statement), Issue #35 (storage size) |
-| Decision record | [ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md), Issue #36 |
+| Decision records | [ADR 0010](adr/0010-double-entry-ledger-in-any-currency.md) and [ADR 0017](adr/0017-postings-are-the-only-calculation.md), Issue #36 |
 
 This page defines every money term once. Each later design, screen and test uses these terms. Section 13 lists the owner's decisions.
 
@@ -18,7 +19,7 @@ Venusta follows the double-entry money model that is used worldwide, simplified 
 |---|---|
 | Every transaction balances | No company reports, tax reports or legal statements |
 | Five account kinds | Edits are allowed, and each edit keeps the earlier version (M-08) |
-| Each account has its own currency; reports convert to one home currency (IAS 21) | Loan interest is recorded when paid; interest owed so far is calculated for display (section 13) |
+| Each account has its own currency, and each currency has its own totals | Loan interest is recorded when paid; interest owed so far is calculated for display (section 13) |
 | Opening balances come from an equity account | Investment prices are kept apart from postings (M-11) |
 | Balance checks against a bank or lender statement | No forced period close: the user locks a month when they choose (M-14) |
 
@@ -29,14 +30,14 @@ Venusta follows the double-entry money model that is used worldwide, simplified 
 | Currency | An ISO 4217 currency, for example EUR, INR, USD, JPY |
 | Minor unit | The smallest unit of a currency, from ISO 4217: 2 decimals for EUR and INR, 0 for JPY, 3 for KWD |
 | Amount | A whole number of minor units, with its currency. Never a decimal. 12.50 EUR is `1250 EUR`; 500 JPY is `500 JPY` |
-| Home currency | The one currency the user chooses for totals: net worth, Spent, Income. It can be changed; totals are converted again |
+| Home currency | The currency the user lives in. Shared groups, investments and budgets use it, and its figures come first. Money in another currency is never converted to it |
 | Book | One complete, separate set of accounts. You have one personal book. A business you track in full has its own book |
 | Account | A named container in a book, in **one** currency. It holds one balance and keeps every change to that balance |
 | Account kind | One of five: asset, liability, income, expense, equity (section 3) |
 | Transaction | One event on one date: a purchase, a salary, a transfer, a repayment. It has a date, a description, optional notes, line items and attachments, and two or more postings |
 | Posting | One part of a transaction: one account and one signed amount in that account's currency. Money arriving in an account is positive |
 | Balanced | For each currency in a transaction, its postings add up to zero |
-| Exchange rate | How many units of one currency equal one unit of another, on a date. For example 1 EUR = 90.25 INR |
+| Exchange rate | How many units of one currency one unit of another became in one entry. For example 1 EUR = 90.25 INR |
 | Balance | The sum of an account's postings up to a date, in the account's currency |
 | Balance check | A dated statement from the user, "on date D this account is X", taken from a bank or lender statement. The app shows whether its balance agrees |
 | Counterparty | A person or organisation outside you: a friend, a lender, a bank |
@@ -71,7 +72,7 @@ Each account has a kind, a type, a currency, and optionally a country and an ins
 | Currency exchange (one for each currency) | Equity | — | New |
 | Gains and losses | Income | — | Realised investment gain or loss |
 
-Expense and income categories are in the home currency by default. A spending in another currency posts to the category in its own currency, and totals convert it (M-12).
+Expense and income categories are in the home currency by default. A spending in another currency posts to the category in its own currency, and counts in the totals of that currency (M-12).
 
 ## 5. Rules
 
@@ -89,7 +90,7 @@ Expense and income categories are in the home currency by default. A spending in
 | M-09 | A balance check never changes a balance. It shows a difference, which the user resolves with an entry |
 | M-10 | A schedule, a budget or a repayment plan is not a posting. It creates a transaction only when the payment happens |
 | M-11 | An investment price or valuation is not a posting. It is a dated value used for net worth |
-| M-12 | Totals in the home currency use the exchange rate of the transaction date for income and spending, and the rate of the report date for balances (IAS 21) |
+| M-12 | A total holds one currency. Amounts in different currencies are shown next to each other and never added (owner decision) |
 | M-13 | A split that does not divide evenly gives the remaining minor units to the payer |
 
 ## 6. Everyday entries as postings
@@ -117,17 +118,23 @@ Each currency in a transaction balances on its own, through the currency exchang
 | Spend 500 INR from the Indian bank | INR Bank −500 INR · Food +500 INR |
 | Rent income 30,000 INR in India | Rent income −30,000 INR · INR Bank +30,000 INR |
 
-The rate actually used (90.25) is saved on the transaction. The user enters the amount sent and the amount received; the app calculates the rate.
+The app saves both real amounts, and they give the exact rate of the entry (90.25). The user enters the other amount or the rate; one gives the other.
 
-**Totals in the home currency (EUR):**
-
-| Figure | How it converts |
+| Entry between two currencies | The user enters |
 |---|---|
-| Net worth | Each account balance at the rate of the report date |
-| Spent and Income | Each posting at the rate of its own date |
-| Exchange gain or loss | The change in value of foreign balances caused by the rate moving. Shown in reports, not posted (section 13) |
+| Transfer | The amount sent and the amount received |
+| Shared expense, settlement, loan payment or investment through an account in another currency | The amount of the entry, and the amount that really left or reached the account |
 
-**Exchange rates** come from the rate saved on each transfer, and from rates the user enters. A rate service can be added later (section 13).
+**Every currency stands alone.** The app never converts a balance or a total (M-12). Each figure of section 11 exists once for each currency: €1,165.00 and ₹49,500.00, not one sum.
+
+**When the second amount is missing,** the app never guesses. A new entry cannot be saved without it. This can still happen with records from an older version, or after an account changes its currency:
+
+| Entry | What happens |
+|---|---|
+| A transfer between currencies | Moves nothing until the user enters the amount received |
+| Another entry through an account in another currency | The debt, spending or investment counts; the account changes once its amount is entered |
+
+Home names these entries.
 
 ## 8. Starting from today: existing loans, cards and accounts
 
@@ -179,7 +186,7 @@ A group is a label on the transaction. Money owed between people has its own acc
 
 ## 11. Home figures
 
-All totals are in the home currency (M-12).
+Each figure exists once for each currency, with the home currency first (M-12). Groups and investments are in the home currency.
 
 | Figure | Definition |
 |---|---|
@@ -191,7 +198,6 @@ All totals are in the home currency (M-12).
 | Account out | Negative postings to owned asset accounts in the cycle |
 | Paid so far | Account out, without transfers between your own asset accounts |
 | Still due | From plans (M-10): instalments, card due amounts, schedules, and amounts you owe people, due by the cycle end |
-| By country | Net worth for each country, in its currencies and in the home currency |
 | Monthly statement | For one account and month: balance before the first day, the month's postings, balance after the last day (Issue #34) |
 
 ## 12. What stays outside the postings
@@ -201,10 +207,9 @@ All totals are in the home currency (M-12).
 | Notes, line-item names, attachments | On the transaction |
 | Expense sets (a trip, a project) | A label on transactions |
 | Groups and their members | A label on transactions, plus the member list |
-| Budgets | A monthly limit on an expense account, in the home currency |
+| Budgets | A monthly limit on an expense account, in the home currency. Spending in another currency does not count |
 | Schedules and repayment plans | Plans that create transactions |
 | Investment prices and valuations | Dated values |
-| Exchange rates | Dated rates, one for each currency pair |
 | Edit history | Earlier versions of each transaction (M-08) |
 
 ## 13. Decisions
@@ -214,8 +219,8 @@ All totals are in the home currency (M-12).
 | Corrections | Edit and delete in place, not reversal entries (Q-02); every earlier version is kept (M-08) |
 | Checked months | The user can lock a month (M-14) |
 | Loan interest owed but not yet paid | Calculated for display; posted when paid (cash basis for interest) |
-| Exchange gain or loss on foreign balances | Shown in reports; not posted |
-| Exchange rates for reports | Rates the user enters and rates saved on transfers. Fetching rates from an outside service needs its own decision |
+| Totals of money in several currencies | One total for each currency, without conversion |
+| Exchange rates | Only on an entry between two currencies, from its two real amounts. The app keeps no list of rates |
 | Group money owed | One counterparty account for each person in each group |
 | Categories | A flat list of categories |
 | Migration of today's data | Convert once at first start; keep the old data until the new balances match the old ones |

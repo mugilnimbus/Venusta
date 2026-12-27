@@ -182,12 +182,12 @@ fun FinanceAssistantSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (state.messages.isEmpty()) item(key = "welcome") { ChatWelcome() }
-                items(state.messages, key = { it.id }) { ChatMessage(it, state, ledger, currencyCode, onEditSaved, onUndo) }
+                items(state.messages, key = { it.id }) { ChatMessage(it, state, ledger, onEditSaved, onUndo) }
                 items(state.entryDrafts, key = { "draft-${it.id}" }) { draft ->
                     val change = draft.change
                     if (change != null) {
                         ChangeCard(
-                            draft, change, currencyCode, state.busy, onSave = { onConfirm(draft.id) }, onCancel = { onCancel(draft.id) },
+                            draft, change, state.busy, onSave = { onConfirm(draft.id) }, onCancel = { onCancel(draft.id) },
                             onEdit = if (change.editableInApp) ({ onEditChange(draft) }) else null
                         )
                         return@items

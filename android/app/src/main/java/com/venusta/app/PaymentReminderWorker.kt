@@ -18,7 +18,9 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.accountName
-import com.venusta.app.ledger.overallBalance
+import com.venusta.app.ledger.Figures
+import com.venusta.app.ledger.PersonalBook
+import com.venusta.app.ledger.tomorrowOutgoing
 import com.venusta.app.ledger.upcomingPayments
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -34,7 +36,8 @@ class PaymentReminderWorker(context: Context, parameters: WorkerParameters) : Wo
         val today = LocalDate.now()
         val preferences = applicationContext.getSharedPreferences("payment_reminders", Context.MODE_PRIVATE)
         val notifications = NotificationManagerCompat.from(applicationContext)
-        upcomingPayments(state, today).forEach { payment ->
+        val payments = upcomingPayments(state, today)
+        payments.forEach { payment ->
             val days = ChronoUnit.DAYS.between(today, payment.dueDate)
             if (days <= payment.reminderDaysBefore) {
                 val fingerprint = "${payment.key}:$today"
@@ -46,13 +49,13 @@ class PaymentReminderWorker(context: Context, parameters: WorkerParameters) : Wo
                         else -> "Due in $days days"
                     }
                     val direction = if (payment.incoming) "Expected" else "Payment"
-                    notifications.notify(payment.key.hashCode(), notification("${payment.title} • $timing", "$direction ${state.currencyCode} ${minorText(payment.amountMinor)} from ${state.accountName(payment.account)}"))
+                    notifications.notify(payment.key.hashCode(), notification("${payment.title} • $timing", "$direction ${payment.currencyCode} ${minorText(payment.amountMinor)} from ${state.accountName(payment.account)}"))
                     preferences.edit().putString("last:${payment.key}", fingerprint).apply()
                 }
             }
         }
-        val tomorrowTotal = upcomingPayments(state, today).filter { !it.incoming && it.dueDate == today.plusDays(1) }.sumOf { it.amountMinor }
-        if (tomorrowTotal > overallBalance(state)) {
+        val book = PersonalBook(state)
+        if (book.currencies.any { currency -> tomorrowOutgoing(payments, currency, today).let { it > 0L && it > Figures(book, today, currency).available } }) {
             val key = "low-balance:$today"
             if (preferences.getString("low-balance", null) != key) {
                 notifications.notify(LOW_BALANCE_ID, notification("Tomorrow's payments need attention", "Available balance is lower than the payments due tomorrow."))

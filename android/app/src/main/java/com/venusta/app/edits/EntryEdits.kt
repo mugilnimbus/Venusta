@@ -9,6 +9,7 @@ import com.venusta.app.data.TransactionType
 import com.venusta.app.invoice.InvoiceLineCandidate
 import com.venusta.app.ledger.newCategories
 import com.venusta.app.ledger.reopenScheduledOccurrence
+import com.venusta.app.ledger.transferReceivedMinor
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -130,8 +131,9 @@ class EntryEdits(private val ledger: LedgerWriter, private val onEdited: (record
 
     fun saveTransfer(id: String? = null, amountMinor: Long, fromAccount: String, toAccount: String, date: LocalDate, note: String, receivedMinor: Long? = null) {
         if (amountMinor <= 0 || fromAccount == toAccount || (receivedMinor != null && receivedMinor <= 0)) return
-        id?.let(onEdited)
         val item = AccountTransfer(id ?: UUID.randomUUID().toString(), amountMinor, fromAccount, toAccount, date.toEpochDay(), note.trim(), receivedMinor = receivedMinor)
+        if (transferReceivedMinor(ledger.state, item) == null) return
+        id?.let(onEdited)
         ledger.update(listOf(saved("TRANSFER", item.id, item))) { current ->
             current.copy(transfers = listOf(item) + current.transfers.filterNot { it.id == item.id })
         }

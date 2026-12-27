@@ -27,7 +27,7 @@ import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
 import com.venusta.app.ui.AccountLedgerSheet
 import com.venusta.app.ui.AppCard
-import com.venusta.app.ui.LedgerSettingsCard
+import com.venusta.app.ui.LockedMonthsCard
 import com.venusta.app.ui.SectionTitle
 import com.venusta.app.ui.entry.DateSelector
 import java.time.LocalDate
@@ -94,7 +94,7 @@ internal fun ProfileAndAccountsPage(state: FinanceState, viewModel: FinanceViewM
         }
         Text("Archiving hides an account from new-entry forms but keeps all of its history and balances. Tap an account for its statement and balance checks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    LedgerSettingsCard(state, viewModel)
+    LockedMonthsCard(state, viewModel)
 
     if (addingFinancialAccount || editingFinancialAccount != null) {
         FinancialAccountDialog(

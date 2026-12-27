@@ -43,13 +43,14 @@ import com.venusta.app.data.InvestmentEntry
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.InvestmentValuation
-import com.venusta.app.ledger.investmentAccountBalances
-import com.venusta.app.ledger.investmentCategoryTotals
+import com.venusta.app.ledger.PersonalBook
+import com.venusta.app.ledger.businessBook
 import com.venusta.app.ledger.investmentCsv
 import com.venusta.app.ledger.investmentSummaries
 import com.venusta.app.ledger.investmentSummary
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ledger.parseMinor
 import com.venusta.app.ui.entry.AccountLine
 import com.venusta.app.ui.entry.AmountHero
@@ -63,6 +64,7 @@ import com.venusta.app.ui.entry.MoneyLine
 import com.venusta.app.ui.entry.NoteLine
 import com.venusta.app.ui.entry.PickerChoice
 import com.venusta.app.ui.entry.TextLine
+import com.venusta.app.ui.entry.rememberAccountAmount
 import com.venusta.app.ui.theme.ExpenseRed
 import com.venusta.app.ui.theme.IncomeGreen
 import java.time.LocalDate
@@ -124,7 +126,7 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
             viewModel.edits.investments.saveInvestmentEntry(
                 editingEntry?.id, investment.id, draft.type, draft.amountMinor, draft.category, draft.personalAccountId,
                 draft.investmentAccountId, draft.toInvestmentAccountId, draft.basisMinor, draft.principalMinor,
-                draft.counterparty, draft.date, draft.note, draft.attachments
+                draft.counterparty, draft.date, draft.note, draft.attachments, draft.accountAmountMinor
             )
             createEntry = false; editingEntry = null
         }
@@ -152,7 +154,7 @@ fun InvestmentsScreen(state: FinanceState, viewModel: FinanceViewModel, modifier
 @Composable
 private fun InvestmentList(state: FinanceState, modifier: Modifier, onCreate: () -> Unit, onOpen: (Investment) -> Unit) {
     val today = LocalToday.current
-    val summaries = remember(state, today) { investmentSummaries(state, today) }
+    val summaries = remember(state, today) { investmentSummaries(PersonalBook(state), today) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Investments", "Passive holdings, startups, business cash and performance", Icons.Default.Assessment) }
         item {
@@ -195,33 +197,16 @@ private fun InvestmentDetail(
     var endSaved by rememberSaveable(investment.id) { mutableStateOf(LocalDate.now().toString()) }
     val start = runCatching { LocalDate.parse(startSaved) }.getOrDefault(LocalDate.now().withDayOfYear(1))
     val end = runCatching { LocalDate.parse(endSaved) }.getOrDefault(LocalDate.now())
-    val summary = remember(state, investment, end) { investmentSummary(state, investment, end) }
+    val book = remember(state) { PersonalBook(state) }
+    val summary = remember(state, investment, end) { investmentSummary(book, investment, end) }
+    val business = remember(state, investment.id) { businessBook(book, investment.id) }
+    val period = remember(business, start, end) { business.period(start, end) }
     val entries = state.investmentEntries.filter { it.investmentId == investment.id && it.epochDay in start.toEpochDay()..end.toEpochDay() }.sortedByDescending { it.epochDay }
     val allEntries = state.investmentEntries.filter { it.investmentId == investment.id }
     val accounts = state.investmentAccounts.filter { it.investmentId == investment.id }
-    val balances = investmentAccountBalances(state, investment.id)
+    val balances = business.moneyByAccount(end)
     val valuations = state.investmentValuations.filter { it.investmentId == investment.id }.sortedByDescending { it.epochDay }
-    val revenue = entries.filter { it.type == InvestmentEntryType.OPERATING_INCOME }.sumOf { it.amountMinor }
-    val expense = entries.filter { it.type == InvestmentEntryType.OPERATING_EXPENSE }.sumOf { it.amountMinor } +
-        entries.filter { it.type == InvestmentEntryType.OWNER_SALARY }.sumOf { it.amountMinor } +
-        entries.filter { it.type == InvestmentEntryType.BUSINESS_LOAN_PAYMENT }.sumOf { (it.amountMinor - it.principalMinor).coerceAtLeast(0) }
-    val assetGain = entries.filter { it.type == InvestmentEntryType.ASSET_SALE }.sumOf { it.amountMinor - it.basisMinor }
-    val cashIn = entries.filter { investmentBusinessCashChange(it) > 0 }.sumOf { investmentBusinessCashChange(it) }
-    val cashOut = -entries.filter { investmentBusinessCashChange(it) < 0 }.sumOf { investmentBusinessCashChange(it) }
-    val operatingCash = entries.sumOf { entry -> when (entry.type) {
-        InvestmentEntryType.OPERATING_INCOME -> entry.amountMinor
-        InvestmentEntryType.OPERATING_EXPENSE, InvestmentEntryType.OWNER_SALARY -> -entry.amountMinor
-        InvestmentEntryType.BUSINESS_LOAN_PAYMENT -> -(entry.amountMinor - entry.principalMinor).coerceAtLeast(0)
-        else -> 0L
-    } }
-    val investingCash = entries.sumOf { entry -> when (entry.type) { InvestmentEntryType.ASSET_SALE -> entry.amountMinor; InvestmentEntryType.ASSET_PURCHASE -> -entry.amountMinor; else -> 0L } }
-    val financingCash = entries.sumOf { entry -> when (entry.type) {
-        InvestmentEntryType.CONTRIBUTION, InvestmentEntryType.BUSINESS_LOAN_RECEIVED -> entry.amountMinor
-        InvestmentEntryType.DIVIDEND, InvestmentEntryType.CAPITAL_RETURN -> -entry.amountMinor
-        InvestmentEntryType.BUSINESS_LOAN_PAYMENT -> -entry.principalMinor
-        else -> 0L
-    } }
-    val categories = investmentCategoryTotals(state, investment.id, start, end).entries.sortedByDescending { it.value }
+    val categories = period.costsByCategory.entries.sortedByDescending { it.value }
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { DetailHeader(investment.name, "${investment.kind.label} • ${(investment.ownershipBps / 100.0)}% ownership", onBack) { IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Delete") } } }
@@ -257,19 +242,19 @@ private fun InvestmentDetail(
         item { SectionTitle("Profit and loss", icon = Icons.Default.Assessment, description = "Business trading only; capital and loans are excluded") }
         item {
             AppCard(Modifier.fillMaxWidth()) {
-                MetricRow("Operating revenue", revenue, state.currencyCode, IncomeGreen)
-                MetricRow("Operating costs, salary and interest", expense, state.currencyCode, ExpenseRed)
-                MetricRow("Asset sale gain / loss", assetGain, state.currencyCode, if (assetGain >= 0) IncomeGreen else ExpenseRed, signed = true)
-                MetricRow("Net profit / loss", revenue + assetGain - expense, state.currencyCode, if (revenue + assetGain >= expense) IncomeGreen else ExpenseRed, signed = true)
+                MetricRow("Operating revenue", period.revenueMinor, state.currencyCode, IncomeGreen)
+                MetricRow("Operating costs, salary and interest", period.costsMinor, state.currencyCode, ExpenseRed)
+                MetricRow("Asset sale gain / loss", period.assetGainMinor, state.currencyCode, if (period.assetGainMinor >= 0) IncomeGreen else ExpenseRed, signed = true)
+                MetricRow("Net profit / loss", period.profitMinor, state.currencyCode, if (period.profitMinor >= 0) IncomeGreen else ExpenseRed, signed = true)
             }
         }
         item { SectionTitle("Cash flow", icon = Icons.Default.SwapVert, description = "Money entering and leaving the business accounts") }
         item { AppCard(Modifier.fillMaxWidth()) {
-            MetricRow("Operating cash flow", operatingCash, state.currencyCode, if (operatingCash >= 0) IncomeGreen else ExpenseRed, true)
-            MetricRow("Investing cash flow", investingCash, state.currencyCode, if (investingCash >= 0) IncomeGreen else ExpenseRed, true)
-            MetricRow("Financing cash flow", financingCash, state.currencyCode, if (financingCash >= 0) IncomeGreen else ExpenseRed, true)
+            MetricRow("Operating cash flow", period.operatingCashMinor, state.currencyCode, if (period.operatingCashMinor >= 0) IncomeGreen else ExpenseRed, true)
+            MetricRow("Investing cash flow", period.investingCashMinor, state.currencyCode, if (period.investingCashMinor >= 0) IncomeGreen else ExpenseRed, true)
+            MetricRow("Financing cash flow", period.financingCashMinor, state.currencyCode, if (period.financingCashMinor >= 0) IncomeGreen else ExpenseRed, true)
             HorizontalDivider(Modifier.padding(vertical = 5.dp))
-            MetricRow("Cash in", cashIn, state.currencyCode, IncomeGreen); MetricRow("Cash out", cashOut, state.currencyCode, ExpenseRed); MetricRow("Net cash flow", cashIn - cashOut, state.currencyCode, if (cashIn >= cashOut) IncomeGreen else ExpenseRed, true)
+            MetricRow("Cash in", period.cashInMinor, state.currencyCode, IncomeGreen); MetricRow("Cash out", period.cashOutMinor, state.currencyCode, ExpenseRed); MetricRow("Net cash flow", period.cashInMinor - period.cashOutMinor, state.currencyCode, if (period.cashInMinor >= period.cashOutMinor) IncomeGreen else ExpenseRed, true)
         } }
         if (investment.kind == InvestmentKind.STARTUP) {
             item { SectionTitle("Business position", action = "Add account", onAction = onAddAccount, icon = Icons.Default.AccountBalance, description = "Company cash stays separate from personal Overall") }
@@ -319,13 +304,6 @@ private fun InvestmentDetail(
     }
     deletingEntry?.let { entry -> ConfirmDeleteDialog("Delete ${entry.type.label}?", "This removes the ledger entry and its effect on cash, performance and reports.", { deletingEntry = null }) { onDeleteEntry(entry.id); deletingEntry = null } }
     deletingValuation?.let { valuation -> ConfirmDeleteDialog("Delete this valuation?", "The investment value and return will be recalculated using the next available valuation or ledger value.", { deletingValuation = null }) { onDeleteValuation(valuation.id); deletingValuation = null } }
-}
-
-private fun investmentBusinessCashChange(entry: InvestmentEntry): Long = when (entry.type) {
-    InvestmentEntryType.CONTRIBUTION, InvestmentEntryType.OPERATING_INCOME, InvestmentEntryType.ASSET_SALE, InvestmentEntryType.BUSINESS_LOAN_RECEIVED -> entry.amountMinor
-    InvestmentEntryType.OPERATING_EXPENSE, InvestmentEntryType.DIVIDEND, InvestmentEntryType.OWNER_SALARY, InvestmentEntryType.CAPITAL_RETURN,
-    InvestmentEntryType.ASSET_PURCHASE, InvestmentEntryType.BUSINESS_LOAN_PAYMENT -> -entry.amountMinor
-    else -> 0L
 }
 
 @Composable private fun MetricRow(label: String, amount: Long, currency: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface, signed: Boolean = false) {
@@ -398,7 +376,7 @@ private fun InvestmentEditorDialog(existing: Investment?, onDismiss: () -> Unit,
 internal data class InvestmentEntryDraft(
     val type: InvestmentEntryType, val amountMinor: Long, val category: String, val personalAccountId: String?,
     val investmentAccountId: String?, val toInvestmentAccountId: String?, val basisMinor: Long, val principalMinor: Long,
-    val counterparty: String, val date: LocalDate, val note: String, val attachments: List<EntryAttachment>
+    val counterparty: String, val date: LocalDate, val note: String, val attachments: List<EntryAttachment>, val accountAmountMinor: Long?
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -419,7 +397,9 @@ internal fun InvestmentEntryEditorSheet(state: FinanceState, investment: Investm
     var note by draft.remember("note") { mutableStateOf(existing?.note.orEmpty()) }
     var attachments by draft.remember("attachments") { mutableStateOf(existing?.attachments.orEmpty()) }
     val amountMinor = parseMinor(amount)
-    val valid = amountMinor?.let { it > 0 } == true && (type !in personalCrossingTypes || personalAccount != null) &&
+    val accountCurrency = if (type in personalCrossingTypes) referenceCurrency(state, personalAccount.orEmpty()) else state.currencyCode
+    val accountAmount = rememberAccountAmount(draft, existing?.accountAmountMinor, amountMinor, state.currencyCode, accountCurrency)
+    val valid = amountMinor?.let { it > 0 } == true && accountAmount.complete && (type !in personalCrossingTypes || personalAccount != null) &&
         (type != InvestmentEntryType.BUSINESS_TRANSFER || (businessAccount != null && targetAccount != null && businessAccount != targetAccount))
     val typeChoices = remember { investmentEntryGroups.flatMap { (group, types) -> types.map { PickerChoice(it.name, it.label, investmentTypeIcon(it), group) } } }
     val businessChoices = remember(businessAccounts) { businessAccounts.map { PickerChoice(it.id, it.name, Icons.Default.AccountBalance, it.type.label) } }
@@ -433,7 +413,7 @@ internal fun InvestmentEntryEditorSheet(state: FinanceState, investment: Investm
                 else -> "Save entry"
             },
             actionEnabled = valid,
-            onAction = { onSave(InvestmentEntryDraft(type, amountMinor!!, category, personalAccount, businessAccount, targetAccount, parseMinor(basis) ?: 0, parseMinor(principal) ?: 0, counterparty, date, note, attachments)) }
+            onAction = { onSave(InvestmentEntryDraft(type, amountMinor!!, category, personalAccount, businessAccount, targetAccount, parseMinor(basis) ?: 0, parseMinor(principal) ?: 0, counterparty, date, note, attachments, accountAmount.minor)) }
         ) {
             AmountHero(amount, { amount = it }, state.currencyCode, isError = amount.isNotBlank() && amountMinor?.let { it > 0 } != true, focusOnOpen = existing == null && amount.isBlank())
             EditorHint(investmentEntryExplanation(type))
@@ -452,6 +432,7 @@ internal fun InvestmentEntryEditorSheet(state: FinanceState, investment: Investm
                 if (type == InvestmentEntryType.BUSINESS_TRANSFER) ChoiceLine("To business", businessChoices, targetAccount) { targetAccount = it }
                 DateLine(date) { date = it }
             }
+            accountAmount.Lines(if (type == InvestmentEntryType.CONTRIBUTION || type == InvestmentEntryType.INVESTMENT_FEE) "Paid" else "Received")
             DetailsGroup {
                 TextLine(Icons.Default.Category, "Category", category, { category = it.take(80) }, placeholder = type.label, divider = false)
                 if (type in setOf(InvestmentEntryType.INVESTMENT_SALE, InvestmentEntryType.CAPITAL_RETURN, InvestmentEntryType.ASSET_SALE)) {

@@ -2,14 +2,18 @@ package com.venusta.app.assistant
 
 import android.net.Uri
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
 import com.venusta.app.invoice.InvoiceAnalysis
 import com.venusta.app.invoice.InvoiceCategories
 import com.venusta.app.invoice.InvoiceLineCandidate
+import com.venusta.app.ledger.currencyOf
+import com.venusta.app.ledger.homeCurrency
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.nextLoanDue
+import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import java.util.UUID
 
@@ -60,6 +64,8 @@ data class AssistantEntryDraft(
     /** Set for a transfer: the money goes from [accountId] to this account. */
     val toAccountId: String = "",
     val toAccountName: String = "",
+    /** What arrives in that account, when it holds another currency than [accountId]. */
+    val receivedMinor: Long? = null,
     val loanPayment: AssistantLoanPaymentTerms? = null,
     val investment: AssistantInvestmentTerms? = null,
     /** An edit, a delete or another record kind, shown as a before → after card. */
@@ -101,9 +107,13 @@ data class AssistantEntryDraft(
         (source != AssistantEntrySource.PHOTO || totalCrossChecked)
 }
 
+/** The currency of the amount: the account's own, and the home currency for an investment (docs/MONEY_MODEL.md section 10). */
+fun AssistantEntryDraft.currency(accounts: List<FinancialAccount>, home: String): String =
+    if (kind == AssistantEntryKind.INVESTMENT) home else accounts.currencyOf(accountId, home)
+
 /** One line on what a prepared or saved entry does, such as "a transfer of EUR 200.00 from Bank to Savings". */
-internal fun entryDescription(draft: AssistantEntryDraft, money: (Long) -> String): String {
-    val amount = money(draft.amountMinor)
+internal fun entryDescription(draft: AssistantEntryDraft, state: FinanceState): String {
+    val amount = money(draft.amountMinor, draft.currency(state.financialAccounts, state.currencyCode))
     return when (draft.kind) {
         AssistantEntryKind.LOAN -> draft.loan!!.let { loan ->
             if (loan.direction == LoanDirection.BORROWED) "a loan: you borrowed $amount from ${loan.counterparty} into ${draft.accountName} on ${draft.date}, due ${loan.dueDate}"
@@ -116,7 +126,8 @@ internal fun entryDescription(draft: AssistantEntryDraft, money: (Long) -> Strin
         AssistantEntryKind.INVESTMENT -> draft.investment!!.let { investment ->
             (if (investment.investmentId == null) "a new investment, ${investment.name}, with " else "money into ${investment.name}: ") + "$amount from ${draft.accountName}"
         }
-        AssistantEntryKind.TRANSFER -> "a transfer of $amount from ${draft.accountName} to ${draft.toAccountName}"
+        AssistantEntryKind.TRANSFER -> "a transfer of $amount from ${draft.accountName} to ${draft.toAccountName}" +
+            draft.receivedMinor?.let { ", where ${money(it, referenceCurrency(state, draft.toAccountId))} arrived" }.orEmpty()
         AssistantEntryKind.INCOME -> "income of $amount · ${draft.suggestedNewCategory?.let { "$it (new)" } ?: draft.category} · ${draft.accountName}"
         AssistantEntryKind.EXPENSE -> "an expense of $amount · ${draft.suggestedNewCategory?.let { "$it (new)" } ?: draft.category} · ${draft.accountName}"
         AssistantEntryKind.CHANGE -> draft.change!!.let { "${it.title.lowercase()}: ${it.subject}" }
@@ -125,16 +136,16 @@ internal fun entryDescription(draft: AssistantEntryDraft, money: (Long) -> Strin
 }
 
 /** A deterministic reply for prepared entries, so the chat never claims they were saved. */
-internal fun entriesReadyMessage(drafts: List<AssistantEntryDraft>, money: (Long) -> String): String = when {
-    drafts.size == 1 -> entryReadyMessage(drafts.single(), money)
-    drafts.any { it.change != null } -> "${drafts.size} changes are ready: " + drafts.joinToString("; ") { entryDescription(it, money) } +
+internal fun entriesReadyMessage(drafts: List<AssistantEntryDraft>, state: FinanceState): String = when {
+    drafts.size == 1 -> entryReadyMessage(drafts.single(), state)
+    drafts.any { it.change != null } -> "${drafts.size} changes are ready: " + drafts.joinToString("; ") { entryDescription(it, state) } +
         ". Check each card and tap to confirm; nothing has changed yet."
-    else -> "Ready to add ${drafts.size} entries: " + drafts.joinToString("; ") { entryDescription(it, money) } +
+    else -> "Ready to add ${drafts.size} entries: " + drafts.joinToString("; ") { entryDescription(it, state) } +
         ". Check each card and tap Save; nothing is saved yet."
 }
 
 /** A deterministic reply for a prepared entry, so the chat never claims it was saved. */
-internal fun entryReadyMessage(draft: AssistantEntryDraft, money: (Long) -> String): String = if (draft.change != null) {
+internal fun entryReadyMessage(draft: AssistantEntryDraft, state: FinanceState): String = if (draft.change != null) {
     val change = draft.change
     when (change.action) {
         AssistantChangeAction.DELETE -> "Ready to delete ${change.what.lowercase()}: ${change.subject}. Tap Delete on the card to confirm; nothing is deleted yet."
@@ -142,17 +153,17 @@ internal fun entryReadyMessage(draft: AssistantEntryDraft, money: (Long) -> Stri
         AssistantChangeAction.ADD -> "Ready to add ${change.what.lowercase()}: ${change.subject}. Check the card and tap Save; nothing is saved yet."
     }
 } else buildString {
-    append("Ready to add ").append(entryDescription(draft, money))
+    append("Ready to add ").append(entryDescription(draft, state))
     if (draft.source == AssistantEntrySource.PHOTO) append(" from ").append(draft.note.lineSequence().first())
     append(". Check the card and tap Save; nothing is saved yet.")
 }
 
 /** What a saved entry contains, in one line, so the chat shows exactly what went into the ledger. */
-internal fun savedSummary(draft: AssistantEntryDraft, money: (Long) -> String): String =
-    "Saved " + entryDescription(draft, money) + ". Tap Edit to change it."
+internal fun savedSummary(draft: AssistantEntryDraft, state: FinanceState): String =
+    "Saved " + entryDescription(draft, state) + ". Tap Edit to change it."
 
 /** What a saved-entry card shows, read from the ledger as it is now, so an edit shows up on the card. */
-data class SavedEntryView(val title: String, val amountMinor: Long, val income: Boolean, val rows: List<Pair<String, String>>)
+data class SavedEntryView(val title: String, val amountMinor: Long, val currencyCode: String, val income: Boolean, val rows: List<Pair<String, String>>)
 
 /** The card for a saved record, or null when the record is no longer in the ledger. */
 fun savedEntryView(ref: SavedRecordRef, state: FinanceState): SavedEntryView? {
@@ -160,32 +171,33 @@ fun savedEntryView(ref: SavedRecordRef, state: FinanceState): SavedEntryView? {
     return when (ref.kind) {
         SavedRecordKind.TRANSACTION -> state.transactions.firstOrNull { it.id == ref.id }?.let { t ->
             val income = t.type == TransactionType.INCOME
-            SavedEntryView(if (income) "Income" else "Expense", t.amountMinor, income, listOfNotNull(
+            SavedEntryView(if (income) "Income" else "Expense", t.amountMinor, referenceCurrency(state, t.account), income, listOfNotNull(
                 t.note.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }?.let { "Note" to it },
                 "Category" to t.category, "Account" to state.accountName(t.account), "Date" to day(t.epochDay)
             ))
         }
         SavedRecordKind.LOAN -> state.loans.firstOrNull { it.id == ref.id }?.let { loan ->
             val borrowed = loan.direction == LoanDirection.BORROWED
-            SavedEntryView(if (borrowed) "Loan · you borrowed" else "Loan · you lent", loan.principalMinor, false, listOfNotNull(
+            SavedEntryView(if (borrowed) "Loan · you borrowed" else "Loan · you lent", loan.principalMinor, referenceCurrency(state, loan.account), false, listOfNotNull(
                 (if (borrowed) "From" else "To") to loan.counterparty, "Account" to state.accountName(loan.account),
                 "Date" to day(loan.startEpochDay), nextLoanDue(loan, state)?.let { "Next due" to it.toString() }
             ))
         }
         SavedRecordKind.TRANSFER -> state.transfers.firstOrNull { it.id == ref.id }?.let { transfer ->
-            SavedEntryView("Transfer", transfer.amountMinor, false, listOf(
-                "From" to state.accountName(transfer.fromAccount), "To" to state.accountName(transfer.toAccount), "Date" to day(transfer.epochDay)
+            SavedEntryView("Transfer", transfer.amountMinor, referenceCurrency(state, transfer.fromAccount), false, listOfNotNull(
+                "From" to state.accountName(transfer.fromAccount), "To" to state.accountName(transfer.toAccount),
+                transfer.receivedMinor?.let { "Received" to money(it, referenceCurrency(state, transfer.toAccount)) }, "Date" to day(transfer.epochDay)
             ))
         }
         SavedRecordKind.LOAN_PAYMENT -> state.loanPayments.firstOrNull { it.id == ref.id }?.let { payment ->
             val loan = state.loans.firstOrNull { it.id == payment.loanId }
             val paidBack = loan?.direction == LoanDirection.LENT
-            SavedEntryView(if (paidBack) "Loan payment · paid back to you" else "Loan payment", payment.amountMinor, false, listOfNotNull(
+            SavedEntryView(if (paidBack) "Loan payment · paid back to you" else "Loan payment", payment.amountMinor, referenceCurrency(state, loan?.account ?: payment.account), false, listOfNotNull(
                 loan?.let { "Loan with" to it.counterparty }, "Account" to state.accountName(payment.account), "Date" to day(payment.epochDay)
             ))
         }
         SavedRecordKind.INVESTMENT_ENTRY -> state.investmentEntries.firstOrNull { it.id == ref.id }?.let { entry ->
-            SavedEntryView(entry.type.label, entry.amountMinor, false, listOfNotNull(
+            SavedEntryView(entry.type.label, entry.amountMinor, homeCurrency(state), false, listOfNotNull(
                 state.investments.firstOrNull { it.id == entry.investmentId }?.let { "Investment" to it.name },
                 entry.personalAccountId?.let { "Account" to state.accountName(it) }, "Date" to day(entry.epochDay)
             ))

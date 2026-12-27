@@ -69,8 +69,7 @@ class LedgerStoreTest {
                 financialAccounts = emptyList(), transactions = emptyList(), categories = emptyList(), budgets = emptyList(),
                 groups = emptyList(), expenseSets = emptyList(), transfers = emptyList(), loans = emptyList(),
                 loanPayments = emptyList(), scheduledPayments = emptyList(), investments = emptyList(),
-                investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList(),
-                exchangeRates = emptyList()
+                investmentAccounts = emptyList(), investmentEntries = emptyList(), investmentValuations = emptyList()
             ),
             before.sync.copy(pending = emptyList(), held = emptyList(), entityVersions = emptyMap())
         )
@@ -521,7 +520,7 @@ class LedgerStoreTest {
             for (table in listOf("app_snapshot", "ledger_records", "ledger_settings", "sync_records", "sync_settings", "record_history")) {
                 assertTrue("expected table $table after migration, actual $tables", table in tables)
             }
-            assertEquals("expected database version 9", 9, migrated.openHelper.readableDatabase.version)
+            assertEquals("expected database version 10", 10, migrated.openHelper.readableDatabase.version)
             assertNull("expected no ledger rows yet, so the app runs the move", LedgerStore(migrated, cipher, files).load())
         } finally {
             migrated.close()
@@ -847,10 +846,6 @@ class LedgerStoreTest {
                 investmentValuations = listOf(
                     InvestmentValuation("iv-2", "inv-1", 130_000, DAY),
                     InvestmentValuation("iv-1", "inv-2", 90_000, DAY - 30, "Estimate")
-                ),
-                exchangeRates = listOf(
-                    ExchangeRate("xr-2", DAY, "EUR", "INR", "92.1", "Card statement"),
-                    ExchangeRate("xr-1", DAY - 40, "EUR", "INR", "90.25")
                 )
             )
             val sync = LocalSyncState(

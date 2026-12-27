@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.venusta.app.FinanceViewModel
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.RecordChange
 import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.accountStatement
@@ -47,7 +48,6 @@ import com.venusta.app.ledger.balanceCheckResult
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
-import com.venusta.app.ledger.parseRate
 import com.venusta.app.ui.entry.DateSelector
 import java.time.LocalDate
 import java.time.YearMonth
@@ -68,8 +68,9 @@ internal fun AccountLedgerSheet(state: FinanceState, account: FinancialAccount, 
     var movingStart by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val code = accountCurrency(state, account)
-    val statement = remember(state, month) { accountStatement(state, account.id, month) }
-    val checks = remember(state) { state.balanceChecks.filter { it.accountId == account.id }.sortedByDescending { it.epochDay }.map { balanceCheckResult(state, it) } }
+    val book = remember(state) { PersonalBook(state) }
+    val statement = remember(state, month) { accountStatement(book, account.id, month) }
+    val checks = remember(state) { state.balanceChecks.filter { it.accountId == account.id }.sortedByDescending { it.epochDay }.map { balanceCheckResult(book, it) } }
     val locked = state.monthLocks.any { it.month == month.toString() }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -200,10 +201,9 @@ private fun BalanceCheckDialog(currencyCode: String, onDismiss: () -> Unit, onSa
     )
 }
 
-/** Locked months (M-14) and entered exchange rates, for the Accounts page of Settings. */
+/** Locked months (M-14), for the Accounts page of Settings. */
 @Composable
-internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel) {
-    var addingRate by remember { mutableStateOf(false) }
+internal fun LockedMonthsCard(state: FinanceState, viewModel: FinanceViewModel) {
     AppCard(Modifier.fillMaxWidth()) {
         Text("Locked months", style = MaterialTheme.typography.titleSmall)
         Text("Lock a month after you check it against your statements. Open an account to lock or unlock a month.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -216,45 +216,6 @@ internal fun LedgerSettingsCard(state: FinanceState, viewModel: FinanceViewModel
                 TextButton(onClick = { viewModel.edits.accounts.unlockMonth(month) }) { Text("Unlock") }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Exchange rates", style = MaterialTheme.typography.titleSmall)
-                Text("Used for totals in ${state.currencyCode}. Transfers between currencies add their own rate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { addingRate = true }) { Text("Add") }
-        }
-        state.exchangeRates.sortedByDescending { it.epochDay }.forEach { rate ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${LocalDate.ofEpochDay(rate.epochDay).format(dayFormat)}: 1 ${rate.base} = ${rate.rate} ${rate.quote}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                IconButton(onClick = { viewModel.edits.accounts.deleteExchangeRate(rate.id) }) { Icon(Icons.Default.Delete, "Delete rate") }
-            }
-        }
-    }
-    if (addingRate) {
-        var date by remember { mutableStateOf(LocalDate.now()) }
-        var base by remember { mutableStateOf("") }
-        var quote by remember { mutableStateOf(state.currencyCode) }
-        var rate by remember { mutableStateOf("") }
-        val valid = base.trim().length == 3 && quote.trim().length == 3 && !base.trim().equals(quote.trim(), true) && parseRate(rate) != null
-        AlertDialog(
-            onDismissRequest = { addingRate = false },
-            title = { Text("Add exchange rate") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DateSelector("Rate date", date, { date = it })
-                    OutlinedTextField(base, { base = it.take(3).uppercase() }, label = { Text("From currency, e.g. USD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(quote, { quote = it.take(3).uppercase() }, label = { Text("To currency") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        rate, { rate = it }, label = { Text("Rate: 1 ${base.ifBlank { "…" }} = ? ${quote.ifBlank { "…" }}") },
-                        isError = rate.isNotBlank() && parseRate(rate) == null, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = { TextButton(enabled = valid, onClick = { if (viewModel.edits.accounts.saveExchangeRate(date, base, quote, rate)) addingRate = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { addingRate = false }) { Text("Cancel") } }
-        )
     }
 }
 

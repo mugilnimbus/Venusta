@@ -17,7 +17,6 @@ import com.venusta.app.invoice.OnDeviceInvoiceScanner
 import com.venusta.app.ledger.LedgerRecords
 import com.venusta.app.ledger.availableExpenseCategories
 import com.venusta.app.ledger.categoryHistoryExamples
-import com.venusta.app.ledger.money
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -194,7 +193,7 @@ class FinanceAssistantController(
      * [before] the save, the message keeps exactly what changed, so Undo can put it back later.
      * A [reviewed] entry may differ from its card, because the user could change every value in the editor.
      */
-    fun entrySaved(before: FinanceState?, draft: AssistantEntryDraft, saved: Boolean, detail: String = "", record: SavedRecordRef? = null, currencyCode: String = "", reviewed: Boolean = false) {
+    fun entrySaved(before: FinanceState?, draft: AssistantEntryDraft, saved: Boolean, detail: String = "", record: SavedRecordRef? = null, reviewed: Boolean = false) {
         if (_state.value.entryDrafts.none { it.id == draft.id }) return
         if (saved) {
             _state.value = _state.value.copy(entryDrafts = _state.value.entryDrafts.filterNot { it.id == draft.id })
@@ -205,7 +204,7 @@ class FinanceAssistantController(
             val text = when {
                 saved && reviewed -> "Saved to your ledger after your review." + detail.let { if (it.isBlank()) "" else " $it" }
                 saved && draft.change != null -> draft.change.doneText() + detail.let { if (it.isBlank()) "" else " $it" }
-                saved && record != null -> savedSummary(draft) { money(it, currencyCode) } + detail.let { if (it.isBlank()) "" else " $it" }
+                saved && record != null -> savedSummary(draft, repository.state.value) + detail.let { if (it.isBlank()) "" else " $it" }
                 saved -> "Saved to your ledger." + detail.let { if (it.isBlank()) "" else " $it" }
                 draft.change != null -> "Venusta could not make this change. ${detail.ifBlank { "Check it in the app." }}"
                 else -> "Venusta could not save this entry. ${detail.ifBlank { "Open Review to correct it." }}"
@@ -215,7 +214,7 @@ class FinanceAssistantController(
                 val now = System.currentTimeMillis()
                 changeTraces { AssistantTraces.saved(it, turnId, record?.id, messageId, now) }
             }
-            addAssistantMessage(text, authoritative = false, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(if (reviewed) "the entry you reviewed" else entryDescription(draft) { amount -> money(amount, currencyCode) }, records = it) }, id = messageId)
+            addAssistantMessage(text, authoritative = false, saved = record, undo = changes.takeIf { it.isNotEmpty() }?.let { AssistantUndo(if (reviewed) "the entry you reviewed" else entryDescription(draft, repository.state.value), records = it) }, id = messageId)
         }
     }
 
@@ -249,7 +248,8 @@ class FinanceAssistantController(
     fun changeDraftAccount(draftId: String, accountId: String, accountName: String) {
         _state.value = _state.value.copy(entryDrafts = _state.value.entryDrafts.map { draft ->
             if (draft.id != draftId) draft else draft.copy(
-                accountId = accountId, accountName = accountName,
+                // What arrived belonged to the other account's currency; Review asks for it again.
+                accountId = accountId, accountName = accountName, receivedMinor = null,
                 warnings = draft.warnings.filterNot { it.startsWith("No account was named") || it == "There is no active account." }
             )
         })
@@ -294,7 +294,7 @@ class FinanceAssistantController(
                     val draft = invoiceDraft(analysis, uri, financeState)
                     showCards(listOf(draft))
                     appEvents += AssistantAppEvents.photoCard(draft)
-                    addAssistantMessage(entryReadyMessage(draft) { money(it, financeState.currencyCode) } +
+                    addAssistantMessage(entryReadyMessage(draft, financeState) +
                         if (draft.canSaveDirectly) "" else " Some details need your review first.", authoritative = false)
                 }.onFailure { failure ->
                     if (failure is CancellationException) throw failure
@@ -523,7 +523,7 @@ class FinanceAssistantController(
                 val cards = outcome.drafts.filter { it.setting == null }
                 showCards(cards)
                 outcome.drafts.mapNotNull { it.setting }.forEach { applySetting(it) }
-                if (cards.isNotEmpty()) addAssistantMessage(entriesReadyMessage(cards) { money(it, financeState.currencyCode) }, authoritative = false)
+                if (cards.isNotEmpty()) addAssistantMessage(entriesReadyMessage(cards, financeState), authoritative = false)
                 outcome.question?.let { addAssistantMessage(it, false) }
             }
         }
@@ -615,4 +615,3 @@ class FinanceAssistantController(
  * ignoring thousands separators. Only then is the answer labelled as calculated by Finance.
  */
 /** The same format as the entry card, so the message and the card show one amount the same way. */
-private fun money(minor: Long, currencyCode: String): String = money(minor, currencyCode)

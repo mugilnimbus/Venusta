@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0017](0017-postings-are-the-only-calculation.md) replaces the monthly totals: balances are added up from the postings |
 | Version | Unreleased |
 | Requirements | R-95, NFR-001, NFR-006, Issue #34, Issue #35, Issue #36 |
 | Changes | ADR 0001: the ledger is no longer saved as one encrypted block |
@@ -26,7 +26,7 @@
 | Part | Choice |
 |---|---|
 | Money model | Double-entry bookkeeping, as used worldwide, simplified for personal use: transactions with postings that balance in each currency, five account kinds, opening balances from equity (docs/MONEY_MODEL.md) |
-| Currency | Each account has one ISO 4217 currency. Money between currencies passes through currency exchange accounts at the rate used. Totals convert to one home currency following IAS 21 |
+| Currency | Each account has one ISO 4217 currency. Money between currencies passes through currency exchange accounts at the rate used. Totals convert to one home currency following IAS 21. **Replaced by [ADR 0017](0017-postings-are-the-only-calculation.md): each currency has its own totals** |
 | Starting point | Each account has a tracking start date and an opening transaction. History before it is optional and can be added later |
 | Corrections | Edit and delete in place; every earlier version is kept. The user can lock a checked month |
 | Storage | One encrypted row for each record. An edit writes only the records that changed, in one database transaction. Photos move to their own encrypted files. Rows are encrypted with an AES-256 data key; the data key is saved only wrapped by the Android Keystore key, so a run makes one Keystore call, not one per row (spike `keystore-timing`: 12.5 ms per Keystore call on the test phone) |

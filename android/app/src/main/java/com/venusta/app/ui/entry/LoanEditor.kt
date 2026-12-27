@@ -34,6 +34,7 @@ import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.LoanPurpose
 import com.venusta.app.data.PlannedLoanPayment
 import com.venusta.app.ledger.calculateEmiPaymentMinor
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.deriveAnnualInterestBps
 import com.venusta.app.ledger.historicalLoanPayments
 import com.venusta.app.ledger.loanOutstandingPrincipal
@@ -75,7 +76,7 @@ data class LoanDraft(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoanEditorSheet(currencyCode: String, accounts: List<FinancialAccount>, existing: Loan? = null, onDismiss: () -> Unit, onSave: (LoanDraft) -> Unit) {
+fun LoanEditorSheet(homeCurrency: String, accounts: List<FinancialAccount>, existing: Loan? = null, onDismiss: () -> Unit, onSave: (LoanDraft) -> Unit) {
     val draft = rememberEntryDraft("loan", existing?.id)
     var counterparty by draft.remember("counterparty") { mutableStateOf(existing?.counterparty.orEmpty()) }
     var direction by draft.remember("direction") { mutableStateOf(existing?.direction ?: LoanDirection.BORROWED) }
@@ -107,6 +108,7 @@ fun LoanEditorSheet(currencyCode: String, accounts: List<FinancialAccount>, exis
         mutableStateOf(existing?.reconciledBalanceMinor?.let { minorInput(it) }.orEmpty())
     }
     var monthlyPaymentEdited by draft.remember("monthlyPaymentEdited") { mutableStateOf(existing != null && existing.monthlyPaymentMinor > 0) }
+    val currencyCode = accounts.currencyOf(account, homeCurrency)
     val principalMinor = parseMinor(principal)
     val enteredAnnualBps = apr.toBigDecimalOrNull()?.movePointRight(2)?.toInt()
     val term = months.toIntOrNull()

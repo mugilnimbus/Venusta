@@ -3,7 +3,6 @@ package com.venusta.app.edits
 import com.venusta.app.data.AccountLiquidity
 import com.venusta.app.data.AccountNature
 import com.venusta.app.data.BalanceCheck
-import com.venusta.app.data.ExchangeRate
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
@@ -12,13 +11,12 @@ import com.venusta.app.data.activeFinancialAccounts
 import com.venusta.app.ledger.ledgerCurrencyCodeOrNull
 import com.venusta.app.ledger.moveTrackingStart
 import com.venusta.app.ledger.openingFromCheck
-import com.venusta.app.ledger.parseRate
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.util.UUID
 
-/** The user's own accounts, their balance checks, locked months and exchange rates. */
+/** The user's own accounts, their balance checks and locked months. */
 class AccountEdits(private val ledger: LedgerWriter) {
     fun saveFinancialAccount(
         id: String? = null,
@@ -42,7 +40,7 @@ class AccountEdits(private val ledger: LedgerWriter) {
             currencyCode = code
         )
         ledger.update(listOf(saved("FINANCIAL_ACCOUNT", account.id, account))) { current ->
-            current.copy(financialAccounts = listOf(account) + current.financialAccounts.filterNot { it.id == account.id })
+            current.copy(financialAccounts = if (existing == null) current.financialAccounts + account else current.financialAccounts.map { if (it.id == account.id) account else it })
         }
     }
 
@@ -51,7 +49,7 @@ class AccountEdits(private val ledger: LedgerWriter) {
         if (!active && ledger.state.activeFinancialAccounts().size <= 1) return
         val updated = account.copy(active = active)
         ledger.update(listOf(saved("FINANCIAL_ACCOUNT", updated.id, updated))) { current ->
-            current.copy(financialAccounts = listOf(updated) + current.financialAccounts.filterNot { it.id == updated.id })
+            current.copy(financialAccounts = current.financialAccounts.map { if (it.id == updated.id) updated else it })
         }
     }
 
@@ -101,18 +99,5 @@ class AccountEdits(private val ledger: LedgerWriter) {
         val ids = ledger.state.monthLocks.filter { it.month == key }.map { it.id }
         if (ids.isEmpty()) return
         ledger.update(ids.map { deleted("MONTH_LOCK", it) }) { it.copy(monthLocks = it.monthLocks.filterNot { l -> l.month == key }) }
-    }
-
-    fun saveExchangeRate(date: LocalDate, base: String, quote: String, rate: String, note: String = ""): Boolean {
-        val from = ledgerCurrencyCodeOrNull(base.trim().uppercase()) ?: return false
-        val to = ledgerCurrencyCodeOrNull(quote.trim().uppercase()) ?: return false
-        val value = parseRate(rate) ?: return false
-        if (from == to) return false
-        val item = ExchangeRate(UUID.randomUUID().toString(), date.toEpochDay(), from, to, value.toPlainString(), note.trim().take(500))
-        return ledger.update(listOf(saved("EXCHANGE_RATE", item.id, item))) { it.copy(exchangeRates = listOf(item) + it.exchangeRates) }
-    }
-
-    fun deleteExchangeRate(id: String) {
-        ledger.update(listOf(deleted("EXCHANGE_RATE", id))) { it.copy(exchangeRates = it.exchangeRates.filterNot { r -> r.id == id }) }
     }
 }

@@ -4,23 +4,21 @@ import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.accountName
+import com.venusta.app.ledger.CycleCashRequirement
+import com.venusta.app.ledger.Figures
+import com.venusta.app.ledger.GroupBook
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.UpcomingPayment
-import com.venusta.app.ledger.accountBalances
-import com.venusta.app.ledger.accountOutflowMinor
-import com.venusta.app.ledger.amountOwedToUser
-import com.venusta.app.ledger.cycleCashRequirement
+import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.expectedLoanPayment
-import com.venusta.app.ledger.groupBalances
 import com.venusta.app.ledger.investmentSummaries
 import com.venusta.app.ledger.loanAccruedInterest
 import com.venusta.app.ledger.loanBalanceWithAccruedInterest
 import com.venusta.app.ledger.loanOutstandingPrincipal
-import com.venusta.app.ledger.monthlyCycle
+import com.venusta.app.ledger.moneyInEach
 import com.venusta.app.ledger.nextLoanDue
 import com.venusta.app.ledger.nextScheduledDue
-import com.venusta.app.ledger.personalNetWorth
-import com.venusta.app.ledger.totalGroupPayables
-import com.venusta.app.ledger.totalLoanLiabilities
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ledger.upcomingPayments
 import java.time.LocalDate
 import java.time.YearMonth
@@ -29,6 +27,7 @@ import org.json.JSONObject
 
 /** The two look-up tools. They only read; Venusta works out every amount, and the model copies it. */
 internal class AssistantLookupTools(private val state: FinanceState, private val today: LocalDate) {
+    private val book = PersonalBook(state)
     /** Past entries and totals. */
     fun findActivity(args: JSONObject): AssistantToolResult {
         args.requireOnly("period", "start", "end", "kind", "category", "account", "text", "group_by", "sort")
@@ -37,8 +36,8 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
         val order: Comparator<LedgerEntry> = when (sort) {
             null, "newest", "latest", "date" -> compareByDescending<LedgerEntry> { it.date }.thenByDescending { it.minuteOfDay ?: -1 }
             "oldest" -> compareBy<LedgerEntry> { it.date }.thenBy { it.minuteOfDay ?: -1 }
-            "largest", "biggest", "highest", "amount" -> compareByDescending<LedgerEntry> { it.amountMinor }.thenByDescending { it.date }
-            "smallest", "lowest" -> compareBy<LedgerEntry> { it.amountMinor }.thenByDescending { it.date }
+            "largest", "biggest", "highest", "amount" -> compareBy<LedgerEntry> { it.currencyCode != book.home }.thenByDescending { it.amountMinor }.thenByDescending { it.date }
+            "smallest", "lowest" -> compareBy<LedgerEntry> { it.currencyCode != book.home }.thenBy { it.amountMinor }.thenByDescending { it.date }
             else -> throw ToolContractException("INVALID_ENUM", "sort '$sort' is not valid.", "Use sort=newest, oldest, largest or smallest, or omit it.")
         }
         val kindWord = args.optionalReference("kind")?.lowercase()
@@ -47,8 +46,8 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
         )
         val ofKind: ((LedgerEntry) -> Boolean)? = when (kindWord) {
             null, "all", "any" -> null
-            "spending", "spent", "expense", "expenses" -> { entry -> entry.spentMinor > 0L }
-            "income", "earnings" -> { entry -> entry.earnedMinor > 0L }
+            "spending", "spent", "expense", "expenses" -> { entry -> entry.isSpending }
+            "income", "earnings" -> { entry -> entry.isIncome }
             "transfer", "transfers", "loan", "loans", "investment", "investments" -> { entry -> entry.type == kindWord.removeSuffix("s") }
             else -> throw ToolContractException("INVALID_ENUM", "kind '$kindWord' is not valid.", "Use kind=spending, income, transfer, loan or investment, or omit it.")
         }
@@ -61,7 +60,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
             resolveReference("category", name, state.categories.filter { it.active }.map { it.id to it.name }).second
         }
         val text = args.optionalReference("text")?.take(160)
-        val found = ledgerEntries(state).filter { entry ->
+        val found = ledgerEntries(book).filter { entry ->
             (range == null || entry.date in range.first..range.second) && (ofKind == null || ofKind(entry)) &&
                 (account == null || account.id in entry.accountIds) && (category == null || entry.category.equals(category, ignoreCase = true)) &&
                 (text == null || entry.matches(text))
@@ -155,49 +154,45 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     private fun status(): JSONObject {
-        val cycle = monthlyCycle(today, state.monthStartDay)
-        val entries = ledgerEntries(state).filter { it.date <= today }
-        val inCycle = EntryTotals(entries.filter { it.date >= cycle.start })
-        val requirement = cycleCashRequirement(state, today)
-        val balances = accountBalances(state, today)
-        val available = state.financialAccounts.filter { it.nature.name == "ASSET" && it.liquidity.name == "LIQUID" }
-            .sumOf { balances[it.id] ?: 0L }
-        val cardLiabilities = state.financialAccounts.filter { it.active && it.type == FinancialAccountType.CREDIT_CARD }
-            .sumOf { (balances[it.id] ?: 0L).coerceAtLeast(0L) }
-        val groupPayables = totalGroupPayables(state)
-        val loanLiabilities = totalLoanLiabilities(state, today)
+        val figures = book.currencies.associateWith { Figures(book, today, it) }
+        val cycle = figures.getValue(book.home).cycle
+        val entries = ledgerEntries(book).filter { it.date <= today }
+        val inCycle = entries.filter { it.date >= cycle.start }
+        fun total(figure: (Figures) -> Long) = inEach { figure(figures.getValue(it)) }
+        fun need(figure: (CycleCashRequirement) -> Long) = total { figure(it.cashRequirement) }
         return JSONObject()
             .put("asOf", today.toString())
             .put("currency", state.currencyCode)
-            .put("overallAvailable", toolMoney(available, state.currencyCode))
-            .put("personalNetWorth", toolMoney(personalNetWorth(state, today), state.currencyCode))
-            .put("owedToYou", toolMoney(amountOwedToUser(state, today), state.currencyCode))
-            .put("owedByYou", toolMoney(groupPayables + loanLiabilities + cardLiabilities, state.currencyCode))
-            .put("groupPayables", toolMoney(groupPayables, state.currencyCode))
-            .put("loanLiabilities", toolMoney(loanLiabilities, state.currencyCode))
-            .put("creditCardLiabilities", toolMoney(cardLiabilities, state.currencyCode))
-            .put("earnedIncomeToDate", total(EntryTotals(entries).earnedMinor))
+            .put("overallAvailable", total { it.available })
+            .put("personalNetWorth", total { it.netWorth })
+            .put("owedToYou", total { it.owedToUser })
+            .put("owedByYou", total { it.debt })
+            .put("groupPayables", total { it.groupDebt })
+            .put("loanLiabilities", total { it.loanDebt })
+            .put("creditCardLiabilities", total { it.cardDebt })
+            .put("earnedIncomeToDate", inEach(entries) { it.earnedMinor })
             .put("cycle", JSONObject()
                 .put("start", cycle.start.toString()).put("endInclusive", cycle.endInclusive.toString())
-                .put("income", total(inCycle.earnedMinor))
-                .put("economicSpending", total(inCycle.spentMinor))
-                .put("cashIn", total(inCycle.moneyInMinor))
-                .put("cashOut", total(inCycle.moneyOutMinor))
-                .put("accountOut", toolMoney(accountOutflowMinor(state, cycle.start, today), state.currencyCode))
-                .put("paidSoFar", toolMoney(requirement.paidSoFarMinor, state.currencyCode))
-                .put("stillDue", toolMoney(requirement.stillDueMinor, state.currencyCode))
-                .put("expectedOutgo", toolMoney(requirement.expectedOutgoMinor, state.currencyCode))
-                .put("availableAfterCommitments", toolMoney(available - requirement.stillDueMinor, state.currencyCode))
-                .put("loanPaymentsDue", toolMoney(requirement.loanPaymentsDueMinor, state.currencyCode))
-                .put("scheduledPaymentsDue", toolMoney(requirement.scheduledPaymentsDueMinor, state.currencyCode))
-                .put("groupAmountsOwed", toolMoney(requirement.groupAmountsOwedMinor, state.currencyCode))
-                .put("dueOccurrenceCount", requirement.dueOccurrenceCount))
+                .put("income", inEach(inCycle) { it.earnedMinor })
+                .put("economicSpending", inEach(inCycle) { it.spentMinor })
+                .put("cashIn", inEach(inCycle) { it.moneyInMinor })
+                .put("cashOut", inEach(inCycle) { it.moneyOutMinor })
+                .put("accountOut", total { it.accountOut })
+                .put("paidSoFar", need { it.paidSoFarMinor })
+                .put("stillDue", need { it.stillDueMinor })
+                .put("expectedOutgo", need { it.expectedOutgoMinor })
+                .put("availableAfterCommitments", need { it.availableAfterCommitmentsMinor })
+                .put("loanPaymentsDue", need { it.loanPaymentsDueMinor })
+                .put("scheduledPaymentsDue", need { it.scheduledPaymentsDueMinor })
+                .put("groupAmountsOwed", need { it.groupAmountsOwedMinor })
+                .put("dueOccurrenceCount", figures.values.sumOf { it.cashRequirement.dueOccurrenceCount }))
             .put("accounts", JSONArray(state.financialAccounts.filter { it.active }.map { account ->
                 JSONObject().put("id", account.id).put("name", account.name).put("type", account.type.name)
                     .put("nature", account.nature.name).put("liquidity", account.liquidity.name)
-                    .put("balance", toolMoney(balances[account.id] ?: 0L, state.currencyCode))
+                    .put("balance", toolMoney(book.balance(account.id, today), accountCurrency(state, account)))
             }))
             .put("upcoming", JSONArray(upcomingPayments(state, today).take(50).map(::upcomingJson)))
+            .also { if (book.incomplete.isNotEmpty()) it.put("incomplete", "These entries still need the amount in the other currency: ${book.incomplete.take(5).joinToString()}.") }
     }
 
     private fun loans(name: String?): JSONObject {
@@ -206,25 +201,26 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
         val items = loans.take(20).map { loan ->
             val payments = state.loanPayments.filter { it.loanId == loan.id && it.epochDay <= today.toEpochDay() }.sortedByDescending { it.epochDay }
             val next = nextLoanDue(loan, state)
+            val currency = referenceCurrency(state, loan.account)
             // Small models turn BORROWED around, so the direction is also a sentence that they can copy.
-            val owed = toolMoney(loanBalanceWithAccruedInterest(loan, state, today), state.currencyCode)
+            val owed = toolMoney(loanBalanceWithAccruedInterest(loan, state, today), currency)
             val summary = (if (loan.direction == LoanDirection.BORROWED) "The user borrowed from ${loan.counterparty}. The user owes ${loan.counterparty} $owed."
                 else "The user lent to ${loan.counterparty}. ${loan.counterparty} owes the user $owed.") +
                 next?.let { " ${if (loan.direction == LoanDirection.BORROWED) "The user" else loan.counterparty} pays next on $it." }.orEmpty()
             JSONObject().put("ref", "loan:${loan.id}").put("summary", summary).put("counterparty", loan.counterparty).put("direction", loan.direction.name)
                 .putNote(loan.note)
                 .put("purpose", loan.purpose.name).put("planType", loan.planType.name).put("account", state.accountName(loan.account))
-                .put("principal", toolMoney(loan.principalMinor, state.currencyCode))
-                .put("outstandingPrincipal", toolMoney(loanOutstandingPrincipal(loan, state), state.currencyCode))
-                .put("accruedInterest", toolMoney(loanAccruedInterest(loan, state, today), state.currencyCode))
-                .put("totalOutstanding", toolMoney(loanBalanceWithAccruedInterest(loan, state, today), state.currencyCode))
+                .put("principal", toolMoney(loan.principalMinor, currency))
+                .put("outstandingPrincipal", toolMoney(loanOutstandingPrincipal(loan, state, today), currency))
+                .put("accruedInterest", toolMoney(loanAccruedInterest(loan, state, today), currency))
+                .put("totalOutstanding", toolMoney(loanBalanceWithAccruedInterest(loan, state, today), currency))
                 .put("annualInterestBps", loan.annualInterestBps).put("start", LocalDate.ofEpochDay(loan.startEpochDay).toString())
-                .put("nextDue", next?.toString()).put("nextExpectedAmount", next?.let { toolMoney(expectedLoanPayment(loan, state, it), state.currencyCode) })
+                .put("nextDue", next?.toString()).put("nextExpectedAmount", next?.let { toolMoney(expectedLoanPayment(loan, state, it), currency) })
                 .put("payments", JSONArray(payments.take(10).map { payment ->
                     JSONObject().put("ref", "loan-payment:${payment.id}").put("date", LocalDate.ofEpochDay(payment.epochDay).toString())
-                        .put("total", toolMoney(payment.amountMinor, state.currencyCode))
-                        .put("principal", toolMoney(payment.principalMinor, state.currencyCode))
-                        .put("interest", toolMoney(payment.interestMinor, state.currencyCode)).put("affectsCash", payment.affectsCashBalance)
+                        .put("total", toolMoney(payment.amountMinor, currency))
+                        .put("principal", toolMoney(payment.principalMinor, currency))
+                        .put("interest", toolMoney(payment.interestMinor, currency)).put("affectsCash", payment.affectsCashBalance)
                 }))
         }
         return JSONObject().put("asOf", today.toString()).put("currency", state.currencyCode).put("count", loans.size).put("returnedCount", items.size).put("loans", JSONArray(items))
@@ -240,12 +236,11 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
                 }
             }
             .requireFound(name, "credit card", state.financialAccounts.filter { it.active && it.type == FinancialAccountType.CREDIT_CARD }.map { it.name })
-        val balances = accountBalances(state, today)
-        val entries = ledgerEntries(state)
+        val entries = ledgerEntries(book)
         val items = cards.take(10).map { card ->
             val onCard = entries.filter { card.id in it.accountIds }
             JSONObject().put("id", card.id).put("name", card.name)
-                .put("balanceOwed", toolMoney(balances[card.id] ?: 0L, state.currencyCode))
+                .put("balanceOwed", toolMoney(book.balance(card.id, today), accountCurrency(state, card)))
                 .put("activity", JSONObject().put("count", onCard.size).put("totals", totals(onCard))
                     .put("entries", JSONArray(onCard.sortedByDescending { it.date }.take(MAX_ENTRIES).map(::entryJson))))
                 .put("unavailableFields", JSONArray(listOf("creditLimit", "statementDay", "paymentDueDay", "minimumPayment")))
@@ -262,7 +257,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
             val next = nextScheduledDue(payment)
             JSONObject().put("ref", "schedule:${payment.id}").put("title", payment.title).put("active", payment.active)
                 .putNote(payment.note)
-                .put("amount", toolMoney(payment.amountMinor, state.currencyCode)).put("category", payment.category)
+                .put("amount", toolMoney(payment.amountMinor, referenceCurrency(state, payment.account))).put("category", payment.category)
                 .put("account", state.accountName(payment.account)).put("intervalCount", payment.intervalCount)
                 .put("intervalUnit", payment.intervalUnit.name).put("nextDue", next?.toString())
                 .put("nextDueInRange", next?.takeIf { it in today..until }?.toString())
@@ -279,7 +274,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     private fun investments(name: String?): JSONObject {
-        val matches = investmentSummaries(state, today).filter { summary ->
+        val matches = investmentSummaries(book, today).filter { summary ->
             nameMatches(name, summary.investment.id, summary.investment.name)
         }.requireFound(name, "investment", state.investments.map { it.name })
         val items = matches.take(50).map { summary ->
@@ -303,7 +298,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
         val matches = state.groups.filter { group -> nameMatches(name, group.id, group.name) }
             .requireFound(name, "group", state.groups.map { it.name })
         val items = matches.take(50).map { group ->
-            val balances = groupBalances(group)
+            val balances = GroupBook(group, book.home).balances(today)
             JSONObject().put("id", group.id).put("name", group.name).put("members", JSONArray(group.members))
                 .put("entryCount", group.expenses.size).put("settlementCount", group.settlements.size)
                 .put("yourBalance", toolMoney(balances[state.ownerName] ?: 0L, state.currencyCode))
@@ -326,20 +321,32 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     private fun result(tool: String, data: JSONObject) =
         AssistantToolResult(JSONObject().put("status", "OK").put("tool", tool).put("readOnly", true).put("data", data).toString())
 
-    private fun total(minor: Long) = if (minor == 0L) "0.00" else toolMoney(minor, state.currencyCode)
+    private fun total(minor: Long, currency: String) = if (minor == 0L) "0.00" else toolMoney(minor, currency)
+
+    /** One figure in every currency, such as "EUR 55.00 and INR 500.00". Currencies are never added. */
+    private fun inEach(figure: (String) -> Long): String = moneyInEach(book.currencies.map { it to figure(it) }, ::toolMoney)
+
+    /** One part of [entries] in every currency that has it, or "0.00". */
+    private fun inEach(entries: List<LedgerEntry>, part: (LedgerEntry) -> Long): String {
+        val byCurrency = entries.groupBy { it.currencyCode }
+        return book.currencies.map { it to byCurrency[it].orEmpty().sumOf(part) }.filter { it.second != 0L }
+            .let { if (it.isEmpty()) "0.00" else moneyInEach(it, ::toolMoney) }
+    }
 
     /** Spent and earned are always there, because "0.00" answers a question too; the movements only when they add something. */
-    private fun totals(entries: List<LedgerEntry>): JSONObject = with(EntryTotals(entries)) {
-        JSONObject().put("spent", total(spentMinor)).put("earned", total(earnedMinor)).also { json ->
-            listOf("moneyIn" to moneyInMinor, "moneyOut" to moneyOutMinor).forEach { (key, minor) ->
-                if (minor != 0L && minor != spentMinor && minor != earnedMinor) json.put(key, total(minor))
+    private fun totals(entries: List<LedgerEntry>): JSONObject {
+        val spent = inEach(entries) { it.spentMinor }
+        val earned = inEach(entries) { it.earnedMinor }
+        return JSONObject().put("spent", spent).put("earned", earned).also { json ->
+            listOf("moneyIn" to inEach(entries) { it.moneyInMinor }, "moneyOut" to inEach(entries) { it.moneyOutMinor }).forEach { (key, amount) ->
+                if (amount != "0.00" && amount != spent && amount != earned) json.put(key, amount)
             }
         }
     }
 
     /** Zero amounts, the personal scope and repeated labels are left out to fit a small context. */
     private fun entryJson(entry: LedgerEntry): JSONObject = with(entry) {
-        JSONObject().put("date", date.toString()).put("kind", kind).put("title", title).put("amount", total(amountMinor)).also { json ->
+        JSONObject().put("date", date.toString()).put("kind", kind).put("title", title).put("amount", toolMoney(amountMinor, currencyCode)).also { json ->
             json.put("ref", ref)
             if (scope != null) json.put("scope", scope)
             if (!note.trim().equals(title, ignoreCase = true)) json.putNote(note)
@@ -347,16 +354,16 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
             if (account.isNotBlank()) json.put("account", account)
             if (counterparty.isNotBlank() && (account.isBlank() || !counterparty.startsWith(account))) json.put("counterparty", counterparty)
             // Part of the amount, such as the user's share of a group expense or the interest of a loan payment.
-            listOf("spent" to spentMinor, "earned" to earnedMinor).forEach { (key, minor) -> if (minor != 0L && minor != amountMinor) json.put(key, total(minor)) }
+            listOf("spent" to spentMinor, "earned" to earnedMinor).forEach { (key, minor) -> if (minor != 0L && minor != amountMinor) json.put(key, total(minor, currencyCode)) }
             if (spentMinor == 0L && earnedMinor == 0L)
-                listOf("moneyIn" to moneyInMinor, "moneyOut" to moneyOutMinor).forEach { (key, minor) -> if (minor != 0L) json.put(key, total(minor)) }
+                listOf("moneyIn" to moneyInMinor, "moneyOut" to moneyOutMinor).forEach { (key, minor) -> if (minor != 0L) json.put(key, total(minor, currencyCode)) }
         }
     }
 
     private fun upcomingJson(payment: UpcomingPayment): JSONObject = with(payment) {
         JSONObject()
             .put("kind", kind.name).put("referenceId", referenceId).put("title", title)
-            .put("amount", toolMoney(amountMinor, state.currencyCode))
+            .put("amount", toolMoney(amountMinor, currencyCode))
             .put("account", state.accountName(account)).put("dueDate", dueDate.toString())
             .put("incoming", incoming).put("reminderDaysBefore", reminderDaysBefore)
     }

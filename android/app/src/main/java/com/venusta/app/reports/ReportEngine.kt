@@ -1,17 +1,22 @@
 package com.venusta.app.reports
 
-import com.venusta.app.data.AccountLiquidity
-import com.venusta.app.data.AccountNature
-import com.venusta.app.data.FinanceState
-import com.venusta.app.data.InvestmentEntryType
+import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPurpose
+import com.venusta.app.data.Settlement
+import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
-import com.venusta.app.ledger.investmentPersonalCashImpact
-import com.venusta.app.ledger.settlementAccountId
-import com.venusta.app.ledger.sharedEntryShare
+import com.venusta.app.ledger.AccountKey
+import com.venusta.app.ledger.AccountKind
+import com.venusta.app.ledger.PersonalBook
+import com.venusta.app.ledger.Posting
+import com.venusta.app.ledger.RecordKind
+import com.venusta.app.ledger.RecordRef
+import com.venusta.app.ledger.currentName
+import com.venusta.app.ledger.sumExact
 import java.time.LocalDate
+import kotlin.math.abs
 
 enum class ReportScopeType { ALL, PERSONAL, SHARED_GROUP, EXPENSE_SET }
 enum class ReportMeasure { ECONOMIC, CASH_FLOW }
@@ -34,7 +39,9 @@ data class ReportLine(
     val type: ReportLineType,
     val category: String,
     val accountOrPayer: String,
+    /** In [currencyCode], like every impact. */
     val amountMinor: Long,
+    val currencyCode: String,
     val incomeImpactMinor: Long = 0,
     val expenseImpactMinor: Long = 0,
     /** Home Spent excludes report-only losses such as a realised investment loss. */
@@ -55,228 +62,190 @@ fun ReportLine.categoryFor(measure: ReportMeasure): String = if (measure == Repo
 fun ReportLine.inflowFor(measure: ReportMeasure): Long = if (measure == ReportMeasure.CASH_FLOW) cashInImpactMinor else incomeImpactMinor
 fun ReportLine.outflowFor(measure: ReportMeasure): Long = if (measure == ReportMeasure.CASH_FLOW) cashOutImpactMinor else expenseImpactMinor
 
-fun reportLines(state: FinanceState, query: ReportQuery): List<ReportLine> = buildList {
-    fun inRange(epochDay: Long): Boolean {
-        val date = LocalDate.ofEpochDay(epochDay)
-        return !date.isBefore(query.start) && !date.isAfter(query.endInclusive)
-    }
-    fun account(reference: String) = state.financialAccounts.firstOrNull { it.id == reference }
-        ?: state.financialAccounts.firstOrNull { it.name.equals(reference, ignoreCase = true) }
-    fun isLiquidAsset(reference: String): Boolean {
-        val item = account(reference)
-        return (item?.nature ?: AccountNature.ASSET) == AccountNature.ASSET &&
-            (item?.liquidity ?: AccountLiquidity.LIQUID) == AccountLiquidity.LIQUID
-    }
-
-    if (query.scopeType in setOf(ReportScopeType.ALL, ReportScopeType.PERSONAL, ReportScopeType.EXPENSE_SET)) {
-        state.transactions.filter { item ->
-            inRange(item.epochDay) && when (query.scopeType) {
-                ReportScopeType.EXPENSE_SET -> item.expenseSetId == query.scopeId
-                ReportScopeType.PERSONAL -> item.expenseSetId == null
-                else -> true
-            }
-        }.forEach { item ->
-            val setName = item.expenseSetId?.let { id -> state.expenseSets.firstOrNull { it.id == id }?.name }
-            val allocations = item.lineItems.takeIf { lines ->
-                lines.isNotEmpty() && lines.all { it.amountMinor > 0 } && lines.sumOf { it.amountMinor } == item.amountMinor
-            }
-            if (allocations == null) add(
-                ReportLine(
-                    id = "personal:${item.id}", date = LocalDate.ofEpochDay(item.epochDay), scope = setName ?: "Personal",
-                    type = if (item.type == TransactionType.EXPENSE) ReportLineType.EXPENSE else ReportLineType.INCOME,
-                    category = item.category, accountOrPayer = state.accountName(item.account), amountMinor = item.amountMinor,
-                    incomeImpactMinor = if (item.type == TransactionType.INCOME) item.amountMinor else 0,
-                    expenseImpactMinor = if (item.type == TransactionType.EXPENSE) item.amountMinor else 0,
-                    cashInImpactMinor = if (item.type == TransactionType.INCOME && isLiquidAsset(item.account)) item.amountMinor else 0,
-                    cashOutImpactMinor = if (item.type == TransactionType.EXPENSE && isLiquidAsset(item.account)) item.amountMinor else 0,
-                    note = item.note, attachmentNames = item.attachments.map { it.fileName }, minuteOfDay = item.minuteOfDay,
-                    paymentMethod = item.paymentMethod, parentTransactionId = item.id
-                )
-            ) else allocations.forEachIndexed { index, line ->
-                add(
-                    ReportLine(
-                        id = "personal:${item.id}:item:${line.id}",
-                        date = LocalDate.ofEpochDay(item.epochDay),
-                        scope = setName ?: "Personal",
-                        type = if (item.type == TransactionType.EXPENSE) ReportLineType.EXPENSE else ReportLineType.INCOME,
-                        category = line.category,
-                        accountOrPayer = state.accountName(item.account),
-                        amountMinor = line.amountMinor,
-                        incomeImpactMinor = if (item.type == TransactionType.INCOME) line.amountMinor else 0,
-                        expenseImpactMinor = if (item.type == TransactionType.EXPENSE) line.amountMinor else 0,
-                        cashInImpactMinor = if (item.type == TransactionType.INCOME && isLiquidAsset(item.account)) line.amountMinor else 0,
-                        cashOutImpactMinor = if (item.type == TransactionType.EXPENSE && isLiquidAsset(item.account)) line.amountMinor else 0,
-                        note = "${item.note.ifBlank { item.category }} • ${line.description}",
-                        attachmentNames = if (index == 0) item.attachments.map { it.fileName } else emptyList(),
-                        minuteOfDay = item.minuteOfDay, paymentMethod = item.paymentMethod,
-                        parentTransactionId = item.id, lineItemDescription = line.description
-                    )
-                )
-            }
-        }
-        if (query.scopeType != ReportScopeType.EXPENSE_SET) {
-            state.investmentEntries.filter { inRange(it.epochDay) }.forEach { entry ->
-                val investment = state.investments.firstOrNull { it.id == entry.investmentId } ?: return@forEach
-                val realised = when (entry.type) {
-                    InvestmentEntryType.INVESTMENT_SALE -> entry.amountMinor - entry.basisMinor
-                    InvestmentEntryType.CAPITAL_RETURN -> entry.amountMinor - entry.basisMinor
-                    else -> 0L
-                }
-                val income = when (entry.type) {
-                    InvestmentEntryType.DIVIDEND,
-                    InvestmentEntryType.OWNER_SALARY -> entry.amountMinor
-                    else -> realised.coerceAtLeast(0)
-                }
-                val expense = when (entry.type) {
-                    InvestmentEntryType.INVESTMENT_FEE -> entry.amountMinor
-                    else -> (-realised).coerceAtLeast(0)
-                }
-                val personalCash = entry.personalAccountId?.takeIf(::isLiquidAsset)?.let { investmentPersonalCashImpact(entry) } ?: 0L
-                if (income != 0L || expense != 0L || entry.type == InvestmentEntryType.CONTRIBUTION) add(
-                    ReportLine(
-                        id = "investment:${entry.id}", date = LocalDate.ofEpochDay(entry.epochDay), scope = investment.name,
-                        type = ReportLineType.INVESTMENT, category = entry.type.label,
-                        accountOrPayer = entry.personalAccountId?.let(state::accountName).orEmpty(), amountMinor = entry.amountMinor,
-                        incomeImpactMinor = income, expenseImpactMinor = expense,
-                        spendingImpactMinor = if (entry.type == InvestmentEntryType.INVESTMENT_FEE) entry.amountMinor else 0,
-                        cashInImpactMinor = personalCash.coerceAtLeast(0L),
-                        cashOutImpactMinor = (-personalCash).coerceAtLeast(0L),
-                        note = entry.note, attachmentNames = entry.attachments.map { it.fileName }
-                    )
-                )
-            }
-            state.transfers.filter { inRange(it.epochDay) }.forEach { transfer ->
-                val fromLiquid = isLiquidAsset(transfer.fromAccount)
-                val toLiquid = isLiquidAsset(transfer.toAccount)
-                add(
-                    ReportLine(
-                        id = "transfer:${transfer.id}", date = LocalDate.ofEpochDay(transfer.epochDay), scope = "Personal",
-                        type = ReportLineType.TRANSFER, category = "Transfer", accountOrPayer = "${state.accountName(transfer.fromAccount)} → ${state.accountName(transfer.toAccount)}",
-                        amountMinor = transfer.amountMinor,
-                        cashInImpactMinor = if (!fromLiquid && toLiquid) transfer.amountMinor else 0,
-                        cashOutImpactMinor = if (fromLiquid && !toLiquid) transfer.amountMinor else 0,
-                        cashFlowCategory = when {
-                            fromLiquid && !toLiquid -> "Transfer from available cash"
-                            !fromLiquid && toLiquid -> "Transfer into available cash"
-                            else -> "Internal transfer"
-                        },
-                        note = transfer.note
-                    )
-                )
-            }
-            state.loans.filter { inRange(it.startEpochDay) }.forEach { loan ->
-                val initialCash = loan.initialAccountChangeMinor.takeIf { isLiquidAsset(loan.account) } ?: 0L
-                add(
-                    ReportLine(
-                        id = "loan:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
-                        type = ReportLineType.LOAN_STARTED,
-                        category = if (loan.purpose == LoanPurpose.CASH) {
-                            if (loan.direction == LoanDirection.BORROWED) "Borrowed principal" else "Lent principal"
-                        } else loan.purpose.label,
-                        accountOrPayer = "${state.accountName(loan.account)} • ${loan.counterparty}", amountMinor = loan.principalMinor,
-                        cashInImpactMinor = initialCash.coerceAtLeast(0L),
-                        cashOutImpactMinor = (-initialCash).coerceAtLeast(0L),
-                        cashFlowCategory = when {
-                            initialCash > 0L && loan.direction == LoanDirection.BORROWED -> "Loan proceeds"
-                            initialCash < 0L && loan.direction == LoanDirection.LENT -> "Principal lent"
-                            initialCash < 0L -> "${loan.purpose.label} initial payment"
-                            else -> "Loan setup"
-                        },
-                        note = if (loan.purpose == LoanPurpose.CASH) "Principal only; not income or spending. ${loan.note}".trim()
-                        else "Financed principal became debt and was not added as cash. ${loan.note}".trim()
-                    )
-                )
-                if (loan.purpose != LoanPurpose.CASH && loan.downPaymentMinor > 0 && loan.initialAccountChangeMinor < 0) {
-                    add(
-                        ReportLine(
-                            id = "loan-down-payment:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
-                            type = ReportLineType.EXPENSE, category = "${loan.purpose.label} down payment",
-                            accountOrPayer = "${state.accountName(loan.account)} • ${loan.counterparty}", amountMinor = loan.downPaymentMinor,
-                            expenseImpactMinor = loan.downPaymentMinor,
-                            note = "Initial payment recorded when this financed purchase was added."
-                        )
-                    )
-                }
-            }
-            state.loanPayments.filter { inRange(it.epochDay) }.forEach { payment ->
-                val loan = state.loans.firstOrNull { it.id == payment.loanId } ?: return@forEach
-                add(
-                    ReportLine(
-                        id = "loan-payment:${payment.id}", date = LocalDate.ofEpochDay(payment.epochDay), scope = "Loans",
-                        type = ReportLineType.LOAN_PAYMENT,
-                        category = if (loan.direction == LoanDirection.BORROWED) "Loan interest" else "Interest received",
-                        accountOrPayer = "${state.accountName(payment.account)} • ${loan.counterparty}", amountMinor = payment.amountMinor,
-                        incomeImpactMinor = if (loan.direction == LoanDirection.LENT) payment.interestMinor else 0,
-                        expenseImpactMinor = if (loan.direction == LoanDirection.BORROWED) payment.interestMinor else 0,
-                        cashInImpactMinor = if (payment.affectsCashBalance && loan.direction == LoanDirection.LENT && isLiquidAsset(payment.account)) payment.amountMinor else 0,
-                        cashOutImpactMinor = if (payment.affectsCashBalance && loan.direction == LoanDirection.BORROWED && isLiquidAsset(payment.account)) payment.amountMinor else 0,
-                        cashFlowCategory = if (loan.direction == LoanDirection.BORROWED) "Loan repayment" else "Loan repayment received",
-                        note = "Principal ${minorDecimal(payment.principalMinor)} • Interest ${minorDecimal(payment.interestMinor)}${payment.note.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()}",
-                        lineItemDescription = "Principal ${minorDecimal(payment.principalMinor)} • Interest ${minorDecimal(payment.interestMinor)}"
-                    )
-                )
-            }
-        }
-    }
-
-    if (query.scopeType in setOf(ReportScopeType.ALL, ReportScopeType.SHARED_GROUP)) {
-        state.groups.filter { query.scopeType == ReportScopeType.ALL || it.id == query.scopeId }.forEach { group ->
-            val ownerUserId = group.memberAccounts.firstOrNull { it.displayName == state.ownerName }?.userId
-            group.expenses.filter { inRange(it.epochDay) }.forEach { entry ->
-                val include = query.scopeType == ReportScopeType.SHARED_GROUP || state.ownerName in entry.participants
-                if (include) {
-                    val reportAmount = if (query.scopeType == ReportScopeType.SHARED_GROUP) entry.amountMinor else sharedEntryShare(entry, state.ownerName, group)
-                    val ownerPaid = entry.paidByUserId?.let { it == ownerUserId } ?: (entry.paidBy == state.ownerName)
-                    val cashAmount = when {
-                        query.scopeType == ReportScopeType.SHARED_GROUP -> entry.amountMinor
-                        ownerPaid -> entry.amountMinor
-                        else -> 0L
-                    }
-                    add(
-                        ReportLine(
-                            id = "group:${group.id}:${entry.id}", date = LocalDate.ofEpochDay(entry.epochDay), scope = group.name,
-                            type = if (entry.type == TransactionType.EXPENSE) ReportLineType.EXPENSE else ReportLineType.INCOME,
-                            category = entry.category, accountOrPayer = "${state.accountName(entry.account)} • ${entry.paidBy}", amountMinor = reportAmount,
-                            incomeImpactMinor = if (entry.type == TransactionType.INCOME) reportAmount else 0,
-                            expenseImpactMinor = if (entry.type == TransactionType.EXPENSE) reportAmount else 0,
-                            cashInImpactMinor = if (entry.type == TransactionType.INCOME && cashAmount > 0L && isLiquidAsset(entry.account)) cashAmount else 0,
-                            cashOutImpactMinor = if (entry.type == TransactionType.EXPENSE && cashAmount > 0L && isLiquidAsset(entry.account)) cashAmount else 0,
-                            cashFlowCategory = if (entry.type == TransactionType.EXPENSE) "Shared payment" else "Shared income received",
-                            note = entry.note, attachmentNames = entry.attachments.map { it.fileName }
-                        )
-                    )
-                }
-            }
-            group.settlements.filter { inRange(it.epochDay) }.forEach { settlement ->
-                if (query.scopeType == ReportScopeType.SHARED_GROUP || state.ownerName in setOf(settlement.from, settlement.to)) {
-                    val ownerSent = settlement.fromUserId?.let { it == ownerUserId } ?: (settlement.from == state.ownerName)
-                    val ownerReceived = settlement.toUserId?.let { it == ownerUserId } ?: (settlement.to == state.ownerName)
-                    val liquid = isLiquidAsset(settlementAccountId(state, settlement))
-                    add(
-                        ReportLine(
-                            id = "settlement:${group.id}:${settlement.id}", date = LocalDate.ofEpochDay(settlement.epochDay), scope = group.name,
-                            type = ReportLineType.SETTLEMENT, category = "Settlement", accountOrPayer = "${settlement.from} → ${settlement.to}",
-                            amountMinor = settlement.amountMinor,
-                            cashInImpactMinor = if (query.scopeType == ReportScopeType.ALL && ownerReceived && liquid) settlement.amountMinor else 0,
-                            cashOutImpactMinor = if (query.scopeType == ReportScopeType.ALL && ownerSent && liquid) settlement.amountMinor else 0,
-                            cashFlowCategory = when {
-                                query.scopeType == ReportScopeType.SHARED_GROUP -> "Internal settlement"
-                                ownerReceived -> "Settlement received"
-                                else -> "Settlement paid"
-                            },
-                            note = ""
-                        )
-                    )
-                }
-            }
-        }
-    }
-}.asSequence()
+/**
+ * The entries of a report. What each one earned, spent and moved comes from its postings. An entry that moved money in two
+ * currencies has one line for each of them, with the same ID, so that every line adds up in its own currency (M-12).
+ */
+fun reportLines(book: PersonalBook, query: ReportQuery): List<ReportLine> = ReportBuilder(book, query).lines()
     .filter { line -> query.category.isNullOrBlank() || line.categoryFor(query.measure).equals(query.category, ignoreCase = true) }
     .sortedWith(compareBy<ReportLine> { it.date }.thenBy { it.id })
-    .toList()
 
-fun reportCsv(lines: List<ReportLine>, currencyCode: String): String = buildString {
+/** What postings in one currency earned, spent and moved. */
+private class Impact(postings: List<Posting>) {
+    private val earned = -postings.filter { it.account.kind == AccountKind.INCOME }.sumExact { it.amountMinor }
+    val income = earned.coerceAtLeast(0L)
+    val spending = postings.filter { it.account.kind == AccountKind.EXPENSE }.sumExact { it.amountMinor }
+    /** A realised loss is a cost in reports, but it is not money that was spent. */
+    val expense = spending + (-earned).coerceAtLeast(0L)
+    val cash = postings.filter { it.account.liquid }.sumExact { it.amountMinor }
+}
+
+private fun ReportLine.with(impact: Impact) = copy(
+    incomeImpactMinor = impact.income, expenseImpactMinor = impact.expense, spendingImpactMinor = impact.spending,
+    cashInImpactMinor = impact.cash.coerceAtLeast(0L), cashOutImpactMinor = (-impact.cash).coerceAtLeast(0L)
+)
+
+private class ReportBuilder(private val book: PersonalBook, private val query: ReportQuery) {
+    private val state = book.state
+    private val days = query.start.toEpochDay()..query.endInclusive.toEpochDay()
+
+    fun lines(): List<ReportLine> = when (query.scopeType) {
+        ReportScopeType.ALL -> personal() + state.groups.flatMap(::ownPartOf)
+        ReportScopeType.PERSONAL -> personal()
+        ReportScopeType.EXPENSE_SET -> transactions()
+        ReportScopeType.SHARED_GROUP -> state.groups.filter { it.id == query.scopeId }.flatMap(::wholeGroup)
+    }
+
+    private fun personal() = transactions() + investments() + transfers() + loans() + loanPayments()
+
+    private fun postings(kind: RecordKind, id: String, groupId: String? = null): List<Posting> =
+        book.journal.entryOf(RecordRef(kind, id, groupId))?.postings.orEmpty()
+
+    /** [line] with what [postings] did in its currency, and a line for the own account when that holds another currency. */
+    private fun split(line: ReportLine, postings: List<Posting>, flowCategory: (cash: Long) -> String = { line.cashFlowCategory }): List<ReportLine> {
+        val sides = postings.groupBy { it.account.currency }
+        val main = Impact(sides[line.currencyCode].orEmpty())
+        return listOf(line.with(main).copy(cashFlowCategory = flowCategory(main.cash))) + sides.filterKeys { it != line.currencyCode }.map { (currency, side) ->
+            val other = Impact(side)
+            line.copy(amountMinor = abs(side.filter { it.account.key is AccountKey.Own }.sumExact { it.amountMinor }), currencyCode = currency)
+                .with(other).copy(cashFlowCategory = flowCategory(other.cash))
+        }
+    }
+
+    /** A receipt split by category gives one line for each item. */
+    private fun transactions(): List<ReportLine> = state.transactions.filter {
+        it.epochDay in days && when (query.scopeType) {
+            ReportScopeType.EXPENSE_SET -> it.expenseSetId == query.scopeId
+            ReportScopeType.PERSONAL -> it.expenseSetId == null
+            else -> true
+        }
+    }.flatMap { item ->
+        val (categories, money) = postings(RecordKind.TRANSACTION, item.id).partition { it.account.key is AccountKey.Category }
+        val setName = item.expenseSetId?.let { id -> state.expenseSets.firstOrNull { it.id == id }?.name }
+        categories.mapIndexed { index, posting ->
+            val part = item.lineItems.getOrNull(index)?.takeIf { categories.size == item.lineItems.size && it.amountMinor == abs(posting.amountMinor) }
+            ReportLine(
+                id = "personal:${item.id}" + part?.let { ":item:${it.id}" }.orEmpty(), date = LocalDate.ofEpochDay(item.epochDay), scope = setName ?: "Personal",
+                type = if (item.type == TransactionType.EXPENSE) ReportLineType.EXPENSE else ReportLineType.INCOME,
+                category = part?.category ?: item.category, accountOrPayer = state.accountName(item.account),
+                amountMinor = abs(posting.amountMinor), currencyCode = posting.account.currency,
+                note = if (part == null) item.note else "${item.note.ifBlank { item.category }} • ${part.description}",
+                attachmentNames = if (index == 0) item.attachments.map { it.fileName } else emptyList(),
+                minuteOfDay = item.minuteOfDay, paymentMethod = item.paymentMethod,
+                parentTransactionId = item.id, lineItemDescription = part?.description.orEmpty()
+            ).with(Impact(listOf(posting) + money.map { it.copy(amountMinor = -posting.amountMinor) }))
+        }
+    }
+
+    /** Only entries that touch the user's own money or result. The rest is in the report of the business. */
+    private fun investments(): List<ReportLine> = state.investmentEntries.filter { it.epochDay in days }.flatMap { entry ->
+        val investment = state.investments.firstOrNull { it.id == entry.investmentId } ?: return@flatMap emptyList()
+        val postings = postings(RecordKind.INVESTMENT_ENTRY, entry.id).ifEmpty { return@flatMap emptyList() }
+        split(ReportLine(
+            id = "investment:${entry.id}", date = LocalDate.ofEpochDay(entry.epochDay), scope = investment.name,
+            type = ReportLineType.INVESTMENT, category = entry.type.label,
+            accountOrPayer = entry.personalAccountId?.let(state::accountName).orEmpty(), amountMinor = entry.amountMinor, currencyCode = book.home,
+            note = entry.note, attachmentNames = entry.attachments.map { it.fileName }
+        ), postings)
+    }
+
+    private fun transfers(): List<ReportLine> = state.transfers.filter { it.epochDay in days }.flatMap { transfer ->
+        split(ReportLine(
+            id = "transfer:${transfer.id}", date = LocalDate.ofEpochDay(transfer.epochDay), scope = "Personal",
+            type = ReportLineType.TRANSFER, category = "Transfer",
+            accountOrPayer = "${state.accountName(transfer.fromAccount)} → ${state.accountName(transfer.toAccount)}",
+            amountMinor = transfer.amountMinor, currencyCode = book.own(transfer.fromAccount).currency,
+            note = transfer.note
+        ), postings(RecordKind.TRANSFER, transfer.id)) { cash ->
+            if (cash < 0L) "Transfer from available cash" else if (cash > 0L) "Transfer into available cash" else "Internal transfer"
+        }
+    }
+
+    /** The principal is one line, and the down payment of a financed purchase is another, because only that is spending. */
+    private fun loans(): List<ReportLine> = state.loans.filter { it.startEpochDay in days }.flatMap { loan ->
+        val (downPayment, principal) = postings(RecordKind.LOAN, loan.id).partition { it.account.key is AccountKey.DownPayment }
+        val impact = Impact(principal)
+        val currency = book.loanAccount(loan).currency
+        val party = "${state.accountName(loan.account)} • ${loan.counterparty}"
+        val start = ReportLine(
+            id = "loan:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
+            type = ReportLineType.LOAN_STARTED,
+            category = if (loan.purpose == LoanPurpose.CASH) {
+                if (loan.direction == LoanDirection.BORROWED) "Borrowed principal" else "Lent principal"
+            } else loan.purpose.label,
+            accountOrPayer = party, amountMinor = loan.principalMinor, currencyCode = currency,
+            cashFlowCategory = when {
+                impact.cash > 0L && loan.direction == LoanDirection.BORROWED -> "Loan proceeds"
+                impact.cash < 0L && loan.direction == LoanDirection.LENT -> "Principal lent"
+                impact.cash < 0L -> "${loan.purpose.label} initial payment"
+                else -> "Loan setup"
+            },
+            note = if (loan.purpose == LoanPurpose.CASH) "Principal only; not income or spending. ${loan.note}".trim()
+            else "Financed principal became debt and was not added as cash. ${loan.note}".trim()
+        ).with(impact)
+        listOf(start) + downPayment.map { posting ->
+            ReportLine(
+                id = "loan-down-payment:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
+                type = ReportLineType.EXPENSE, category = "${loan.purpose.label} down payment",
+                accountOrPayer = party, amountMinor = posting.amountMinor, currencyCode = currency,
+                note = "Initial payment recorded when this financed purchase was added."
+            ).with(Impact(listOf(posting)))
+        }
+    }
+
+    private fun loanPayments(): List<ReportLine> = state.loanPayments.filter { it.epochDay in days }.flatMap { payment ->
+        val loan = state.loans.firstOrNull { it.id == payment.loanId } ?: return@flatMap emptyList()
+        val borrowed = loan.direction == LoanDirection.BORROWED
+        val parts = "Principal ${minorDecimal(payment.principalMinor)} • Interest ${minorDecimal(payment.interestMinor)}"
+        split(ReportLine(
+            id = "loan-payment:${payment.id}", date = LocalDate.ofEpochDay(payment.epochDay), scope = "Loans",
+            type = ReportLineType.LOAN_PAYMENT, category = if (borrowed) "Loan interest" else "Interest received",
+            accountOrPayer = "${state.accountName(payment.account)} • ${loan.counterparty}",
+            amountMinor = payment.amountMinor, currencyCode = book.loanAccount(loan).currency,
+            cashFlowCategory = if (borrowed) "Loan repayment" else "Loan repayment received",
+            note = parts + payment.note.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(),
+            lineItemDescription = parts
+        ), postings(RecordKind.LOAN_PAYMENT, payment.id))
+    }
+
+    /** The user's own share of the group's entries, and the money the user moved for the group. An entry the user only paid for shows what was paid. */
+    private fun ownPartOf(group: FriendGroup): List<ReportLine> = group.expenses.filter { it.epochDay in days }.flatMap { entry ->
+        val postings = postings(RecordKind.GROUP_ENTRY, entry.id, group.id).ifEmpty { return@flatMap emptyList() }
+        val share = postings.filter { it.account.key is AccountKey.Category }.sumExact { abs(it.amountMinor) }
+        split(sharedEntry(group, entry, if (share == 0L) entry.amountMinor else share), postings)
+    } + group.settlements.filter { it.epochDay in days }.flatMap { settlement ->
+        val postings = postings(RecordKind.SETTLEMENT, settlement.id, group.id).ifEmpty { return@flatMap emptyList() }
+        val received = group.currentName(settlement.to, settlement.toUserId) == state.ownerName
+        split(settlement(group, settlement, if (received) "Settlement received" else "Settlement paid"), postings)
+    }
+
+    /** The full amounts of the group, whoever paid them. */
+    private fun wholeGroup(group: FriendGroup): List<ReportLine> = group.expenses.filter { it.epochDay in days }.map { entry ->
+        val income = if (entry.type == TransactionType.INCOME) entry.amountMinor else 0L
+        val expense = if (entry.type == TransactionType.EXPENSE) entry.amountMinor else 0L
+        val fromMoney = book.own(entry.account).liquid
+        sharedEntry(group, entry, entry.amountMinor).copy(
+            incomeImpactMinor = income, expenseImpactMinor = expense, spendingImpactMinor = expense,
+            cashInImpactMinor = if (fromMoney) income else 0L, cashOutImpactMinor = if (fromMoney) expense else 0L
+        )
+    } + group.settlements.filter { it.epochDay in days }.map { settlement(group, it, "Internal settlement") }
+
+    private fun sharedEntry(group: FriendGroup, entry: SharedExpense, amount: Long) = ReportLine(
+        id = "group:${group.id}:${entry.id}", date = LocalDate.ofEpochDay(entry.epochDay), scope = group.name,
+        type = if (entry.type == TransactionType.EXPENSE) ReportLineType.EXPENSE else ReportLineType.INCOME,
+        category = entry.category, accountOrPayer = "${state.accountName(entry.account)} • ${entry.paidBy}", amountMinor = amount, currencyCode = book.home,
+        cashFlowCategory = if (entry.type == TransactionType.EXPENSE) "Shared payment" else "Shared income received",
+        note = entry.note, attachmentNames = entry.attachments.map { it.fileName }
+    )
+
+    private fun settlement(group: FriendGroup, item: Settlement, cashFlowCategory: String) = ReportLine(
+        id = "settlement:${group.id}:${item.id}", date = LocalDate.ofEpochDay(item.epochDay), scope = group.name,
+        type = ReportLineType.SETTLEMENT, category = "Settlement", accountOrPayer = "${item.from} → ${item.to}",
+        amountMinor = item.amountMinor, currencyCode = book.home, cashFlowCategory = cashFlowCategory, note = ""
+    )
+}
+
+fun reportCsv(lines: List<ReportLine>): String = buildString {
     appendLine("date,time,scope,type,category,cash_flow_category,account_or_payer,parent_transaction_id,line_item,cash_amount_minor,income_impact_minor,expense_impact_minor,spending_impact_minor,cash_in_impact_minor,cash_out_impact_minor,currency,payment_method,note,attachments")
     lines.forEach { line ->
         appendLine(
@@ -285,7 +254,7 @@ fun reportCsv(lines: List<ReportLine>, currencyCode: String): String = buildStri
                 line.parentTransactionId.orEmpty(), line.lineItemDescription,
                 line.amountMinor.toString(), line.incomeImpactMinor.toString(), line.expenseImpactMinor.toString(), line.spendingImpactMinor.toString(),
                 line.cashInImpactMinor.toString(), line.cashOutImpactMinor.toString(),
-                currencyCode, line.paymentMethod, line.note, line.attachmentNames.joinToString("; ")
+                line.currencyCode, line.paymentMethod, line.note, line.attachmentNames.joinToString("; ")
             ).joinToString(",") { csvCell(it) }
         )
     }

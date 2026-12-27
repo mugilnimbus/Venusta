@@ -5,16 +5,16 @@ import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.incomeCategories
-import com.venusta.app.ledger.accountBalances
-import com.venusta.app.ledger.amountOwedToUser
+import com.venusta.app.ledger.Figures
+import com.venusta.app.ledger.PersonalBook
+import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.availableExpenseCategories
 import com.venusta.app.ledger.investmentSummaries
 import com.venusta.app.ledger.loanBalanceWithAccruedInterest
+import com.venusta.app.ledger.moneyInEach
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.nextLoanDue
-import com.venusta.app.ledger.personalNetWorth
-import com.venusta.app.ledger.totalGroupPayables
-import com.venusta.app.ledger.totalLoanLiabilities
+import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
@@ -59,32 +59,32 @@ object AssistantPrompt {
      * Every amount is final; the model copies it and never recalculates.
      */
     fun ledgerOverview(state: FinanceState, today: LocalDate): String {
-        val money = { minor: Long -> toolMoney(minor, state.currencyCode) }
-        val balances = accountBalances(state, today)
+        val book = PersonalBook(state)
+        val figures = book.currencies.map { it to Figures(book, today, it) }
+        fun total(figure: (Figures) -> Long) = moneyInEach(figures.map { (currency, held) -> currency to figure(held) }, ::toolMoney)
         val active = state.financialAccounts.filter { it.active }
-        val available = state.financialAccounts.filter { it.nature.name == "ASSET" && it.liquidity.name == "LIQUID" }.sumOf { balances[it.id] ?: 0L }
-        val cardDebt = active.filter { it.type == FinancialAccountType.CREDIT_CARD }.sumOf { (balances[it.id] ?: 0L).coerceAtLeast(0L) }
         val accounts = active.listed(30, "accounts") { account ->
-            val balance = balances[account.id] ?: 0L
-            if (account.type == FinancialAccountType.CREDIT_CARD) "${account.name} (credit card) owes ${money(balance.coerceAtLeast(0L))}"
-            else "${account.name} (${account.type.label.lowercase()}) ${money(balance)}"
+            val balance = book.balance(account.id, today)
+            val held = { minor: Long -> toolMoney(minor, accountCurrency(state, account)) }
+            if (account.type == FinancialAccountType.CREDIT_CARD) "${account.name} (credit card) owes ${held(balance.coerceAtLeast(0L))}"
+            else "${account.name} (${account.type.label.lowercase()}) ${held(balance)}"
         }
         val loans = state.loans.mapNotNull { loan ->
             val outstanding = loanBalanceWithAccruedInterest(loan, state, today)
             if (outstanding <= 0L) null else buildString {
                 append(if (loan.direction == LoanDirection.BORROWED) "owe ${loan.counterparty} " else "${loan.counterparty} owes ")
-                append(money(outstanding))
+                append(toolMoney(outstanding, referenceCurrency(state, loan.account)))
                 nextLoanDue(loan, state)?.let { append(", due ").append(it) }
             }
         }.listed(20, "loans") { it }
-        val investments = investmentSummaries(state, today).filterNot { it.investment.archived }
-            .listed(20, "investments") { "${it.investment.name} ${money(it.currentValueMinor)}" }
+        val investments = investmentSummaries(book, today).filterNot { it.investment.archived }
+            .listed(20, "investments") { "${it.investment.name} ${toolMoney(it.currentValueMinor, book.home)}" }
         val income = (incomeCategories + state.categories.filter { it.active && it.type == TransactionType.INCOME }.map { it.name })
             .distinctBy { it.lowercase() }
         return listOf(
             "As of $today. Amounts are final.",
-            "Totals: available ${money(available)}; net worth ${money(personalNetWorth(state, today))}; owed to you ${money(amountOwedToUser(state, today))}; " +
-                "you owe ${money(totalGroupPayables(state) + totalLoanLiabilities(state, today) + cardDebt)}",
+            "Totals: available ${total { it.available }}; net worth ${total { it.netWorth }}; owed to you ${total { it.owedToUser }}; you owe ${total { it.debt }}" +
+                if (book.currencies.size > 1) ". Different currencies are never added; an answer names each one" else "",
             "Accounts: ${accounts.ifBlank { "none" }}",
             "Loans: ${loans.ifBlank { "none" }}",
             "Investments: ${investments.ifBlank { "none" }}",

@@ -20,8 +20,8 @@ data class BalanceCheckResult(val check: BalanceCheck, val appMinor: Long, val d
 }
 
 /** Compares a check with the app's balance on its date. It changes nothing (M-09). */
-fun balanceCheckResult(state: FinanceState, check: BalanceCheck): BalanceCheckResult {
-    val app = accountBalances(state, LocalDate.ofEpochDay(check.epochDay))[check.accountId] ?: 0L
+fun balanceCheckResult(book: PersonalBook, check: BalanceCheck): BalanceCheckResult {
+    val app = book.balance(check.accountId, LocalDate.ofEpochDay(check.epochDay))
     return BalanceCheckResult(check, app, Math.subtractExact(check.statedMinor, app))
 }
 
@@ -34,7 +34,7 @@ fun moveTrackingStart(state: FinanceState, accountId: String, newStart: LocalDat
     val account = state.financialAccounts.firstOrNull { it.id == accountId } ?: return null
     val oldStart = account.openingEpochDay ?: return null
     if (newStart.toEpochDay() >= oldStart) return null
-    val atOldStart = accountBalances(state, LocalDate.ofEpochDay(oldStart))[accountId] ?: 0L
+    val atOldStart = PersonalBook(state).balance(accountId, LocalDate.ofEpochDay(oldStart))
     val check = BalanceCheck(checkId, accountId, oldStart, atOldStart, "Balance at the earlier tracking start")
     return state.copy(
         financialAccounts = state.financialAccounts.map { if (it.id == accountId) it.copy(openingEpochDay = newStart.toEpochDay()) else it },
@@ -49,7 +49,7 @@ fun moveTrackingStart(state: FinanceState, accountId: String, newStart: LocalDat
 fun openingFromCheck(state: FinanceState, check: BalanceCheck): FinanceState? {
     val account = state.financialAccounts.firstOrNull { it.id == check.accountId } ?: return null
     if ((account.openingEpochDay ?: Long.MIN_VALUE) > check.epochDay) return null
-    val opening = Math.addExact(account.openingBalanceMinor, balanceCheckResult(state, check).differenceMinor)
+    val opening = Math.addExact(account.openingBalanceMinor, balanceCheckResult(PersonalBook(state), check).differenceMinor)
     if (opening < 0) return null
     return state.copy(financialAccounts = state.financialAccounts.map { if (it.id == account.id) it.copy(openingBalanceMinor = opening) else it })
 }

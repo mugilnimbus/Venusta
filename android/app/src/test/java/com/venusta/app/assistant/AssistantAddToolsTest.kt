@@ -195,4 +195,14 @@ class AssistantAddToolsTest {
         assertEquals(AssistantEntryKind.LOAN, draft.kind)
         assertEquals("B", draft.loan!!.counterparty)
     }
+
+    @Test fun `a transfer to another currency needs the amount that arrived`() {
+        val state = EvalLedger.state.copy(financialAccounts = EvalLedger.state.financialAccounts + FinancialAccount("tokyo", "Tokyo bank", FinancialAccountType.BANK, currencyCode = "JPY"))
+        val tools = FinanceAssistantTools({ state }, { EvalLedger.today })
+        val asked = tools.execute("add_transfer", JSONObject("""{"amount":200,"from":"Bank","to":"Tokyo bank"}"""))
+        assertNull(asked.draft)
+        assertTrue(asked.resultJson, "how much JPY arrived" in asked.resultJson)
+        assertEquals(3_250_000L, tools.execute("add_transfer", JSONObject("""{"amount":200,"from":"Bank","to":"Tokyo bank","received":32500}""")).draft!!.receivedMinor)
+        assertNull("one currency has one amount", run("add_transfer", """{"amount":200,"from":"Bank","to":"Savings","received":200}""").draft!!.receivedMinor)
+    }
 }

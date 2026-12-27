@@ -129,3 +129,8 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// The contract tests read these files, so a change there runs them again.
+tasks.withType<Test>().configureEach {
+    inputs.dir(rootProject.file("../docs/protocol")).withPropertyName("protocol").withPathSensitivity(PathSensitivity.RELATIVE)
+}

@@ -46,7 +46,7 @@ The app, in `android/app/src/main/java/com/venusta/app/`:
 | `ai/` | The connections to a model: Nimbus AI on the phone, or the server |
 | `sync/` | Sign-in, push, pull and group servers |
 | `reports/` | Report lines and the CSV file |
-| `ledger/` | Money rules: balances, loans, schedules, investments, currencies. It writes nothing |
+| `ledger/` | Double-entry calculation. One posting rule for each kind of record (`PersonalBook`, `GroupBook`, `BusinessBook`), one journal that adds up balances, and the Home figures. It writes nothing |
 | `data/` | The records, the encrypted database, the sync queue and backups |
 
 The server, in `server/server/src/main/kotlin/com/venusta/server/`:

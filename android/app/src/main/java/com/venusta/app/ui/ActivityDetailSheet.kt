@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -18,6 +19,7 @@ import com.venusta.app.data.FinanceState
 import com.venusta.app.ledger.CalculationLine
 import com.venusta.app.ledger.CalculationTone
 import com.venusta.app.ledger.FinanceActivity
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.RecordChange
 import com.venusta.app.ledger.explainActivity
 import com.venusta.app.ledger.money
@@ -34,7 +36,7 @@ fun ActivityDetailSheet(
     onDelete: () -> Unit,
     history: List<Pair<Long, RecordChange>> = emptyList()
 ) {
-    val explanation = explainActivity(activity, state)
+    val explanation = remember(activity, state) { explainActivity(activity, PersonalBook(state)) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight(.92f).navigationBarsPadding().padding(horizontal = 18.dp)
@@ -52,7 +54,7 @@ fun ActivityDetailSheet(
                     Text(explanation.headlineLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         if (explanation.headlineAmountMinor == 0L) explanation.headlineZeroText
-                        else money(explanation.headlineAmountMinor, state.currencyCode, signed = explanation.headlineShowSign),
+                        else money(explanation.headlineAmountMinor, explanation.headlineCurrency ?: state.currencyCode, signed = explanation.headlineShowSign),
                         color = when (explanation.headlineTone) {
                             CalculationTone.POSITIVE -> IncomeGreen
                             CalculationTone.NEGATIVE -> ExpenseRed
@@ -84,7 +86,7 @@ fun ActivityDetailSheet(
                     SectionTitle(section.title, description = section.description)
                     AppCard(Modifier.fillMaxWidth()) {
                         section.lines.forEachIndexed { index, line ->
-                            CalculationLineRow(line, state.currencyCode)
+                            CalculationLineRow(line, line.currencyCode ?: state.currencyCode)
                             if (index != section.lines.lastIndex) HorizontalDivider(Modifier.padding(vertical = 9.dp))
                         }
                     }

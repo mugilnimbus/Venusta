@@ -34,6 +34,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // The contract tests read these files, so a change there runs them again.
+    inputs.dir(rootProject.file("../docs/protocol")).withPropertyName("protocol").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 tasks.register<Jar>("buildFatJar") {

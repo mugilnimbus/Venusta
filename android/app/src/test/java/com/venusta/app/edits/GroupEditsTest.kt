@@ -2,8 +2,11 @@ package com.venusta.app.edits
 
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.GroupMemberAccount
+import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.TransactionType
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -53,5 +56,26 @@ class GroupEditsTest {
     @Test fun `nobody settles with themselves`() {
         groups.saveSettlement("g", null, "You", "You", 1_000, day)
         assertTrue(ledger.operations.isEmpty())
+    }
+
+    private fun openIndianAccount() {
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts + FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
+    }
+
+    @Test fun `what the user pays from an account in another currency needs the amount that left it`() {
+        openIndianAccount()
+        fun pay(real: Long?) = groups.saveSharedEntry("g", "e", "Taxi", 1_000, TransactionType.EXPENSE, "Travel", "inr", "You", listOf("You", "Asha"), day, "", accountAmountMinor = real)
+        fun settle(real: Long?) = groups.saveSettlement("g", "s", "You", "Asha", 1_000, day, "inr", accountAmountMinor = real)
+        pay(null); settle(null)
+        assertTrue(ledger.operations.isEmpty())
+        pay(90_250); settle(90_100)
+        assertEquals(90_250L to 90_100L, group.expenses.single().accountAmountMinor to group.settlements.single().accountAmountMinor)
+    }
+
+    @Test fun `an edit keeps the amount that another member entered for their own account`() {
+        val theirs = SharedExpense("e", "Hotel", 8_000, "Asha", listOf("You", "Asha"), day.toEpochDay(), account = "ashas-account", accountAmountMinor = 700_000)
+        ledger.state = ledger.state.copy(groups = listOf(trip.copy(expenses = listOf(theirs))))
+        groups.saveSharedEntry("g", "e", "Hotel Goa", 8_000, TransactionType.EXPENSE, "Travel", "ashas-account", "Asha", listOf("You", "Asha"), day, "")
+        assertEquals("Hotel Goa" to 700_000L, group.expenses.single().let { it.title to it.accountAmountMinor })
     }
 }

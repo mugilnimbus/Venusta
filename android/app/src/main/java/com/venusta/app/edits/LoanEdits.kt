@@ -10,7 +10,9 @@ import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.LoanPurpose
 import com.venusta.app.data.PlannedLoanPayment
 import com.venusta.app.ledger.historicalLoanPayments
+import com.venusta.app.ledger.accountAmount
 import com.venusta.app.ledger.loanOutstandingPrincipal
+import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -129,13 +131,16 @@ class LoanEdits(private val ledger: LedgerWriter) {
         account: String,
         date: LocalDate,
         note: String,
-        scheduledDueEpochDay: Long? = null
+        scheduledDueEpochDay: Long? = null,
+        accountAmountMinor: Long? = null
     ) {
         val loan = ledger.state.loans.firstOrNull { it.id == loanId } ?: return
         val priorPrincipal = id?.let { paymentId -> ledger.state.loanPayments.firstOrNull { it.id == paymentId }?.principalMinor } ?: 0L
         val availablePrincipal = loanOutstandingPrincipal(loan, ledger.state) + priorPrincipal
         if (amountMinor <= 0 || principalMinor < 0 || interestMinor < 0 || principalMinor + interestMinor != amountMinor || principalMinor > availablePrincipal || date.toEpochDay() < loan.startEpochDay) return
-        val item = LoanPayment(id ?: UUID.randomUUID().toString(), loanId, amountMinor, principalMinor, interestMinor, account, date.toEpochDay(), note.trim().take(2_000), scheduledDueEpochDay)
+        if (accountAmount(ledger.state, account, referenceCurrency(ledger.state, loan.account), amountMinor, accountAmountMinor) == null) return
+        val item = LoanPayment(id ?: UUID.randomUUID().toString(), loanId, amountMinor, principalMinor, interestMinor, account, date.toEpochDay(), note.trim().take(2_000), scheduledDueEpochDay,
+            accountAmountMinor = accountAmountMinor)
         ledger.update(listOf(saved("LOAN_PAYMENT", item.id, item))) { current ->
             current.copy(loanPayments = listOf(item) + current.loanPayments.filterNot { it.id == item.id })
         }

@@ -34,11 +34,13 @@ import com.venusta.app.assistant.AssistantEntrySource
 import com.venusta.app.assistant.AssistantRecordChange
 import com.venusta.app.assistant.SavedRecordRef
 import com.venusta.app.assistant.compactLines
+import com.venusta.app.assistant.currency
 import com.venusta.app.assistant.savedEntryView
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.accountName
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.money
 import com.venusta.app.ui.GradientButton
 import com.venusta.app.ui.glass
@@ -67,7 +69,6 @@ internal fun UndoLine(undone: Boolean, busy: Boolean, onUndo: () -> Unit) {
 internal fun ChangeCard(
     draft: AssistantEntryDraft,
     change: AssistantRecordChange,
-    @Suppress("UNUSED_PARAMETER") currencyCode: String,
     busy: Boolean,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -127,7 +128,7 @@ internal fun ChangeCard(
 @Composable
 internal fun EntryDraftCard(
     draft: AssistantEntryDraft,
-    currencyCode: String,
+    homeCurrency: String,
     accounts: List<FinancialAccount>,
     busy: Boolean,
     onSave: () -> Unit,
@@ -137,6 +138,7 @@ internal fun EntryDraftCard(
     categories: List<String>,
     onCategory: (proposal: String, chosen: String) -> Unit
 ) {
+    val currencyCode = draft.currency(accounts, homeCurrency)
     var accountMenu by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f), RoundedCornerShape(24.dp))
@@ -193,6 +195,7 @@ internal fun EntryDraftCard(
                 }
             }
             if (draft.kind == AssistantEntryKind.TRANSFER) DetailRow("To", draft.toAccountName)
+            draft.receivedMinor?.let { DetailRow("Received", money(it, accounts.currencyOf(draft.toAccountId, homeCurrency))) }
             if (draft.lines.size > 1) {
                 HorizontalDivider()
                 draft.lines.forEach { line ->
@@ -233,7 +236,7 @@ internal fun EntryDraftCard(
 
 /** A saved entry, shown from the ledger as it is now, with Edit opening the normal editor. */
 @Composable
-internal fun SavedEntryCard(ref: SavedRecordRef, ledger: FinanceState, currencyCode: String, busy: Boolean, onEdit: () -> Unit) {
+internal fun SavedEntryCard(ref: SavedRecordRef, ledger: FinanceState, busy: Boolean, onEdit: () -> Unit) {
     val view = remember(ref, ledger) { savedEntryView(ref, ledger) }
     val lines = remember(view) { view?.compactLines() }
     Row(
@@ -249,7 +252,7 @@ internal fun SavedEntryCard(ref: SavedRecordRef, ledger: FinanceState, currencyC
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(lines.first, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        money(view.amountMinor, currencyCode), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        money(view.amountMinor, view.currencyCode), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                         color = if (view.income) IncomeGreen else MaterialTheme.colorScheme.onSurface
                     )
                 }

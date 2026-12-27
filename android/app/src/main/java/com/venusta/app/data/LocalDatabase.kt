@@ -118,7 +118,7 @@ interface LedgerRowsDao {
         SyncSettingsRow::class,
         RecordHistoryRow::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -134,7 +134,7 @@ abstract class FinanceDatabase : RoomDatabase() {
 
         internal fun open(context: Context, name: String): FinanceDatabase =
             Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -192,6 +192,13 @@ abstract class FinanceDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 listOf("assistant_pending_confirmations", "assistant_action_receipts", "journal_entries", "journal_postings", "ledger_totals")
                     .forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
+            }
+        }
+
+        /** Removes the exchange rates of totals in one currency. An entry between two currencies keeps its own two amounts. */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM ledger_records WHERE listKey = 'exchange_rate'")
             }
         }
 

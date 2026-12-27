@@ -412,7 +412,8 @@
         "note": "",
         "scheduledDueEpochDay": null,
         "affectsCashBalance": true,
-        "origin": "MANUAL"
+        "origin": "MANUAL",
+        "accountAmountMinor": null
       }
     },
     {
@@ -437,7 +438,8 @@
         "counterparty": "",
         "epochDay": 20600,
         "note": "",
-        "attachments": []
+        "attachments": [],
+        "accountAmountMinor": null
       }
     },
     {
@@ -454,23 +456,6 @@
         "valueMinor": 130000,
         "epochDay": 20800,
         "note": ""
-      }
-    },
-    {
-      "operationId": "c6eb1fc8-c5c7-30b4-bf17-d59b0f264a51",
-      "entityType": "EXCHANGE_RATE",
-      "entityId": "6f0c0288-e90b-36f3-b7f8-5e2d5df1f1d5",
-      "action": "UPSERT",
-      "scopeType": "PERSONAL",
-      "scopeId": "SELF",
-      "baseVersion": null,
-      "payload": {
-        "id": "6f0c0288-e90b-36f3-b7f8-5e2d5df1f1d5",
-        "epochDay": 20800,
-        "base": "EUR",
-        "quote": "USD",
-        "rate": "1.08",
-        "note": "Card statement"
       }
     },
     {
@@ -560,7 +545,8 @@
         "account": "Bank",
         "attachments": [],
         "paidByUserId": null,
-        "participantUserIds": []
+        "participantUserIds": [],
+        "accountAmountMinor": null
       }
     },
     {
@@ -579,7 +565,8 @@
         "epochDay": 20799,
         "fromUserId": null,
         "toUserId": null,
-        "account": "00000000-0000-4000-8000-000000000001"
+        "account": "da3794ff-f66a-3c4f-b575-cd2b71419672",
+        "accountAmountMinor": 1080
       }
     }
   ]

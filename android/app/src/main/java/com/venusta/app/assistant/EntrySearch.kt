@@ -1,7 +1,7 @@
 package com.venusta.app.assistant
 
-import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.parseMinor
 import com.venusta.app.reports.ReportLineType
 import com.venusta.app.reports.ReportQuery
@@ -17,7 +17,9 @@ internal data class LedgerEntry(
     /** What kind of record it is: "loan", "investment", "transfer", "personal expense". */
     val type: String,
     val title: String,
+    /** In [currencyCode], like the four parts below. */
     val amountMinor: Long,
+    val currencyCode: String,
     val spentMinor: Long,
     val earnedMinor: Long,
     val moneyInMinor: Long,
@@ -35,15 +37,18 @@ internal data class LedgerEntry(
     val searchText: String
 ) {
     /** The words of find_activity's kind, so that an investment or a transfer is never read as an expense. */
-    val kind: String get() = if (spentMinor > 0L) "spending" else if (earnedMinor > 0L) "income" else type
+    val kind: String get() = if (isSpending) "spending" else if (isIncome) "income" else type
+    val isSpending: Boolean get() = spentMinor > 0L
+    val isIncome: Boolean get() = earnedMinor > 0L
 }
 
-/** Every entry of the ledger, from the same lines that Reports uses. */
-internal fun ledgerEntries(state: FinanceState): List<LedgerEntry> {
+/** Every entry of the ledger, from the same lines that Reports uses: an entry between two currencies is there once in each. */
+internal fun ledgerEntries(book: PersonalBook): List<LedgerEntry> {
+    val state = book.state
     val transactions = state.transactions.associateBy { it.id }
     val payments = state.loanPayments.associateBy { it.id }
     val loans = state.loans.associateBy { it.id }
-    return reportLines(state, ReportQuery(LocalDate.of(1900, 1, 1), LocalDate.of(2200, 12, 31))).map { line ->
+    return reportLines(book, ReportQuery(LocalDate.of(1900, 1, 1), LocalDate.of(2200, 12, 31))).map { line ->
         val inGroup = line.id.startsWith("group:") || line.id.startsWith("settlement:")
         val sharedTitle = if (line.id.startsWith("group:")) state.groups.firstOrNull { it.id == line.id.split(':')[1] }
             ?.expenses?.firstOrNull { it.id == line.id.substringAfter(':').substringAfter(':') }?.title else null
@@ -67,7 +72,8 @@ internal fun ledgerEntries(state: FinanceState): List<LedgerEntry> {
                 ReportLineType.INVESTMENT -> if (line.expenseImpactMinor > 0L && line.cashInImpactMinor == 0L) "business expense" else "investment"
             },
             title = sharedTitle ?: line.lineItemDescription.ifBlank { line.category },
-            amountMinor = line.amountMinor, spentMinor = line.expenseImpactMinor, earnedMinor = line.incomeImpactMinor,
+            amountMinor = line.amountMinor, currencyCode = line.currencyCode,
+            spentMinor = line.expenseImpactMinor, earnedMinor = line.incomeImpactMinor,
             moneyInMinor = line.cashInImpactMinor, moneyOutMinor = line.cashOutImpactMinor,
             category = line.category, account = accounts.firstOrNull()?.name.orEmpty(), accountIds = accounts.map { it.id }.toSet(),
             counterparty = line.accountOrPayer,
@@ -89,11 +95,4 @@ internal fun LedgerEntry.matches(text: String): Boolean {
     val needle = text.trim()
     val words = listOf(title, counterparty, category, account, searchText).joinToString("\n")
     return words.contains(needle, ignoreCase = true) || (needle.matches(Regex("""\d+([.,]\d{1,2})?""")) && parseMinor(needle) == amountMinor)
-}
-
-internal class EntryTotals(entries: List<LedgerEntry>) {
-    val spentMinor = entries.sumOf { it.spentMinor }
-    val earnedMinor = entries.sumOf { it.earnedMinor }
-    val moneyInMinor = entries.sumOf { it.moneyInMinor }
-    val moneyOutMinor = entries.sumOf { it.moneyOutMinor }
 }

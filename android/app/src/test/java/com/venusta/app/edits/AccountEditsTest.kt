@@ -7,7 +7,7 @@ import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
-import com.venusta.app.ledger.accountBalances
+import com.venusta.app.ledger.PersonalBook
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -34,6 +34,13 @@ class AccountEditsTest {
         assertEquals(AccountLiquidity.NON_LIQUID, account("card").liquidity)
     }
 
+    @Test fun `the first account stays first, because new entries start with it`() {
+        accounts.saveFinancialAccount("card", "Visa", FinancialAccountType.CREDIT_CARD)
+        accounts.saveFinancialAccount("card", "Visa Gold", FinancialAccountType.CREDIT_CARD)
+        accounts.setFinancialAccountActive("card", false)
+        assertEquals(listOf("bank", "card"), ledger.state.financialAccounts.map { it.id })
+    }
+
     @Test fun `only another real currency is stored on the account`() {
         accounts.saveFinancialAccount("eur", "Euro", FinancialAccountType.BANK, currencyCode = ledger.state.currencyCode)
         accounts.saveFinancialAccount("inr", "Rupee", FinancialAccountType.BANK, currencyCode = "inr")
@@ -52,7 +59,7 @@ class AccountEditsTest {
     @Test fun `the opening balance can follow a balance check`() {
         val check = BalanceCheck("c", "bank", start.plusDays(10).toEpochDay(), 90_000)
         assertTrue(accounts.setOpeningFromCheck(check))
-        assertEquals(90_000L, accountBalances(ledger.state, start.plusDays(10)).getValue("bank"))
+        assertEquals(90_000L, PersonalBook(ledger.state).balance("bank", start.plusDays(10)))
     }
 
     @Test fun `an earlier tracking start keeps the old balance as a check`() {
@@ -69,13 +76,5 @@ class AccountEditsTest {
         accounts.unlockMonth(march)
         assertTrue(ledger.state.monthLocks.isEmpty())
         assertEquals(listOf("UPSERT MONTH_LOCK", "DELETE MONTH_LOCK"), ledger.synced)
-    }
-
-    @Test fun `an exchange rate needs two real currencies and a number`() {
-        assertFalse(accounts.saveExchangeRate(start, "EUR", "EUR", "1"))
-        assertFalse(accounts.saveExchangeRate(start, "EUR", "QQQ", "90"))
-        assertFalse(accounts.saveExchangeRate(start, "EUR", "INR", "many"))
-        assertTrue(accounts.saveExchangeRate(start, "eur", "inr", "90.25"))
-        assertEquals("EUR INR 90.25", ledger.state.exchangeRates.single().let { "${it.base} ${it.quote} ${it.rate}" })
     }
 }

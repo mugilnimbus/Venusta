@@ -18,13 +18,25 @@ Each version lists what was added, changed, fixed and removed.
 - A card that you corrected and saved in the editor also offers **Undo**.
 - A change that Venusta refuses, for example in a locked month, keeps the card or the editor open.
 - The app and the server are split into components with clear limits, and unused parts are gone. Your records do not change.
+- Every amount now comes from one double-entry calculation: balances, statements, Home, Reports and the assistant. With accounts in one currency your figures stay the same, except for the cases under **Fixed**.
+- Money in another currency has its own figures. Home, Reports, reminders and the assistant show €1,165.00 and ₹49,500.00 next to each other and never convert or add them. Budgets count spending in your home currency.
+- An entry between two currencies has its own exchange rate. For a transfer, a shared expense, a settlement, a loan payment or an investment through an account in another currency, enter the amount that really left or arrived, or the rate; one fills in the other. The details of the entry show the rate.
+- A repayment or shared entry with a future date changes the debt on its date, together with the money.
+- The opening balance of an account without a start date is part of the balance before the first month of its statement, not a line in it.
+- A report and its CSV file hold one currency, which you choose at the top of **Reports**.
 
 ### Removed
 
 - The editor for the assistant's instructions in **Advanced options**. The assistant always uses the instructions that come with the app.
+- **Exchange rates** in **Settings → Profile & accounts**, and the rates you entered there. Totals are no longer converted, so nothing needs them.
 
 ### Fixed
 
+- Amounts in an account abroad were shown with your home currency, for example ₹500 as €500, and added to the totals one to one. Each amount now shows the currency of its account.
+- A shared expense that you paid only for others was missing in Reports. It now shows as money paid, not as spending.
+- **Account out** counted a settlement that you paid by card. It now counts only money that left your own accounts.
+- After you added or changed an account, new entries started with that account. They now start with your first account.
+- The details of a loan and of a repayment showed a wrong change to Personal. Borrowed or repaid principal does not change it; only interest does.
 - A greeting such as "Hi" made the model answer twice, and its internal check put your words into the chat a second time. A greeting now gets one reply, and no check repeats your words. An answer whose amounts all match your records is not checked again either, so it comes faster.
 - A photo entry in a locked month was reported as saved, although it was not. Venusta now says so.
 - When the assistant changed a transfer between two currencies, the amount received was lost. It now stays, and the amounts of such a transfer change only in its editor.

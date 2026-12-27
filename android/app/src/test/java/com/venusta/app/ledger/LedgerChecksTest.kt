@@ -24,15 +24,15 @@ class LedgerChecksTest {
     @Test fun `a check shows the difference and changes nothing`() {
         val check = BalanceCheck("c1", "acc-b", start.plusDays(10).toEpochDay(), 84_000)
         val withCheck = state.copy(balanceChecks = listOf(check))
-        val result = balanceCheckResult(withCheck, check)
+        val result = balanceCheckResult(PersonalBook(withCheck), check)
         assertEquals(85_000L, result.appMinor)
         assertEquals(-1_000L, result.differenceMinor)
-        assertEquals(accountBalances(state, start.plusDays(10)), accountBalances(withCheck, start.plusDays(10)))
+        assertEquals(PersonalBook(state).balance("acc-b", start.plusDays(10)), PersonalBook(withCheck).balance("acc-b", start.plusDays(10)))
     }
 
     @Test fun `an agreeing check agrees`() {
         val check = BalanceCheck("c1", "acc-b", start.plusDays(10).toEpochDay(), 85_000)
-        assertTrue(balanceCheckResult(state, check).agrees)
+        assertTrue(balanceCheckResult(PersonalBook(state), check).agrees)
     }
 
     @Test fun `moving the start earlier keeps the balance and older entries then set the opening from the check`() {
@@ -45,8 +45,8 @@ class LedgerChecksTest {
         val withHistory = moved.copy(transactions = moved.transactions + spend("t0", earlier.plusDays(3), 30_000))
         val fixed = openingFromCheck(withHistory, check)!!
         assertEquals(130_000L, fixed.financialAccounts.single().openingBalanceMinor)
-        assertTrue(balanceCheckResult(fixed, check).agrees)
-        assertEquals(accountBalances(state, start.plusDays(20))["acc-b"], accountBalances(fixed, start.plusDays(20))["acc-b"])
+        assertTrue(balanceCheckResult(PersonalBook(fixed), check).agrees)
+        assertEquals(PersonalBook(state).balance("acc-b", start.plusDays(20)), PersonalBook(fixed).balance("acc-b", start.plusDays(20)))
     }
 
     @Test fun `the start only moves earlier and an opening is never negative`() {

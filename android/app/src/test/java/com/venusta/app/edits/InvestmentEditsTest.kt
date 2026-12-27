@@ -1,6 +1,8 @@
 package com.venusta.app.edits
 
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.InvestmentKind
 import java.time.LocalDate
@@ -57,5 +59,14 @@ class InvestmentEditsTest {
         investments.deleteInvestment("fund")
         assertEquals(listOf("DELETE INVESTMENT_ENTRY", "DELETE INVESTMENT_VALUATION", "DELETE INVESTMENT"), ledger.synced)
         assertTrue(ledger.state.investmentEntries.isEmpty() && ledger.state.investmentValuations.isEmpty() && ledger.state.investments.isEmpty())
+    }
+
+    @Test fun `money from an account in another currency needs the amount that left it`() {
+        ledger.state = ledger.state.copy(financialAccounts = ledger.state.financialAccounts + FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
+        fun put(real: Long?) = investments.saveInvestmentEntry("e", "fund", InvestmentEntryType.CONTRIBUTION, 50_000, "", "inr", null, null, 0, 0, "", day, "", accountAmountMinor = real)
+        put(null)
+        assertTrue(ledger.state.investmentEntries.isEmpty())
+        put(4_512_500)
+        assertEquals(4_512_500L, ledger.state.investmentEntries.single().accountAmountMinor)
     }
 }

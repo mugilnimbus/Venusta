@@ -7,7 +7,6 @@ import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
 import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
 import com.venusta.app.data.DEFAULT_CREDIT_CARD_ACCOUNT_ID
 import com.venusta.app.data.EntryAttachment
-import com.venusta.app.data.ExchangeRate
 import com.venusta.app.data.ExpenseSet
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
@@ -70,11 +69,10 @@ internal object LedgerWithEverything {
         investmentEntries = listOf(InvestmentEntry(id("capital"), id("cafe"), InvestmentEntryType.CONTRIBUTION, 100_000, "Capital", personalAccountId = DEFAULT_BANK_ACCOUNT_ID,
             investmentAccountId = id("till"), epochDay = day - 200)),
         investmentValuations = listOf(InvestmentValuation(id("value"), id("cafe"), 130_000, day)),
-        exchangeRates = listOf(ExchangeRate(id("rate"), day, "EUR", "USD", "1.08", "Card statement")),
         balanceChecks = listOf(BalanceCheck(id("check"), DEFAULT_BANK_ACCOUNT_ID, day, 90_000)),
         monthLocks = listOf(MonthLock(id("lock"), "2026-01", 1_770_000_000_000)),
         groups = listOf(FriendGroup(id("flat"), "Flat", listOf("You", "Meera"),
             expenses = listOf(SharedExpense(id("power"), "Electricity", 3_000, "You", listOf("You", "Meera"), day, category = "Bills")),
-            settlements = listOf(Settlement(id("settled"), "Meera", "You", 1_000, day - 1, account = DEFAULT_BANK_ACCOUNT_ID))))
+            settlements = listOf(Settlement(id("settled"), "Meera", "You", 1_000, day - 1, account = id("wallet"), accountAmountMinor = 1_080))))
     )
 }

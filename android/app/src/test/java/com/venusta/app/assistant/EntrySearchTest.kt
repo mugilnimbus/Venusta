@@ -5,6 +5,7 @@ import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
+import com.venusta.app.ledger.PersonalBook
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,8 +24,8 @@ class EntrySearchTest {
             )
         )
 
-        val spending = ledgerEntries(state).filter { it.date == date && it.spentMinor > 0 }
+        val spending = ledgerEntries(PersonalBook(state)).filter { it.date == date && it.spentMinor > 0 }
         assertEquals(setOf("transaction:personal", "group:group:shared"), spending.map { it.ref }.toSet())
-        assertEquals(4_100, EntryTotals(spending).spentMinor)
+        assertEquals(4_100, spending.sumOf { it.spentMinor })
     }
 }

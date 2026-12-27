@@ -1,5 +1,6 @@
 package com.venusta.app.assistant
 
+import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.DEFAULT_BANK_ACCOUNT_ID
 import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
@@ -223,5 +224,23 @@ class AssistantLookupToolsTest {
         assertEquals("OK", loans.getString("status"))
         assertEquals(1, loans.getJSONObject("data").getInt("count"))
         assertEquals("ERROR", status(lookUp("get_details", """{"area":"weather"}""")))
+    }
+
+    @Test fun `two currencies are never added together`() {
+        val state = FinanceState(
+            currencyCode = "EUR",
+            financialAccounts = listOf(FinancialAccount(bank, "Bank", FinancialAccountType.BANK, openingBalanceMinor = 100_000), FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR")),
+            transactions = listOf(
+                Transaction("a", 2_000, TransactionType.EXPENSE, "Food", bank, today.toEpochDay()), Transaction("b", 50_000, TransactionType.EXPENSE, "Food", "inr", today.toEpochDay())
+            ),
+            transfers = listOf(AccountTransfer("t", 10_000, bank, "inr", today.toEpochDay(), receivedMinor = 900_000))
+        )
+        val status = run(state, "get_details").getJSONObject("data")
+        assertEquals("EUR 880.00 and INR 8500.00", status.getString("overallAvailable"))
+        assertEquals("a figure that is zero abroad names the home currency only", "EUR 0.00", status.getString("owedByYou"))
+        val totals = run(state, "find_activity", """{"kind":"spending"}""").getJSONObject("data").getJSONObject("totals")
+        assertEquals("EUR 20.00 and INR 500.00", totals.getString("spent"))
+        val inIndia = run(state, "find_activity", """{"account":"Indian bank","kind":"spending"}""").getJSONObject("data").getJSONObject("totals")
+        assertEquals("one currency stands alone", "INR 500.00", inIndia.getString("spent"))
     }
 }

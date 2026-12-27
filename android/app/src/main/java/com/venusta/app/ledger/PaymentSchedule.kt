@@ -11,9 +11,7 @@ import com.venusta.app.data.ScheduleIntervalUnit
 import com.venusta.app.data.ScheduledPayment
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.temporal.ChronoUnit
 import java.util.UUID
-import kotlin.math.roundToLong
 
 data class MonthlyCycle(val start: LocalDate, val endInclusive: LocalDate)
 
@@ -28,9 +26,16 @@ data class UpcomingPayment(
     val reminderDaysBefore: Int,
     val kind: UpcomingPaymentKind,
     val referenceId: String,
-    val incoming: Boolean = false
+    val incoming: Boolean = false,
+    /** The currency of the account that pays or receives it. */
+    val currencyCode: String
 )
 
+/**
+ * The money the user needs for one monthly cycle. Paid has already left the user's accounts. Still due is every unpaid
+ * loan instalment and schedule up to the end of the cycle, late ones included, and what the user owes to groups.
+ * Expected incoming money does not lower it.
+ */
 data class CycleCashRequirement(
     val cycle: MonthlyCycle,
     val paidSoFarMinor: Long,
@@ -67,44 +72,6 @@ fun loanScheduleDates(loan: Loan): List<LocalDate> = when (loan.planType) {
         (0 until loan.termMonths).map { start.plusMonths(it.toLong()) }
     }
 }
-
-fun loanOutstandingPrincipal(loan: Loan, state: FinanceState): Long {
-    val reconciledOn = loan.reconciledEpochDay
-    val opening = if (loan.reconciledBalanceMinor != null && reconciledOn != null) loan.reconciledBalanceMinor else loan.principalMinor
-    val repaid = state.loanPayments.filter {
-        it.loanId == loan.id && (reconciledOn == null || loan.reconciledBalanceMinor == null || it.epochDay > reconciledOn)
-    }.sumOf { it.principalMinor }
-    return (opening - repaid).coerceAtLeast(0L)
-}
-
-/** Interest accrued to a date, less interest explicitly recorded as paid. */
-fun loanAccruedInterest(loan: Loan, state: FinanceState, asOf: LocalDate = LocalDate.now()): Long {
-    if (loan.annualInterestBps <= 0 || asOf.toEpochDay() <= loan.startEpochDay) return 0L
-    val reconciledOn = loan.reconciledEpochDay?.takeIf { loan.reconciledBalanceMinor != null && it <= asOf.toEpochDay() }
-    var outstanding = if (reconciledOn != null) loan.reconciledBalanceMinor!! else loan.principalMinor
-    var cursor = LocalDate.ofEpochDay(reconciledOn ?: loan.startEpochDay)
-    var accrued = 0L
-    state.loanPayments.filter {
-        it.loanId == loan.id && it.epochDay <= asOf.toEpochDay() && (reconciledOn == null || it.epochDay > reconciledOn)
-    }
-        .sortedBy { it.epochDay }
-        .forEach { payment ->
-            val paidOn = LocalDate.ofEpochDay(payment.epochDay)
-            val days = ChronoUnit.DAYS.between(cursor, paidOn).coerceAtLeast(0)
-            accrued += dailyInterest(outstanding, loan.annualInterestBps, days)
-            accrued = (accrued - payment.interestMinor).coerceAtLeast(0L)
-            outstanding = (outstanding - payment.principalMinor).coerceAtLeast(0L)
-            cursor = paidOn
-        }
-    accrued += dailyInterest(outstanding, loan.annualInterestBps, ChronoUnit.DAYS.between(cursor, asOf).coerceAtLeast(0))
-    return accrued.coerceAtLeast(0L)
-}
-
-private fun dailyInterest(principalMinor: Long, annualInterestBps: Int, days: Long): Long =
-    (principalMinor * (annualInterestBps / 10_000.0) * days / 365.0).roundToLong().coerceAtLeast(0L)
-
-fun loanBalanceWithAccruedInterest(loan: Loan, state: FinanceState, asOf: LocalDate = LocalDate.now()): Long =
-    loanOutstandingPrincipal(loan, state) + loanAccruedInterest(loan, state, asOf)
 
 fun nextScheduledDue(payment: ScheduledPayment): LocalDate? {
     if (!payment.active) return null
@@ -169,7 +136,7 @@ private fun occurrenceFrom(start: LocalDate, occurrence: Int, count: Int, unit: 
     ScheduleIntervalUnit.YEARS -> start.plusYears(count.toLong() * occurrence)
 }
 
-private fun scheduledOccurrencesThrough(payment: ScheduledPayment, endInclusive: LocalDate): List<LocalDate> {
+internal fun scheduledOccurrencesThrough(payment: ScheduledPayment, endInclusive: LocalDate): List<LocalDate> {
     if (!payment.active) return emptyList()
     val start = LocalDate.ofEpochDay(payment.startEpochDay)
     val completed = (payment.completedDueEpochDays + listOfNotNull(payment.lastCompletedDueEpochDay)).toSet()
@@ -222,7 +189,8 @@ fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): L
                 title = if (loan.direction == LoanDirection.BORROWED) "Payment to ${loan.counterparty}" else "Payment from ${loan.counterparty}",
                 amountMinor = expectedLoanPayment(loan, state, due), account = loan.account, dueDate = due,
                 reminderDaysBefore = loan.reminderDaysBefore, kind = UpcomingPaymentKind.LOAN,
-                referenceId = loan.id, incoming = loan.direction == LoanDirection.LENT
+                referenceId = loan.id, incoming = loan.direction == LoanDirection.LENT,
+                currencyCode = referenceCurrency(state, loan.account)
             ))
         }
     }
@@ -232,76 +200,27 @@ fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): L
                 key = "scheduled:${payment.id}:${due.toEpochDay()}", title = payment.title,
                 amountMinor = payment.amountMinor, account = payment.account, dueDate = due,
                 reminderDaysBefore = payment.reminderDaysBefore, kind = UpcomingPaymentKind.SCHEDULED,
-                referenceId = payment.id
+                referenceId = payment.id, currencyCode = referenceCurrency(state, payment.account)
             ))
         }
     }
 }.sortedWith(compareBy<UpcomingPayment> { it.dueDate }.thenBy { it.title.lowercase() })
 
-/**
- * Conservative cash planning for the user's current custom monthly cycle.
- *
- * Paid is external cash already posted in the cycle. Still due contains every
- * unpaid outgoing loan/schedule occurrence through cycle end, including arrears,
- * plus the user's current unsettled shared-group payable. Incoming repayments
- * are not used to reduce the requirement. Completed occurrences are excluded,
- * so marking a schedule paid moves the amount from due to paid exactly once.
- */
-fun cycleCashRequirement(
-    state: FinanceState,
-    today: LocalDate = LocalDate.now()
-): CycleCashRequirement {
-    val cycle = monthlyCycle(today, state.monthStartDay)
-    val paid = cashRequirementPaidMinor(state, cycle.start, today)
-
-    var loanDue = 0L
-    var loanOccurrences = 0
-    state.loans.filter { it.direction == LoanDirection.BORROWED }.forEach { loan ->
-        var scratch = state
-        unpaidLoanScheduleDates(loan, state).filter { !it.isAfter(cycle.endInclusive) }.forEachIndexed { index, due ->
-            val expected = expectedLoanPayment(loan, scratch, due)
-            if (expected <= 0L) return@forEachIndexed
-            val outstanding = loanOutstandingPrincipal(loan, scratch)
-            val interest = loanAccruedInterest(loan, scratch, due).coerceAtMost(expected)
-            val principal = (expected - interest).coerceIn(0L, outstanding)
-            val actual = principal + interest
-            if (actual <= 0L) return@forEachIndexed
-            loanDue += actual
-            loanOccurrences++
-            val planned = LoanPayment(
-                id = "cash-plan:${loan.id}:${due.toEpochDay()}:$index",
-                loanId = loan.id,
-                amountMinor = actual,
-                principalMinor = principal,
-                interestMinor = interest,
-                account = loan.account,
-                epochDay = due.toEpochDay(),
-                scheduledDueEpochDay = due.toEpochDay(),
-                affectsCashBalance = false
-            )
-            scratch = scratch.copy(loanPayments = scratch.loanPayments + planned)
-        }
+/** The instalments of a loan that are due by [end] and not paid yet, late ones included, each as the payment that would settle it. */
+fun plannedLoanPayments(loan: Loan, state: FinanceState, end: LocalDate): List<LoanPayment> {
+    val planned = mutableListOf<LoanPayment>()
+    unpaidLoanScheduleDates(loan, state).filter { !it.isAfter(end) }.forEach { due ->
+        val paid = state.copy(loanPayments = state.loanPayments + planned)
+        val expected = expectedLoanPayment(loan, paid, due)
+        val interest = loanAccruedInterest(loan, paid, due).coerceAtMost(expected)
+        val principal = (expected - interest).coerceIn(0L, loanOutstandingPrincipal(loan, paid))
+        if (principal + interest > 0L) planned += LoanPayment(
+            id = "plan:${loan.id}:${due.toEpochDay()}", loanId = loan.id,
+            amountMinor = principal + interest, principalMinor = principal, interestMinor = interest,
+            account = loan.account, epochDay = due.toEpochDay(), scheduledDueEpochDay = due.toEpochDay(), affectsCashBalance = false
+        )
     }
-
-    var scheduledOccurrences = 0
-    val scheduledDue = state.scheduledPayments.sumOf { payment ->
-        val count = scheduledOccurrencesThrough(payment, cycle.endInclusive).size
-        scheduledOccurrences += count
-        payment.amountMinor * count
-    }
-    val groupDue = totalGroupPayables(state)
-    val stillDue = loanDue + scheduledDue + groupDue
-    return CycleCashRequirement(
-        cycle = cycle,
-        paidSoFarMinor = paid,
-        loanPaymentsDueMinor = loanDue,
-        scheduledPaymentsDueMinor = scheduledDue,
-        groupAmountsOwedMinor = groupDue,
-        stillDueMinor = stillDue,
-        expectedOutgoMinor = paid + stillDue,
-        availableAfterCommitmentsMinor = overallBalance(state) - stillDue,
-        dueOccurrenceCount = loanOccurrences + scheduledOccurrences + if (groupDue > 0L) 1 else 0
-    )
+    return planned
 }
 
 /** Creates only instalments the user explicitly confirms were already paid. */
@@ -331,3 +250,7 @@ fun historicalLoanPayments(loan: Loan, paidInstallments: Int, today: LocalDate =
     }
     return generated
 }
+
+/** What the user has to pay tomorrow in one currency. */
+fun tomorrowOutgoing(payments: List<UpcomingPayment>, currency: String, today: LocalDate): Long =
+    payments.filter { !it.incoming && it.currencyCode == currency && it.dueDate == today.plusDays(1) }.sumExact { it.amountMinor }

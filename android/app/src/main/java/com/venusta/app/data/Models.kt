@@ -121,7 +121,9 @@ data class SharedExpense(
     val attachments: List<EntryAttachment> = emptyList(),
     /** Stable cloud identities; display names remain cached for offline readability. */
     val paidByUserId: String? = null,
-    val participantUserIds: List<String> = emptyList()
+    val participantUserIds: List<String> = emptyList(),
+    /** What [account] really paid or received, in its currency. Only when it holds another currency than the entry. */
+    val accountAmountMinor: Long? = null
 )
 
 @Serializable
@@ -165,17 +167,6 @@ data class MonthLock(
     val id: String,
     val month: String,
     val lockedAtEpochMillis: Long = 0
-)
-
-/** A rate the user entered: on [epochDay], 1 [base] = [rate] [quote]. [rate] is a positive decimal written with a dot. */
-@Serializable
-data class ExchangeRate(
-    val id: String,
-    val epochDay: Long,
-    val base: String,
-    val quote: String,
-    val rate: String,
-    val note: String = ""
 )
 
 @Serializable
@@ -300,7 +291,9 @@ data class LoanPayment(
     val note: String = "",
     val scheduledDueEpochDay: Long? = null,
     val affectsCashBalance: Boolean = true,
-    val origin: LoanPaymentOrigin = LoanPaymentOrigin.MANUAL
+    val origin: LoanPaymentOrigin = LoanPaymentOrigin.MANUAL,
+    /** What [account] really paid or received, in its currency. Only when it holds another currency than the entry. */
+    val accountAmountMinor: Long? = null
 )
 
 @Serializable
@@ -400,7 +393,9 @@ data class InvestmentEntry(
     val counterparty: String = "",
     val epochDay: Long,
     val note: String = "",
-    val attachments: List<EntryAttachment> = emptyList()
+    val attachments: List<EntryAttachment> = emptyList(),
+    /** What [personalAccountId] really paid or received, in its currency. Only when it holds another currency than the entry. */
+    val accountAmountMinor: Long? = null
 )
 
 @Serializable
@@ -423,7 +418,9 @@ data class Settlement(
     val fromUserId: String? = null,
     val toUserId: String? = null,
     /** The recorder's own account that paid or received the money. Null keeps the default Bank account. */
-    val account: String? = null
+    val account: String? = null,
+    /** What [account] really paid or received, in its currency. Only when it holds another currency than the entry. */
+    val accountAmountMinor: Long? = null
 )
 
 @Serializable
@@ -468,7 +465,6 @@ data class FinanceState(
     val investmentAccounts: List<InvestmentAccount> = emptyList(),
     val investmentEntries: List<InvestmentEntry> = emptyList(),
     val investmentValuations: List<InvestmentValuation> = emptyList(),
-    val exchangeRates: List<ExchangeRate> = emptyList(),
     val balanceChecks: List<BalanceCheck> = emptyList(),
     val monthLocks: List<MonthLock> = emptyList()
 ) {

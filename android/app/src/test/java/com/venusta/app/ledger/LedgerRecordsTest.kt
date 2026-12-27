@@ -1,7 +1,6 @@
 package com.venusta.app.ledger
 
 import com.venusta.app.data.Budget
-import com.venusta.app.data.ExchangeRate
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
@@ -51,12 +50,6 @@ class LedgerRecordsTest {
         val changes = LedgerRecords.diff(before, after)
         val later = after.copy(transactions = after.transactions.map { if (it.id == "d5") it.copy(note = "edited later") else it })
         assertNull(LedgerRecords.restore(changes, later))
-    }
-
-    @Test fun `exchange rates are ledger records for undo`() {
-        val before = FinanceState()
-        val after = before.copy(exchangeRates = listOf(ExchangeRate("xr-1", 1, "EUR", "INR", "90")))
-        assertEquals(listOf("EXCHANGE_RATE"), LedgerRecords.diff(before, after).map { it.type })
     }
 
     @Test fun `diff encodes only changed records`() {

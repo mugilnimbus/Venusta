@@ -16,6 +16,7 @@ import com.venusta.app.data.Debt
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.Settlement
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
@@ -26,6 +27,7 @@ import com.venusta.app.ui.entry.DateLine
 import com.venusta.app.ui.entry.DetailsGroup
 import com.venusta.app.ui.entry.EditorHint
 import com.venusta.app.ui.entry.PickerChoice
+import com.venusta.app.ui.entry.rememberAccountAmount
 import java.time.LocalDate
 
 @Composable
@@ -71,21 +73,22 @@ fun CreateGroupDialog(owner: String, onDismiss: () -> Unit, onSave: (String, Lis
 }
 
 @Composable
-fun SettlementDialog(debt: Debt, currency: String, ownerName: String, accounts: List<FinancialAccount>, onDismiss: () -> Unit, onSave: (Long, String?) -> Unit) {
+fun SettlementDialog(debt: Debt, currency: String, ownerName: String, accounts: List<FinancialAccount>, onDismiss: () -> Unit, onSave: (Long, String?, Long?) -> Unit) {
     val draft = rememberEntryDraft("settle", null, "${debt.from}>${debt.to}")
     var amount by draft.remember("amount") { mutableStateOf(minorInput(debt.amountMinor)) }
     var account by draft.remember("account") { mutableStateOf(accounts.firstOrNull { it.active }?.id ?: DEFAULT_BANK_ACCOUNT_ID) }
     val ownerInvolved = ownerName == debt.from || ownerName == debt.to
     val amountMinor = parseMinor(amount)
-    val valid = amountMinor?.let { it > 0 && it <= debt.amountMinor } == true
+    val accountAmount = rememberAccountAmount(draft, null, amountMinor, currency, if (ownerInvolved) accounts.currencyOf(account, currency) else currency)
+    val valid = amountMinor?.let { it > 0 && it <= debt.amountMinor } == true && accountAmount.complete
     ProtectedEntrySheet(onDismiss) {
         EditorSheetContent(
             draft = draft, editing = false, onDismiss = onDismiss, title = "Settle up",
             actionLabel = if (valid) "Record ${money(amountMinor!!, currency)}" else "Record",
             actionEnabled = valid,
-            onAction = { onSave(amountMinor!!, account.takeIf { ownerInvolved }); onDismiss() }
+            onAction = { onSave(amountMinor!!, account.takeIf { ownerInvolved }, accountAmount.minor); onDismiss() }
         ) {
-            AmountHero(amount, { amount = it }, currency, isError = amount.isNotBlank() && !valid)
+            AmountHero(amount, { amount = it }, currency, isError = amount.isNotBlank() && amountMinor?.let { it > 0 && it <= debt.amountMinor } != true)
             EditorHint(
                 (if (debt.from == ownerName) "You pay ${debt.to}" else "${debt.from} pays ${if (debt.to == ownerName) "you" else debt.to}") +
                     " · ${money(debt.amountMinor, currency)} owed",
@@ -94,12 +97,13 @@ fun SettlementDialog(debt: Debt, currency: String, ownerName: String, accounts: 
             if (ownerInvolved) DetailsGroup {
                 AccountLine(if (ownerName == debt.from) "Paid from" else "Received into", accounts, account, divider = false) { account = it }
             }
+            accountAmount.Lines(if (ownerName == debt.from) "Paid" else "Received")
         }
     }
 }
 
 @Composable
-fun SettlementEditorDialog(group: FriendGroup, existing: Settlement, currency: String, ownerName: String, accounts: List<FinancialAccount>, onDismiss: () -> Unit, onSave: (String, String, Long, LocalDate, String?) -> Unit) {
+fun SettlementEditorDialog(group: FriendGroup, existing: Settlement, currency: String, ownerName: String, accounts: List<FinancialAccount>, onDismiss: () -> Unit, onSave: (String, String, Long, LocalDate, String?, Long?) -> Unit) {
     val draft = rememberEntryDraft("settlement", existing.id, group.id)
     var from by draft.remember("from") { mutableStateOf(existing.from) }
     var to by draft.remember("to") { mutableStateOf(existing.to) }
@@ -107,13 +111,14 @@ fun SettlementEditorDialog(group: FriendGroup, existing: Settlement, currency: S
     var date by draft.remember("date") { mutableStateOf(LocalDate.ofEpochDay(existing.epochDay)) }
     var account by draft.remember("account") { mutableStateOf(existing.account?.takeIf { id -> accounts.any { it.id == id } } ?: DEFAULT_BANK_ACCOUNT_ID) }
     val ownerInvolved = ownerName == from || ownerName == to
-    val valid = from != to && parseMinor(amount)?.let { it > 0 } == true
+    val accountAmount = rememberAccountAmount(draft, existing.accountAmountMinor, parseMinor(amount), currency, if (ownerInvolved) accounts.currencyOf(account, currency) else currency)
+    val valid = from != to && parseMinor(amount)?.let { it > 0 } == true && accountAmount.complete
     val members = remember(group.members) { group.members.map { PickerChoice(it, it, Icons.Default.Person) } }
     ProtectedEntrySheet(onDismiss) {
         EditorSheetContent(
             draft = draft, editing = true, onDismiss = onDismiss, title = "Edit settlement",
             actionLabel = "Save changes", actionEnabled = valid,
-            onAction = { onSave(from, to, parseMinor(amount)!!, date, account.takeIf { ownerInvolved }); onDismiss() }
+            onAction = { onSave(from, to, parseMinor(amount)!!, date, account.takeIf { ownerInvolved }, accountAmount.minor); onDismiss() }
         ) {
             AmountHero(amount, { amount = it }, currency, isError = amount.isNotBlank() && parseMinor(amount)?.let { it > 0 } != true)
             if (from == to) EditorHint("Pick two different people.", error = true)
@@ -123,6 +128,7 @@ fun SettlementEditorDialog(group: FriendGroup, existing: Settlement, currency: S
                 if (ownerInvolved) AccountLine(if (ownerName == from) "Paid from" else "Received into", accounts, account) { account = it }
                 DateLine(date) { date = it }
             }
+            accountAmount.Lines(if (ownerName == from) "Paid" else "Received")
         }
     }
 }

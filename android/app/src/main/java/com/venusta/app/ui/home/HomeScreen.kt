@@ -65,7 +65,7 @@ fun HomeScreen(
         if (panels.showCurrentCycleBudgets) item { BudgetsCard(state, numbers, onSaveBudget, onDeleteBudget) }
         if (panels.showSpendingChart) {
             item { SectionTitle("Overall spending by category", icon = Icons.Default.PieChart, description = "Personal, expense-set, and your shared-group portions") }
-            item { SpendingCard(state, numbers, onAdd) }
+            item { SpendingCard(numbers, onAdd) }
         }
         item { Spacer(Modifier.height(72.dp)) }
     }

@@ -9,7 +9,7 @@ import com.venusta.app.data.SyncPhase
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.decryptBackup
 import com.venusta.app.data.encryptBackup
-import com.venusta.app.ledger.groupBalances
+import com.venusta.app.ledger.GroupBook
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -134,7 +134,7 @@ class AccountLifeDeviceTest {
         erase(); signIn(cara).getOrThrow()
         ledger.groups.single().let { shared ->
             assertEquals(setOf("Hotel", "Dinner"), shared.expenses.map { it.title }.toSet())
-            assertEquals(mapOf("Cara" to -1_500L, "Deva" to 1_500L), groupBalances(shared).filterValues { it != 0L })
+            assertEquals(mapOf("Cara" to -1_500L, "Deva" to 1_500L), GroupBook(shared, "EUR").balances(LocalDate.MAX).filterValues { it != 0L })
         }
         assertEquals(listOf(4_444L), amounts())
 
@@ -144,7 +144,7 @@ class AccountLifeDeviceTest {
         ledger.groups.single().let { shared ->
             assertEquals("The group keeps its history", setOf("Hotel", "Dinner"), shared.expenses.map { it.title }.toSet())
             assertFalse("The name of the deleted person is gone: ${shared.members}", shared.toString().contains("Deva"))
-            assertEquals("The amounts owed stay", -1_500L, groupBalances(shared)["Cara"])
+            assertEquals("The amounts owed stay", -1_500L, GroupBook(shared, "EUR").balances(LocalDate.MAX)["Cara"])
         }
         wait<AccountDeletionResponse>("deletion") { model.deleteCloudAccount(cara, password, true, it) }.getOrThrow()
     }

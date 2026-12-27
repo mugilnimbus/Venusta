@@ -55,4 +55,16 @@ class RemoteChangesTest {
     @Test fun `an unknown kind of record stops the sync instead of being lost`() {
         assertThrows(IllegalStateException::class.java) { mergeRemote(FinanceState(), change("PET", "p", "{}")) }
     }
+
+    @Test fun `synced accounts keep their order, because new entries start with the first one`() {
+        val before = FinanceState()
+        val ids = before.financialAccounts.map { it.id }
+        fun account(id: String) = """{"id":"$id","name":"Renamed","type":"CASH"}"""
+        assertEquals(ids, mergeRemote(before, change("FINANCIAL_ACCOUNT", DEFAULT_CASH_ACCOUNT_ID, account(DEFAULT_CASH_ACCOUNT_ID))).financialAccounts.map { it.id })
+        assertEquals(ids + "new", mergeRemote(before, change("FINANCIAL_ACCOUNT", "new", account("new"))).financialAccounts.map { it.id })
+    }
+
+    @Test fun `exchange rates from an older app change nothing`() {
+        assertEquals(LedgerWithEverything.ledger, mergeRemote(LedgerWithEverything.ledger, change("EXCHANGE_RATE", "r", """{"id":"r","epochDay":1,"base":"EUR","quote":"INR","rate":"90"}""")))
+    }
 }

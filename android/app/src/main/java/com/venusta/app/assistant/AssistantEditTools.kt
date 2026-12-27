@@ -4,8 +4,10 @@ import com.venusta.app.data.FinanceState
 import com.venusta.app.data.Loan
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
+import com.venusta.app.ledger.homeCurrency
 import com.venusta.app.ledger.loanOutstandingPrincipal
 import com.venusta.app.ledger.money
+import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import org.json.JSONObject
 
@@ -28,7 +30,7 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
         fun <T> row(label: String, before: T, after: T, text: (T) -> String = { it.toString() }) {
             if (before != after) rows += AssistantChangeRow(label, text(before), text(after))
         }
-        val money = { minor: Long -> money(minor, state.currencyCode) }
+        val money = { minor: Long -> money(minor, recordCurrency(ref)) }
         val (what, subject, command) = when (prefix) {
             "personal" -> {
                 val t = state.transactions.firstOrNull { it.id == key } ?: unknownRef(ref)
@@ -48,9 +50,7 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
                 val t = state.transfers.firstOrNull { it.id == key } ?: unknownRef(ref)
                 val from = args.optionalReference("from")?.let { resolveAccount(state, it) }
                 val to = args.optionalReference("to")?.let { resolveAccount(state, it) }
-                if (t.receivedMinor != null && listOf(amount, from, to).any { it != null }) {
-                    throw ToolContractException("INVALID_ARGUMENT", "This transfer is between two currencies, so its amounts and accounts belong together.", "Tell the user to change them in the transfer editor.")
-                }
+                keepBothAmounts(t.receivedMinor, amount, from, to)
                 val after = t.copy(amountMinor = amount ?: t.amountMinor, fromAccount = from?.id ?: t.fromAccount, toAccount = to?.id ?: t.toAccount,
                     epochDay = date?.toEpochDay() ?: t.epochDay, note = note ?: t.note)
                 if (after.fromAccount == after.toAccount) throw ToolContractException("INVALID_ARGUMENT", "from and to would be the same account.", "Send two different accounts.")
@@ -61,6 +61,7 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
             "loan-payment" -> {
                 val p = state.loanPayments.firstOrNull { it.id == key } ?: unknownRef(ref)
                 val loan = state.loans.firstOrNull { it.id == p.loanId } ?: unknownRef(ref)
+                keepBothAmounts(p.accountAmountMinor, amount, account)
                 val total = amount ?: p.amountMinor
                 // Principal first, up to what was still owed before this payment; the rest is interest.
                 val principal = minOf(total, loanOutstandingPrincipal(loan, state) + p.principalMinor)
@@ -83,6 +84,7 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
             "investment" -> {
                 val e = state.investmentEntries.firstOrNull { it.id == key } ?: unknownRef(ref)
                 val name = state.investments.firstOrNull { it.id == e.investmentId }?.name ?: "Investment"
+                keepBothAmounts(e.accountAmountMinor, amount, account)
                 val after = e.copy(amountMinor = amount ?: e.amountMinor, epochDay = date?.toEpochDay() ?: e.epochDay, note = note ?: e.note,
                     personalAccountId = if (e.personalAccountId != null && account != null) account.id else e.personalAccountId)
                 row("Amount", e.amountMinor, after.amountMinor, money); row("Date", shownDay(e.epochDay), shownDay(after.epochDay)); row("Note", e.note, after.note)
@@ -92,9 +94,11 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
             "group" -> {
                 val group = state.groups.firstOrNull { it.id == key.substringBefore(':') } ?: unknownRef(ref)
                 val e = group.expenses.firstOrNull { it.id == key.substringAfter(':') } ?: unknownRef(ref)
+                val paidBy = args.optionalReference("paid_by")?.let { memberName(group, it, state) } ?: e.paidBy
+                keepBothAmounts(e.accountAmountMinor, amount, paidBy.takeIf { it != e.paidBy })
                 val after = e.copy(title = args.optionalReference("title")?.take(160) ?: e.title, amountMinor = amount ?: e.amountMinor, category = category ?: e.category,
                     epochDay = date?.toEpochDay() ?: e.epochDay, note = note ?: e.note,
-                    paidBy = args.optionalReference("paid_by")?.let { memberName(group, it, state) } ?: e.paidBy)
+                    paidBy = paidBy)
                 row("Title", e.title, after.title); row("Amount", e.amountMinor, after.amountMinor, money); row("Category", e.category, after.category)
                 row("Paid by", e.paidBy, after.paidBy); row("Date", shownDay(e.epochDay), shownDay(after.epochDay)); row("Note", e.note, after.note)
                 Triple("Shared expense", "${e.title} · ${group.name} · ${money(e.amountMinor)}", LedgerCommand.SaveSharedEntry(group.id, after))
@@ -102,6 +106,7 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
             "settlement" -> {
                 val group = state.groups.firstOrNull { it.id == key.substringBefore(':') } ?: unknownRef(ref)
                 val s = group.settlements.firstOrNull { it.id == key.substringAfter(':') } ?: unknownRef(ref)
+                keepBothAmounts(s.accountAmountMinor, amount)
                 val after = s.copy(amountMinor = amount ?: s.amountMinor, epochDay = date?.toEpochDay() ?: s.epochDay)
                 row("Amount", s.amountMinor, after.amountMinor, money); row("Date", shownDay(s.epochDay), shownDay(after.epochDay))
                 Triple("Settlement", "${s.from} → ${s.to} · ${group.name} · ${money(s.amountMinor)}", LedgerCommand.SaveSettlement(group.id, after))
@@ -130,12 +135,34 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
         return changeResult(today, "edit_entry", AssistantRecordChange(AssistantChangeAction.EDIT, what, subject, rows, command))
     }
 
+    /** An entry between two currencies has two real amounts, so none of [changes] can change one side alone. */
+    private fun keepBothAmounts(otherAmount: Long?, vararg changes: Any?) {
+        if (otherAmount != null && changes.any { it != null }) throw ToolContractException(
+            "NOT_ALLOWED", "This entry is between two currencies, so its amounts and accounts belong together.",
+            "Give a final answer: the user changes them in the app, where both amounts show.", retryable = false
+        )
+    }
+
+    /** Amounts of a record are in the currency of its account. Groups, investments and budgets use the home currency. */
+    private fun recordCurrency(ref: String): String {
+        val key = ref.substringAfter(':', "")
+        val account = when (ref.substringBefore(':')) {
+            "personal" -> state.transactions.firstOrNull { it.id == key }?.account
+            "transfer" -> state.transfers.firstOrNull { it.id == key }?.fromAccount
+            "loan" -> state.loans.firstOrNull { it.id == key }?.account
+            "loan-payment" -> state.loanPayments.firstOrNull { it.id == key }?.let { payment -> state.loans.firstOrNull { it.id == payment.loanId }?.account }
+            "schedule" -> state.scheduledPayments.firstOrNull { it.id == key }?.account
+            else -> null
+        }
+        return account?.let { referenceCurrency(state, it) } ?: homeCurrency(state)
+    }
+
     /** Prepares the removal of one saved record. The user confirms it on the card, and Undo brings it back. */
     fun deleteEntry(args: JSONObject): AssistantToolResult {
         args.requireOnly("ref")
         val ref = requireRef(args)
         val key = ref.substringAfter(':', "")
-        val money = { minor: Long -> money(minor, state.currencyCode) }
+        val money = { minor: Long -> money(minor, recordCurrency(ref)) }
         fun rows(vararg pairs: Pair<String, String>) = pairs.filter { it.second.isNotBlank() }.map { AssistantChangeRow(it.first, it.second, null) }
         val warnings = mutableListOf<String>()
         val change = when (ref.substringBefore(':')) {

@@ -31,6 +31,7 @@ import com.venusta.app.data.TransactionLineItem
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.expenseCategories
 import com.venusta.app.data.incomeCategories
+import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.parseMinor
@@ -52,7 +53,7 @@ data class TransactionDraft(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionEditorSheet(
-    currencyCode: String,
+    homeCurrency: String,
     customExpenseCategories: List<String>,
     customIncomeCategories: List<String> = emptyList(),
     expenseSets: List<ExpenseSet>,
@@ -78,6 +79,7 @@ fun TransactionEditorSheet(
     var itemized by draft.remember("itemized") { mutableStateOf(existing?.lineItems?.isNotEmpty() == true) }
     var timeText by draft.remember("timeText") { mutableStateOf(existing?.minuteOfDay?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()) }
     var paymentMethod by draft.remember("paymentMethod") { mutableStateOf(existing?.paymentMethod.orEmpty()) }
+    val currencyCode = accounts.currencyOf(account, homeCurrency)
     val validAmount = parseMinor(amount)?.let { it > 0 } == true
     val categories = (if (type == TransactionType.EXPENSE) (expenseCategories + customExpenseCategories).distinct() else (incomeCategories + customIncomeCategories).distinct())
         .sortedBy { name -> recentCategories.indexOf(name).let { if (it < 0) Int.MAX_VALUE else it } }

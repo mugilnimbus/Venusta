@@ -82,4 +82,13 @@ class AssistantPromptTest {
     @Test fun `the overview stays small`() {
         assertTrue(AssistantPrompt.ledgerOverview(overviewLedger, overviewDay).length < 1_500)
     }
+
+    @Test fun `the overview gives each total in every currency`() {
+        val state = FinanceState(currencyCode = "EUR", financialAccounts = listOf(
+            FinancialAccount("eur", "Irish bank", FinancialAccountType.BANK, openingBalanceMinor = 100_000),
+            FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, openingBalanceMinor = 500_000, currencyCode = "INR")
+        ))
+        val overview = AssistantPrompt.ledgerOverview(state, LocalDate.of(2026, 5, 1))
+        assertTrue(overview, "available EUR 1000.00 and INR 5000.00; net worth EUR 1000.00 and INR 5000.00; owed to you EUR 0.00" in overview)
+    }
 }

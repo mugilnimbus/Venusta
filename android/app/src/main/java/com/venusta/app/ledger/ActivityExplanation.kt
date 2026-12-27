@@ -2,7 +2,6 @@ package com.venusta.app.ledger
 
 import com.venusta.app.data.AccountLiquidity
 import com.venusta.app.data.AccountNature
-import com.venusta.app.data.FinanceState
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPurpose
@@ -18,7 +17,9 @@ data class CalculationLine(
     val explanation: String,
     val amountMinor: Long? = null,
     val tone: CalculationTone = CalculationTone.NEUTRAL,
-    val showSign: Boolean = true
+    val showSign: Boolean = true,
+    /** Null for the home currency. */
+    val currencyCode: String? = null
 )
 
 data class CalculationSection(
@@ -33,6 +34,8 @@ data class ActivityExplanation(
     val summary: String,
     val headlineLabel: String,
     val headlineAmountMinor: Long,
+    /** Null for the home currency. */
+    val headlineCurrency: String? = null,
     val headlineTone: CalculationTone,
     val headlineShowSign: Boolean = true,
     val headlineZeroText: String = "No change",
@@ -48,9 +51,43 @@ private fun signedTone(amountMinor: Long) = when {
     else -> CalculationTone.NEUTRAL
 }
 
+/** What one saved record did to the user's money, read from its postings. */
+private class Effect(book: PersonalBook, record: RecordRef) {
+    private val postings = book.journal.entryOf(record)?.postings.orEmpty()
+
+    /** The change to the user's own account, in the currency of that account. */
+    val own: Posting? = postings.firstOrNull { it.account.key is AccountKey.Own }
+    val currency: String = own?.account?.currency ?: book.home
+
+    /** The change to the money available to use, in [currency]. A transfer between currencies has another one in the second currency. */
+    val available: Long = availableIn(currency)
+
+    /** The change to everything owned minus everything owed, in the currency of the entry. Changing money into another currency is not one. */
+    val personal: Long = -sum { it.kind == AccountKind.INCOME || it.kind == AccountKind.EXPENSE || it.key == AccountKey.StartingPosition }
+    /** The user's own share of a shared entry: spending is positive. */
+    val share: Long = sum { it.key is AccountKey.Category }
+    /** What the other members owe the user more (positive) or less because of this record. */
+    val group: Long = sum { it.key is AccountKey.Member }
+    private val waits = postings.any { it.account.key is AccountKey.AwaitingAmount }
+
+    fun availableIn(currency: String): Long = sum { it.liquid && it.currency == currency }
+
+    fun availableText(text: String) =
+        if (waits) "The account holds another currency, and it has not changed yet. Edit the entry and add the amount in that currency." else text
+
+    private fun sum(matches: (LedgerAccount) -> Boolean): Long = postings.filter { matches(it.account) }.sumExact { it.amountMinor }
+}
+
+/** The two amounts of an entry between currencies as its rate, or nothing for one currency. */
+private fun rateLine(currency: String, amountMinor: Long, otherCurrency: String, otherMinor: Long?): List<CalculationLine> {
+    val rate = otherMinor?.takeIf { currency != otherCurrency }?.let { exchangeRate(amountMinor, it) } ?: return emptyList()
+    return listOf(CalculationLine("Exchange rate", "1 $currency = ${rate.toPlainString()} $otherCurrency. ${money(amountMinor, currency)} became ${money(otherMinor, otherCurrency)}."))
+}
+
 private fun reportCycleLine(
     income: Boolean,
     amountMinor: Long,
+    currencyCode: String,
     date: LocalDate,
     cycle: MonthlyCycle
 ): CalculationLine = if (income) {
@@ -59,7 +96,8 @@ private fun reportCycleLine(
         "This is earned income, so it is included in Home Income and income reports.",
         amountMinor,
         CalculationTone.POSITIVE,
-        showSign = false
+        showSign = false,
+        currencyCode = currencyCode
     )
 } else if (date in cycle.start..cycle.endInclusive) {
     CalculationLine(
@@ -67,7 +105,8 @@ private fun reportCycleLine(
         "Included in the current spending cycle, ${cycle.start.format(shortDate)}–${cycle.endInclusive.format(shortDate)}.",
         amountMinor,
         CalculationTone.NEGATIVE,
-        showSign = false
+        showSign = false,
+        currencyCode = currencyCode
     )
 } else {
     CalculationLine(
@@ -75,11 +114,14 @@ private fun reportCycleLine(
         "Kept in reports for ${date.format(shortDate)}, but not included in the current Home Spent total.",
         amountMinor,
         CalculationTone.NEGATIVE,
-        showSign = false
+        showSign = false,
+        currencyCode = currencyCode
     )
 }
 
-fun explainActivity(activity: FinanceActivity, state: FinanceState, today: LocalDate = LocalDate.now()): ActivityExplanation {
+/** Explains one line of the activity list. Every effect on the user's money comes from the postings of the record. */
+fun explainActivity(activity: FinanceActivity, book: PersonalBook, today: LocalDate = LocalDate.now()): ActivityExplanation {
+    val state = book.state
     val date = LocalDate.ofEpochDay(activity.epochDay)
     val dateText = date.format(fullDate)
     val cycle = monthlyCycle(today, state.monthStartDay)
@@ -88,14 +130,13 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
         activity.personalTransactionId != null -> {
             val item = state.transactions.first { it.id == activity.personalTransactionId }
             val income = item.type == TransactionType.INCOME
-            val signed = if (income) item.amountMinor else -item.amountMinor
             val accountName = state.accountName(item.account)
-            val account = state.financialAccounts.firstOrNull { it.id == item.account }
-            val accountDelta = when (account?.nature ?: AccountNature.ASSET) {
-                AccountNature.ASSET -> signed
-                AccountNature.LIABILITY -> -signed
-            }
-            val availableDelta = if (account?.nature != AccountNature.LIABILITY && account?.liquidity != AccountLiquidity.NON_LIQUID) signed else 0L
+            val account = state.accountNamed(item.account)
+            val effect = Effect(book, RecordRef(RecordKind.TRANSACTION, item.id))
+            val currency = book.own(item.account).currency
+            val moneyIn = effect.own?.amountMinor ?: 0L
+            val accountDelta = if (account?.nature == AccountNature.LIABILITY) -moneyIn else moneyIn
+            val availableDelta = effect.available
             val accountMeaning = when (account?.nature) {
                 AccountNature.LIABILITY -> if (income) "This reduced the amount owed on this account." else "This increased the amount owed on this account."
                 else -> if (income) "Money was added to this account." else "Money was taken from this account."
@@ -120,7 +161,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 CalculationSection(
                     "Items in this payment",
                     "These lines explain the categories. Together they equal the one ${if (income) "income" else "payment"} recorded above.",
-                    lines.map { line -> CalculationLine(line.description, line.category, line.amountMinor, CalculationTone.NEUTRAL, showSign = false) }
+                    lines.map { line -> CalculationLine(line.description, line.category, line.amountMinor, CalculationTone.NEUTRAL, showSign = false, currencyCode = currency) }
                 )
             }
 
@@ -137,6 +178,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 },
                 headlineLabel = if (account?.nature != AccountNature.LIABILITY && account?.liquidity != AccountLiquidity.NON_LIQUID) "Cash change" else "Available cash change",
                 headlineAmountMinor = availableDelta,
+                headlineCurrency = effect.currency,
                 headlineTone = signedTone(availableDelta),
                 headlineZeroText = "No immediate cash change",
                 sections = listOfNotNull(
@@ -146,12 +188,12 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                         "What changed on Home",
                         "How this one entry contributes to the totals you see",
                         listOf(
-                            CalculationLine(if (account?.nature == AccountNature.LIABILITY) "$accountName amount owed" else "$accountName balance", accountMeaning, accountDelta, signedTone(accountDelta)),
-                            CalculationLine("Overall balance", if (availableDelta == 0L) "This account is not immediately available cash, so Overall does not change now." else if (income) "You have this much more money available to use." else "You have this much less money available to use.", availableDelta, signedTone(availableDelta)),
-                            CalculationLine("Personal", if (income) "Earned income increases Personal." else "Your own spending reduces Personal.", signed, if (income) CalculationTone.POSITIVE else CalculationTone.NEGATIVE)
+                            CalculationLine(if (account?.nature == AccountNature.LIABILITY) "$accountName amount owed" else "$accountName balance", accountMeaning, accountDelta, signedTone(accountDelta), currencyCode = currency),
+                            CalculationLine("Overall balance", if (availableDelta == 0L) "This account is not immediately available cash, so Overall does not change now." else if (income) "You have this much more money available to use." else "You have this much less money available to use.", availableDelta, signedTone(availableDelta), currencyCode = effect.currency),
+                            CalculationLine("Personal", if (income) "Earned income increases Personal." else "Your own spending reduces Personal.", effect.personal, signedTone(effect.personal), currencyCode = currency)
                         )
                     ),
-                    CalculationSection("Where it appears", "The report or Home counter affected by this entry", listOf(reportCycleLine(income, item.amountMinor, date, cycle)))
+                    CalculationSection("Where it appears", "The report or Home counter affected by this entry", listOf(reportCycleLine(income, item.amountMinor, currency, date, cycle)))
                 )
             )
         }
@@ -160,17 +202,25 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
             val item = state.transfers.first { it.id == activity.transferId }
             val fromName = state.accountName(item.fromAccount)
             val toName = state.accountName(item.toAccount)
-            val from = state.financialAccounts.firstOrNull { it.id == item.fromAccount }
-            val to = state.financialAccounts.firstOrNull { it.id == item.toAccount }
-            val fromLedgerDelta = if (from?.nature == AccountNature.LIABILITY) item.amountMinor else -item.amountMinor
-            val toLedgerDelta = if (to?.nature == AccountNature.LIABILITY) -item.amountMinor else item.amountMinor
-            val fromAvailable = if (from?.nature != AccountNature.LIABILITY && from?.liquidity != AccountLiquidity.NON_LIQUID) -item.amountMinor else 0L
-            val toAvailable = if (to?.nature != AccountNature.LIABILITY && to?.liquidity != AccountLiquidity.NON_LIQUID) item.amountMinor else 0L
-            val availableDelta = fromAvailable + toAvailable
+            val from = state.accountNamed(item.fromAccount)
+            val to = state.accountNamed(item.toAccount)
+            val fromCurrency = book.own(item.fromAccount).currency
+            val toCurrency = book.own(item.toAccount).currency
+            // A transfer to another currency moves nothing until the amount received is entered.
+            val received = transferReceivedMinor(state, item) ?: 0L
+            val exchanged = fromCurrency != toCurrency
+            val sent = if (received == 0L) 0L else item.amountMinor
+            val fromLedgerDelta = if (from?.nature == AccountNature.LIABILITY) sent else -sent
+            val toLedgerDelta = if (to?.nature == AccountNature.LIABILITY) -received else received
+            val effect = Effect(book, RecordRef(RecordKind.TRANSFER, item.id))
+            val availableDelta = effect.available
+            val rate = rateLine(fromCurrency, item.amountMinor, toCurrency, item.receivedMinor)
             ActivityExplanation(
                 title = activity.title,
                 subtitle = "Transfer • $dateText",
                 summary = when {
+                    received == 0L -> "This transfer is not complete. Enter the amount that arrived in $toName, and both balances will change."
+                    exchanged -> "You changed ${money(item.amountMinor, fromCurrency)} from $fromName into ${money(received, toCurrency)} in $toName. It is not income or spending."
                     availableDelta == 0L -> "You moved value from $fromName to $toName. The account balances changed, but total available money, Personal, Income, and Spent did not change."
                     to?.nature == AccountNature.LIABILITY -> "You paid down $toName from $fromName. Available cash decreased and the amount you owe decreased by the same value, so Personal did not change."
                     from?.nature == AccountNature.LIABILITY -> "You moved borrowed value from $fromName into $toName. Available cash increased and the amount you owe increased by the same value, so Personal did not change."
@@ -178,6 +228,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 },
                 headlineLabel = "Amount moved",
                 headlineAmountMinor = item.amountMinor,
+                headlineCurrency = fromCurrency,
                 headlineTone = CalculationTone.ACCENT,
                 headlineShowSign = false,
                 sections = listOf(
@@ -186,16 +237,18 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                         "The same money left one account and entered another",
                         listOf(
                             CalculationLine("Date", dateText),
-                            CalculationLine(fromName, if (from?.nature == AccountNature.LIABILITY) "The amount owed on this account increased." else "Money left this account.", fromLedgerDelta, signedTone(fromLedgerDelta)),
-                            CalculationLine(toName, if (to?.nature == AccountNature.LIABILITY) "The amount owed on this account decreased." else "The same amount entered this account.", toLedgerDelta, signedTone(toLedgerDelta))
-                        )
+                            CalculationLine(fromName, if (from?.nature == AccountNature.LIABILITY) "The amount owed on this account increased." else "Money left this account.", fromLedgerDelta, signedTone(fromLedgerDelta), currencyCode = fromCurrency),
+                            CalculationLine(toName, if (to?.nature == AccountNature.LIABILITY) "The amount owed on this account decreased." else if (fromCurrency == toCurrency) "The same amount entered this account." else "The amount received entered this account.", toLedgerDelta, signedTone(toLedgerDelta), currencyCode = toCurrency)
+                        ) + rate
                     ),
                     CalculationSection(
                         if (availableDelta == 0L) "What stayed the same" else "Effect on your totals",
                         "Transfers are not new income or spending; Overall shows only immediately usable cash",
-                        listOf(
-                            CalculationLine("Overall balance", if (availableDelta == 0L) "The available portions cancel each other, so usable cash is unchanged." else "Overall includes only liquid asset accounts, so this transfer changes usable cash.", availableDelta, signedTone(availableDelta)),
-                            CalculationLine("Personal", "You still own the same total value.", 0L),
+                        listOf(fromCurrency, toCurrency).distinct().map { currency ->
+                            val change = effect.availableIn(currency)
+                            CalculationLine(if (exchanged) "Overall balance in $currency" else "Overall balance", if (change == 0L) "Usable cash in this currency is unchanged." else "Overall includes only liquid asset accounts, so this transfer changes usable cash.", change, signedTone(change), currencyCode = currency)
+                        } + listOf(
+                            CalculationLine("Personal", if (exchanged) "You own the same value, now in another currency." else "You still own the same total value.", 0L),
                             CalculationLine("Income and Spent", "Transfers are excluded from income and expense reports.", 0L)
                         )
                     )
@@ -208,8 +261,9 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
             val payment = state.loanPayments.first { it.id == activity.loanPaymentId }
             val borrowed = loan.direction == LoanDirection.BORROWED
             val paymentAccountName = state.accountName(payment.account)
-            val cash = if (!payment.affectsCashBalance) 0L else if (borrowed) -payment.amountMinor else payment.amountMinor
-            val personal = if (borrowed) payment.principalMinor - payment.interestMinor else payment.interestMinor - payment.principalMinor
+            val effect = Effect(book, RecordRef(RecordKind.LOAN_PAYMENT, payment.id))
+            val cash = effect.available
+            val currency = book.loanAccount(loan).currency
             val remaining = loanBalanceWithAccruedInterest(loan, state, today)
             val summary = when {
                 !payment.affectsCashBalance -> "This records a payment made in the past. It reduces the remaining loan and records the interest, but it does not remove money from today's account balance again."
@@ -223,31 +277,36 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 summary = summary,
                 headlineLabel = if (payment.affectsCashBalance) "Cash change" else "Historical cash",
                 headlineAmountMinor = cash,
+                headlineCurrency = effect.currency,
                 headlineTone = signedTone(cash),
-                headlineZeroText = "Not changed again",
+                headlineZeroText = if (payment.affectsCashBalance) "No immediate cash change" else "Not changed again",
                 sections = listOf(
                     CalculationSection(
                         "How the payment was divided",
                         "Total payment = principal + interest",
                         listOf(
-                            CalculationLine("Total payment", "The complete amount recorded for this payment.", payment.amountMinor, CalculationTone.ACCENT, showSign = false),
-                            CalculationLine("Principal", "This reduces the remaining ${if (borrowed) "debt" else "amount owed to you"}.", payment.principalMinor, CalculationTone.POSITIVE, showSign = false),
-                            CalculationLine("Interest", if (borrowed) "This is the borrowing cost and counts as spending." else "This is earned interest and counts as income.", payment.interestMinor, if (borrowed) CalculationTone.NEGATIVE else CalculationTone.POSITIVE, showSign = false)
-                        )
+                            CalculationLine("Total payment", "The complete amount recorded for this payment.", payment.amountMinor, CalculationTone.ACCENT, showSign = false, currencyCode = currency),
+                            CalculationLine("Principal", "This reduces the remaining ${if (borrowed) "debt" else "amount owed to you"}.", payment.principalMinor, CalculationTone.POSITIVE, showSign = false, currencyCode = currency),
+                            CalculationLine("Interest", if (borrowed) "This is the borrowing cost and counts as spending." else "This is earned interest and counts as income.", payment.interestMinor, if (borrowed) CalculationTone.NEGATIVE else CalculationTone.POSITIVE, showSign = false, currencyCode = currency)
+                        ) + rateLine(currency, payment.amountMinor, effect.currency, payment.accountAmountMinor)
                     ),
                     CalculationSection(
                         "What changed on Home",
                         "Cash and debt are tracked separately",
                         listOf(
-                            CalculationLine("Overall balance", if (payment.affectsCashBalance) { if (borrowed) "The complete payment left $paymentAccountName." else "The complete payment entered $paymentAccountName." } else "This past cash movement is not applied to today's account balance again.", cash, signedTone(cash)),
-                            CalculationLine("Personal", if (borrowed) "Principal reduction improves Personal; interest cost reduces it. Net change = principal − interest." else "Interest improves Personal; repaid principal reduces the receivable. Net change = interest − principal.", personal, signedTone(personal)),
-                            CalculationLine("Still ${if (borrowed) "owed" else "owed to you"}", "Remaining principal plus accrued interest after all recorded payments.", remaining, CalculationTone.ACCENT, showSign = false)
+                            CalculationLine("Overall balance", if (payment.affectsCashBalance) effect.availableText(if (borrowed) "The complete payment left $paymentAccountName." else "The complete payment entered $paymentAccountName.") else "This past cash movement is not applied to today's account balance again.", cash, signedTone(cash), currencyCode = effect.currency),
+                            CalculationLine("Personal", when {
+                                !payment.affectsCashBalance -> "The loan became smaller, and no money left or entered an account."
+                                borrowed -> "Principal moves value from your account to the debt, so it changes nothing. Only the interest reduces Personal."
+                                else -> "Principal moves value from the loan to your account, so it changes nothing. Only the interest increases Personal."
+                            }, effect.personal, signedTone(effect.personal), currencyCode = currency),
+                            CalculationLine("Still ${if (borrowed) "owed" else "owed to you"}", "Remaining principal plus accrued interest after all recorded payments.", remaining, CalculationTone.ACCENT, showSign = false, currencyCode = currency)
                         )
                     ),
                     CalculationSection(
                         "Where it appears",
                         "Principal is not income or spending",
-                        listOf(CalculationLine(if (borrowed) "Interest in Spent" else "Interest in Income", if (borrowed) "Only the interest portion is added to expense reports." else "Only the interest portion is added to income reports.", payment.interestMinor, if (borrowed) CalculationTone.NEGATIVE else CalculationTone.POSITIVE, showSign = false))
+                        listOf(CalculationLine(if (borrowed) "Interest in Spent" else "Interest in Income", if (borrowed) "Only the interest portion is added to expense reports." else "Only the interest portion is added to income reports.", payment.interestMinor, if (borrowed) CalculationTone.NEGATIVE else CalculationTone.POSITIVE, showSign = false, currencyCode = currency))
                     )
                 )
             )
@@ -256,30 +315,32 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
         activity.loanId != null -> {
             val loan = state.loans.first { it.id == activity.loanId }
             val borrowed = loan.direction == LoanDirection.BORROWED
-            val cash = loan.initialAccountChangeMinor
+            val effect = Effect(book, RecordRef(RecordKind.LOAN, loan.id))
+            val cash = effect.available
+            val currency = book.loanAccount(loan).currency
             val accountName = state.accountName(loan.account)
             val financedPurchase = loan.purpose != LoanPurpose.CASH
-            val principalLeft = loanOutstandingPrincipal(loan, state)
+            val principalLeft = loanOutstandingPrincipal(loan, state, today)
             val interest = loanAccruedInterest(loan, state, today)
             val remaining = principalLeft + interest
             val summary = when {
                 financedPurchase && cash < 0 -> "You financed a ${loan.purpose.label.lowercase()}. The financed amount became debt and was not added to your cash. Only the recorded down payment left $accountName."
                 financedPurchase -> "This records the remaining ${loan.purpose.label.lowercase()} debt without replaying the old purchase or adding the financed amount as cash. Overall is unchanged."
                 borrowed && cash == 0L -> "This records what you still owe without adding old borrowed money to today's account. The debt reduces Personal, but Overall is unchanged."
-                borrowed -> "The selected borrowed cash was added to $accountName, so Overall increased. It is not income, and the remaining debt plus interest reduces Personal."
+                borrowed -> "The selected borrowed cash was added to $accountName, so Overall increased. It is not income. The debt grew by the same amount, so only its interest reduces Personal."
                 cash == 0L -> "This records money still owed to you without removing historical cash from today's account again. The receivable increases Personal."
                 else -> "You lent money from $accountName, so Overall decreased. The remaining amount owed to you is kept as a receivable in Personal."
             }
             val contractLines = mutableListOf(
                 CalculationLine("Date recorded", dateText),
-                CalculationLine(if (financedPurchase) "Financed amount" else "Original loan amount", if (financedPurchase) "This amount became debt; it was not deposited into an account." else "The principal in the loan agreement.", loan.principalMinor, CalculationTone.NEUTRAL, showSign = false),
+                CalculationLine(if (financedPurchase) "Financed amount" else "Original loan amount", if (financedPurchase) "This amount became debt; it was not deposited into an account." else "The principal in the loan agreement.", loan.principalMinor, CalculationTone.NEUTRAL, showSign = false, currencyCode = currency),
                 CalculationLine("Loan type", loan.purpose.label),
                 CalculationLine("Cash-history choice", loan.cashTreatment.label)
             )
-            if (financedPurchase) contractLines += CalculationLine("Initial / down payment", if (cash < 0) "Recorded as paid from $accountName." else "Saved for reference only; historical cash was not replayed.", loan.downPaymentMinor, if (cash < 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false)
+            if (financedPurchase) contractLines += CalculationLine("Initial / down payment", if (cash < 0) "Recorded as paid from $accountName." else "Saved for reference only; historical cash was not replayed.", loan.downPaymentMinor, if (cash < 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false, currencyCode = currency)
             loan.reconciledBalanceMinor?.let {
                 val reconciledDate = loan.reconciledEpochDay?.let(LocalDate::ofEpochDay)?.format(shortDate).orEmpty()
-                contractLines += CalculationLine("Lender balance used", "The balance entered from the lender on $reconciledDate is the starting point for later calculations.", it, CalculationTone.ACCENT, showSign = false)
+                contractLines += CalculationLine("Lender balance used", "The balance entered from the lender on $reconciledDate is the starting point for later calculations.", it, CalculationTone.ACCENT, showSign = false, currencyCode = currency)
             }
 
             ActivityExplanation(
@@ -288,6 +349,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 summary = summary,
                 headlineLabel = "Cash change",
                 headlineAmountMinor = cash,
+                headlineCurrency = effect.currency,
                 headlineTone = signedTone(cash),
                 headlineZeroText = "No cash added",
                 sections = listOf(
@@ -296,18 +358,22 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                         "What changed on Home",
                         "Available cash and the loan balance are intentionally separate",
                         listOf(
-                            CalculationLine("Overall balance", when { cash == 0L -> "No historical cash was added to or removed from today's account."; financedPurchase -> "Only the down payment left $accountName; financed principal was not added."; borrowed -> "The selected borrowed cash was added to $accountName."; else -> "The selected amount lent was removed from $accountName." }, cash, signedTone(cash)),
-                            CalculationLine("Personal", if (borrowed) "The remaining debt reduces Personal${if (financedPurchase && cash < 0) ", and the recorded down payment also counts as spending" else ""}." else "The amount still owed to you increases Personal.", if (borrowed) (-remaining + if (financedPurchase) cash else 0L) else remaining, if (borrowed) CalculationTone.NEGATIVE else CalculationTone.POSITIVE),
-                            CalculationLine("Income and Spent", if (financedPurchase && cash < 0) "The financed principal is excluded. The down payment is included in Spent; interest is included when paid." else "Loan principal is excluded from both. Interest is counted only when it is earned or paid.", if (financedPurchase && cash < 0) loan.downPaymentMinor else 0L, if (financedPurchase && cash < 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false)
+                            CalculationLine("Overall balance", when { cash == 0L -> "No historical cash was added to or removed from today's account."; financedPurchase -> "Only the down payment left $accountName; financed principal was not added."; borrowed -> "The selected borrowed cash was added to $accountName."; else -> "The selected amount lent was removed from $accountName." }, cash, signedTone(cash), currencyCode = effect.currency),
+                            CalculationLine("Personal", when {
+                                effect.personal == 0L -> "The money and the loan changed by the same amount, so what you own minus what you owe did not change."
+                                borrowed -> "The debt reduces Personal${if (financedPurchase && cash < 0) ", and so does the down payment" else ""}. No borrowed money was added to an account."
+                                else -> "The amount owed to you increases Personal. No money was taken from an account."
+                            }, effect.personal, signedTone(effect.personal), currencyCode = currency),
+                            CalculationLine("Income and Spent", if (financedPurchase && cash < 0) "The financed principal is excluded. The down payment is included in Spent; interest is included when paid." else "Loan principal is excluded from both. Interest is counted only when it is earned or paid.", if (financedPurchase && cash < 0) loan.downPaymentMinor else 0L, if (financedPurchase && cash < 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false, currencyCode = currency)
                         )
                     ),
                     CalculationSection(
                         "How the remaining amount is calculated",
                         if (borrowed) "This is why the amount still owed may be higher than the original principal" else "This is the amount the borrower still needs to return",
                         listOf(
-                            CalculationLine("Remaining principal", "Original or reconciled principal minus recorded principal payments.", principalLeft, CalculationTone.NEUTRAL, showSign = false),
-                            CalculationLine("Accrued interest", "Interest accumulated up to today and not yet included in a payment.", interest, if (interest > 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false),
-                            CalculationLine(if (borrowed) "Still owed" else "Still owed to you", "Remaining principal + accrued interest.", remaining, CalculationTone.ACCENT, showSign = false)
+                            CalculationLine("Remaining principal", "Original or reconciled principal minus recorded principal payments.", principalLeft, CalculationTone.NEUTRAL, showSign = false, currencyCode = currency),
+                            CalculationLine("Accrued interest", "Interest accumulated up to today and not yet included in a payment.", interest, if (interest > 0) CalculationTone.NEGATIVE else CalculationTone.NEUTRAL, showSign = false, currencyCode = currency),
+                            CalculationLine(if (borrowed) "Still owed" else "Still owed to you", "Remaining principal + accrued interest.", remaining, CalculationTone.ACCENT, showSign = false, currencyCode = currency)
                         )
                     )
                 )
@@ -317,8 +383,9 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
         activity.investmentEntryId != null && activity.investmentId != null -> {
             val investment = state.investments.first { it.id == activity.investmentId }
             val entry = state.investmentEntries.first { it.id == activity.investmentEntryId }
-            val cash = investmentPersonalCashImpact(entry)
-            val summary = investmentSummary(state, investment, today)
+            val effect = Effect(book, RecordRef(RecordKind.INVESTMENT_ENTRY, entry.id))
+            val cash = effect.available
+            val summary = investmentSummary(book, investment, today)
             val personalMeaning = when (entry.type) {
                 InvestmentEntryType.CONTRIBUTION -> "You moved personal cash into an asset. Overall fell, but Personal did not: the same value became investment cost basis."
                 InvestmentEntryType.DIVIDEND, InvestmentEntryType.OWNER_SALARY -> "You received money from ${investment.name}. It entered personal cash and counts as earned income."
@@ -333,17 +400,18 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 summary = personalMeaning,
                 headlineLabel = if (cash == 0L) "Personal cash change" else "Cash change",
                 headlineAmountMinor = cash,
+                headlineCurrency = effect.currency,
                 headlineTone = signedTone(cash),
-                headlineZeroText = "Company only",
+                headlineZeroText = "No change",
                 sections = listOf(
                     CalculationSection("What was recorded", "The exact investment ledger fields", listOf(
                         CalculationLine("Date", dateText), CalculationLine("Category", entry.category),
                         CalculationLine("Amount", "Full ledger amount.", entry.amountMinor, CalculationTone.ACCENT, showSign = false),
                         CalculationLine("Cost basis disposed", "Used only for a sale, capital return or asset sale.", entry.basisMinor, showSign = false),
                         CalculationLine("Attachments", "${entry.attachments.size} saved file(s)")
-                    )),
+                    ) + rateLine(book.home, entry.amountMinor, effect.currency, entry.accountAmountMinor)),
                     CalculationSection("What changed", "Personal cash and investment value are separate", listOf(
-                        CalculationLine("Overall balance", if (cash == 0L) "No personal account was changed." else "This is the exact movement through your personal account.", cash, signedTone(cash)),
+                        CalculationLine("Overall balance", effect.availableText(if (cash == 0L) "The money available to use did not change." else "This is the exact movement through your personal account."), cash, signedTone(cash), currencyCode = effect.currency),
                         CalculationLine("Remaining cost basis", "Capital contributed minus basis already sold or returned.", summary.costBasisMinor, CalculationTone.ACCENT, showSign = false),
                         CalculationLine("Current stake value", "Latest manual valuation, or the app's derived fallback.", summary.currentValueMinor, CalculationTone.ACCENT, showSign = false),
                         CalculationLine("Unrealised gain", "Current stake value minus remaining cost basis. This is not income or cash.", summary.unrealizedGainMinor, signedTone(summary.unrealizedGainMinor))
@@ -365,12 +433,12 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
             val group = state.groups.first { it.id == activity.sharedGroupId }
             val entry = group.expenses.first { it.id == activity.sharedEntryId }
             val income = entry.type == TransactionType.INCOME
-            val ownerUserId = group.memberAccounts.firstOrNull { it.displayName == state.ownerName }?.userId
-            val ownerHandledCash = entry.paidByUserId?.let { it == ownerUserId } ?: (entry.paidBy == state.ownerName)
-            val share = sharedEntryShare(entry, state.ownerName, group)
-            val cash = if (!ownerHandledCash) 0L else if (income) entry.amountMinor else -entry.amountMinor
-            val positionDelta = if (income) (if (ownerHandledCash) -entry.amountMinor else 0L) + share else (if (ownerHandledCash) entry.amountMinor else 0L) - share
-            val personalShare = if (income) share else -share
+            val ownerHandledCash = group.payer(entry) == state.ownerName
+            val effect = Effect(book, RecordRef(RecordKind.GROUP_ENTRY, entry.id, group.id))
+            val personalShare = -effect.share
+            val share = if (income) personalShare else effect.share
+            val cash = effect.available
+            val positionDelta = effect.group
             val groupMeaning = when {
                 positionDelta > 0 -> "This increases what the group owes you."
                 positionDelta < 0 -> "This increases what you owe the group."
@@ -398,18 +466,18 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                             CalculationLine("Full amount", "Shared by ${entry.participants.size} participant(s).", entry.amountMinor, CalculationTone.NEUTRAL, showSign = false),
                             CalculationLine("Participants", entry.participants.sorted().joinToString()),
                             CalculationLine("Your share", "Your part of the full amount after an exact minor-unit split.", share, CalculationTone.ACCENT, showSign = false)
-                        )
+                        ) + if (ownerHandledCash) rateLine(book.home, entry.amountMinor, effect.currency, entry.accountAmountMinor) else emptyList()
                     ),
                     CalculationSection(
                         "What changed on Home",
                         "Cash paid, your group balance, and your own share are different values",
                         listOf(
-                            CalculationLine("Overall balance", if (cash == 0L) "${entry.paidBy} handled the cash, so your available money did not change." else if (income) "The full amount entered ${state.accountName(entry.account)}." else "The full amount left ${state.accountName(entry.account)}.", cash, signedTone(cash)),
+                            CalculationLine("Overall balance", if (!ownerHandledCash) "${entry.paidBy} handled the cash, so your available money did not change." else effect.availableText(if (income) "The full amount entered ${state.accountName(entry.account)}." else "The full amount left ${state.accountName(entry.account)}."), cash, signedTone(cash), currencyCode = effect.currency),
                             CalculationLine("Group balance", groupMeaning, positionDelta, signedTone(positionDelta)),
                             CalculationLine("Personal", "Only your share counts as your ${if (income) "income" else "spending"}.", personalShare, if (income) CalculationTone.POSITIVE else CalculationTone.NEGATIVE)
                         )
                     ),
-                    CalculationSection("Where it appears", "Reports use your share, not necessarily the full cash amount", listOf(reportCycleLine(income, share, date, cycle)))
+                    CalculationSection("Where it appears", "Reports use your share, not necessarily the full cash amount", listOf(reportCycleLine(income, share, book.home, date, cycle)))
                 )
             )
         }
@@ -417,15 +485,11 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
         activity.settlementId != null && activity.sharedGroupId != null -> {
             val group = state.groups.first { it.id == activity.sharedGroupId }
             val settlement = group.settlements.first { it.id == activity.settlementId }
-            val ownerUserId = group.memberAccounts.firstOrNull { it.displayName == state.ownerName }?.userId
-            val ownerPaid = settlement.fromUserId?.let { it == ownerUserId } ?: (state.ownerName == settlement.from)
-            val ownerReceived = settlement.toUserId?.let { it == ownerUserId } ?: (state.ownerName == settlement.to)
-            val cash = when {
-                ownerPaid -> -settlement.amountMinor
-                ownerReceived -> settlement.amountMinor
-                else -> 0L
-            }
-            val groupChange = -cash
+            val ownerPaid = group.currentName(settlement.from, settlement.fromUserId) == state.ownerName
+            val ownerReceived = group.currentName(settlement.to, settlement.toUserId) == state.ownerName
+            val effect = Effect(book, RecordRef(RecordKind.SETTLEMENT, settlement.id, group.id))
+            val cash = effect.available
+            val groupChange = effect.group
             val summary = when {
                 ownerPaid -> "You paid ${settlement.to} to clear an existing group debt. Overall decreased, and the amount you owed the group decreased by the same amount. This is not new spending."
                 ownerReceived -> "You received money from ${settlement.from} for an existing group balance. Overall increased, and the amount owed to you decreased by the same amount. This is not new income."
@@ -438,6 +502,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                 summary = summary,
                 headlineLabel = "Cash change",
                 headlineAmountMinor = cash,
+                headlineCurrency = effect.currency,
                 headlineTone = signedTone(cash),
                 sections = listOf(
                     CalculationSection(
@@ -445,9 +510,9 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
                         "A previous group balance was paid back",
                         listOf(
                             CalculationLine("Payment", "${settlement.from} paid ${settlement.to}.", settlement.amountMinor, CalculationTone.ACCENT, showSign = false),
-                            CalculationLine("Overall balance", if (ownerPaid) "Money left your available cash." else if (ownerReceived) "Money entered your available cash." else "You did not handle this cash.", cash, signedTone(cash)),
+                            CalculationLine("Overall balance", effect.availableText(if (ownerPaid) "Money left your available cash." else if (ownerReceived) "Money entered your available cash." else "You did not handle this cash."), cash, signedTone(cash), currencyCode = effect.currency),
                             CalculationLine("Group balance", if (ownerPaid) "The amount you owe is reduced." else if (ownerReceived) "The amount owed to you is reduced." else "Your group balance is unchanged.", groupChange, signedTone(groupChange))
-                        )
+                        ) + if (ownerPaid || ownerReceived) rateLine(book.home, settlement.amountMinor, effect.currency, settlement.accountAmountMinor) else emptyList()
                     ),
                     CalculationSection(
                         "What stayed the same",
@@ -467,6 +532,7 @@ fun explainActivity(activity: FinanceActivity, state: FinanceState, today: Local
             summary = "This activity has no additional calculation details.",
             headlineLabel = "Recorded change",
             headlineAmountMinor = activity.signedAmountMinor,
+            headlineCurrency = activity.currencyCode,
             headlineTone = signedTone(activity.signedAmountMinor),
             sections = listOf(CalculationSection("Recorded details", lines = listOf(CalculationLine("Date", dateText))))
         )

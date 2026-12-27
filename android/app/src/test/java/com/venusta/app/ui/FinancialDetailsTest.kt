@@ -10,9 +10,9 @@ class FinancialDetailsTest {
     @Test fun `groups category totals and keeps individual invoice items`() {
         val date = LocalDate.of(2026, 8, 25)
         val lines = listOf(
-            ReportLine("one", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 820, expenseImpactMinor = 820, note = "Tesco", lineItemDescription = "Milk"),
-            ReportLine("two", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 180, expenseImpactMinor = 180, note = "Cafe", lineItemDescription = "Coffee"),
-            ReportLine("three", date, "Personal", ReportLineType.EXPENSE, "Travel", "Bank", 650, expenseImpactMinor = 650, note = "Bus")
+            ReportLine("one", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 820, "EUR", expenseImpactMinor = 820, note = "Tesco", lineItemDescription = "Milk"),
+            ReportLine("two", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 180, "EUR", expenseImpactMinor = 180, note = "Cafe", lineItemDescription = "Coffee"),
+            ReportLine("three", date, "Personal", ReportLineType.EXPENSE, "Travel", "Bank", 650, "EUR", expenseImpactMinor = 650, note = "Bus")
         )
 
         val groups = spendingCategoryDetails(lines) { it.expenseImpactMinor }

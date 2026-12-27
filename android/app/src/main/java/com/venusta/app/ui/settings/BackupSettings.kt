@@ -20,6 +20,7 @@ import com.venusta.app.data.accountName
 import com.venusta.app.data.decryptBackup
 import com.venusta.app.data.encryptBackup
 import com.venusta.app.data.isEncryptedBackup
+import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.AppCard
 import com.venusta.app.ui.SectionTitle
 import com.venusta.app.ui.SettingsActionRow
@@ -124,7 +125,7 @@ private fun transactionsCsv(state: FinanceState): String = buildString {
                 LocalDate.ofEpochDay(item.epochDay).format(DateTimeFormatter.ISO_DATE),
                 item.minuteOfDay?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty(), item.id, line.description,
                 item.type.name.lowercase(), line.category, state.accountName(item.account),
-                "%.2f".format(java.util.Locale.ROOT, amount), state.currencyCode, item.paymentMethod, item.note
+                "%.2f".format(java.util.Locale.ROOT, amount), referenceCurrency(state, item.account), item.paymentMethod, item.note
             ).joinToString(",") { csvCell(it) })
         }
     }

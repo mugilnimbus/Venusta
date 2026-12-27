@@ -50,12 +50,12 @@ internal fun ChatWelcome() {
 
 /** One message, or the card of the record it saved. */
 @Composable
-internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, ledger: FinanceState?, currencyCode: String, onEditSaved: (SavedRecordRef) -> Unit, onUndo: (String) -> Unit) {
+internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, ledger: FinanceState?, onEditSaved: (SavedRecordRef) -> Unit, onUndo: (String) -> Unit) {
     val user = message.role == AssistantMessageRole.USER
     val savedRef = message.saved
     val undo = message.undo
     if (savedRef != null && ledger != null) {
-        SavedEntryCard(savedRef, ledger, currencyCode, state.busy) { onEditSaved(savedRef) }
+        SavedEntryCard(savedRef, ledger, state.busy) { onEditSaved(savedRef) }
         if (undo != null) UndoLine(undo.undone, state.busy) { onUndo(message.id) }
         return
     }

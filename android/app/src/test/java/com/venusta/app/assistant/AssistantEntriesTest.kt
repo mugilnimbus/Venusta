@@ -47,9 +47,9 @@ class AssistantEntriesTest {
             run("add_expense", """{"amount":3.5,"category":"Food","account":"Cash"}""").draft!!,
             run("add_transfer", """{"amount":200,"from":"Bank","to":"Savings"}""").draft!!
         )
-        val message = entriesReadyMessage(drafts) { "€${it / 100.0}" }
+        val message = entriesReadyMessage(drafts, loanLedger)
         assertTrue(message, message.startsWith("Ready to add 2 entries"))
-        assertTrue(message, "transfer of €200.0 from Bank to Savings" in message)
+        assertTrue(message, "transfer of €200.00 from Bank to Savings" in message)
         assertFalse(message, "saved." in message.lowercase())
     }
 
@@ -84,14 +84,14 @@ class AssistantEntriesTest {
     }
 
     @Test fun `an expense reads as note then details`() {
-        val view = SavedEntryView("Expense", 240, false, listOf("Note" to "Bus ticket", "Category" to "Transport", "Account" to "Cash", "Date" to "2026-12-05"))
+        val view = SavedEntryView("Expense", 240, "EUR", false, listOf("Note" to "Bus ticket", "Category" to "Transport", "Account" to "Cash", "Date" to "2026-12-05"))
         val (headline, details) = view.compactLines()
         assertEquals("Bus ticket", headline)
         assertTrue(details, details.startsWith("Expense · Transport · Cash · 5 "))
     }
 
     @Test fun `a transfer shows its direction`() {
-        val view = SavedEntryView("Transfer", 20_000, false, listOf("From" to "Bank", "To" to "Cash", "Date" to "2026-12-05"))
+        val view = SavedEntryView("Transfer", 20_000, "EUR", false, listOf("From" to "Bank", "To" to "Cash", "Date" to "2026-12-05"))
         val (headline, details) = view.compactLines()
         assertEquals("Transfer", headline)
         assertTrue(details, details.startsWith("Bank → Cash · "))
@@ -99,13 +99,13 @@ class AssistantEntriesTest {
 
     @Test fun `the ready message never claims a save`() {
         val draft = addEntry("""{"type":"expense","amount":120,"category":"Food","account":"Cash"}""").draft!!
-        val message = entryReadyMessage(draft) { "₹${it / 100}" }
+        val message = entryReadyMessage(draft, ledger)
         assertTrue("nothing is saved yet" in message)
     }
 
     @Test fun `the ready message names a loan not income`() {
         val draft = addLoan("""{"direction":"borrowed","person":"A","amount":400,"account":"Bank","months":6}""").draft!!
-        val message = entryReadyMessage(draft) { "€${it / 100}" }
+        val message = entryReadyMessage(draft, loanLedger)
         assertTrue(message, "loan" in message.lowercase())
         assertFalse(message, "income" in message.lowercase())
         assertTrue(message, "nothing is saved" in message.lowercase())
@@ -113,8 +113,8 @@ class AssistantEntriesTest {
 
     @Test fun `the saved message says what went into the ledger`() {
         val draft = addLoan("""{"direction":"borrowed","person":"A","amount":400,"account":"Bank","months":6}""").draft!!
-        val message = savedSummary(draft) { "€${it / 100}" }
-        assertTrue(message, message.startsWith("Saved a loan: you borrowed €400 from A into Bank on $today, due ${today.plusMonths(6)}."))
+        val message = savedSummary(draft, loanLedger)
+        assertTrue(message, message.startsWith("Saved a loan: you borrowed €400.00 from A into Bank on $today, due ${today.plusMonths(6)}."))
         assertTrue(message, "Edit" in message)
     }
 

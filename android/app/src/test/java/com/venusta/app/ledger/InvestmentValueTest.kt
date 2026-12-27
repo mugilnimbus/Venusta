@@ -17,7 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class InvestmentEngineTest {
+class InvestmentValueTest {
     private val today = LocalDate.of(2026, 8, 24)
     private val investment = Investment("inv", "Tiny Co", InvestmentKind.STARTUP, 10_000, today.toEpochDay())
     private val businessBank = InvestmentAccount("biz", investment.id, "Tiny Co current", InvestmentAccountType.BANK)
@@ -26,12 +26,13 @@ class InvestmentEngineTest {
         id: String, type: InvestmentEntryType, amount: Long, basis: Long = 0, principal: Long = 0,
         personal: String? = DEFAULT_BANK_ACCOUNT_ID, business: String? = businessBank.id
     ) = InvestmentEntry(id, investment.id, type, amount, type.label, personal, business, null, basis, principal, epochDay = today.toEpochDay())
+    private fun figures(state: FinanceState, day: LocalDate = today) = Figures(PersonalBook(state), day)
 
     @Test fun `contribution moves cash but is not spending or income`() {
         val state = FinanceState(investments = listOf(investment), investmentAccounts = listOf(businessBank), investmentEntries = listOf(entry("c", InvestmentEntryType.CONTRIBUTION, 100_000)))
-        assertEquals(-100_000, overallBalance(state))
-        assertEquals(100_000, investmentSummary(state, investment, today).costBasisMinor)
-        val line = reportLines(state, ReportQuery(today, today)).single()
+        assertEquals(-100_000, figures(state).available)
+        assertEquals(100_000, investmentSummary(PersonalBook(state), investment, today).costBasisMinor)
+        val line = reportLines(PersonalBook(state), ReportQuery(today, today)).single()
         assertEquals(0, line.incomeImpactMinor)
         assertEquals(0, line.expenseImpactMinor)
         assertEquals(0, line.spendingImpactMinor)
@@ -46,10 +47,10 @@ class InvestmentEngineTest {
                 entry("e", InvestmentEntryType.OPERATING_EXPENSE, 10_000, personal = null)
             )
         )
-        assertEquals(-100_000, overallBalance(state))
-        assertEquals(30_000, investmentSummary(state, investment, today).businessProfitMinor)
-        assertEquals(130_000, investmentSummary(state, investment, today).currentValueMinor)
-        assertEquals(1, reportLines(state, ReportQuery(today, today)).size)
+        assertEquals(-100_000, figures(state).available)
+        assertEquals(30_000, investmentSummary(PersonalBook(state), investment, today).businessProfitMinor)
+        assertEquals(130_000, investmentSummary(PersonalBook(state), investment, today).currentValueMinor)
+        assertEquals(1, reportLines(PersonalBook(state), ReportQuery(today, today)).size)
     }
 
     @Test fun `dividend moves personal cash and counts as income without double counting value`() {
@@ -61,10 +62,10 @@ class InvestmentEngineTest {
                 entry("d", InvestmentEntryType.DIVIDEND, 10_000)
             )
         )
-        assertEquals(-90_000, overallBalance(state))
-        val lines = reportLines(state, ReportQuery(today, today))
+        assertEquals(-90_000, figures(state).available)
+        val lines = reportLines(PersonalBook(state), ReportQuery(today, today))
         assertEquals(10_000, lines.sumOf { it.incomeImpactMinor })
-        assertEquals(110_000, investmentSummary(state, investment, today).currentValueMinor)
+        assertEquals(110_000, investmentSummary(PersonalBook(state), investment, today).currentValueMinor)
     }
 
     @Test fun `sale uses disposed basis and loss does not inflate home spent`() {
@@ -76,11 +77,11 @@ class InvestmentEngineTest {
                 entry("s", InvestmentEntryType.INVESTMENT_SALE, 80_000, basis = 100_000, business = null)
             )
         )
-        val sale = reportLines(state, ReportQuery(today, today)).first { it.id == "investment:s" }
+        val sale = reportLines(PersonalBook(state), ReportQuery(today, today)).first { it.id == "investment:s" }
         assertEquals(20_000, sale.expenseImpactMinor)
         assertEquals(0, sale.spendingImpactMinor)
-        assertEquals(0, investmentSummary(state, passive, today).costBasisMinor)
-        assertEquals(-20_000, investmentSummary(state, passive, today).realizedGainMinor)
+        assertEquals(0, investmentSummary(PersonalBook(state), passive, today).costBasisMinor)
+        assertEquals(-20_000, investmentSummary(PersonalBook(state), passive, today).realizedGainMinor)
     }
 
     @Test fun `business loan and asset purchase do not create personal wealth`() {
@@ -91,12 +92,12 @@ class InvestmentEngineTest {
                 entry("asset", InvestmentEntryType.ASSET_PURCHASE, 50_000, personal = null)
             )
         )
-        val summary = investmentSummary(state, investment, today)
+        val summary = investmentSummary(PersonalBook(state), investment, today)
         assertEquals(0, summary.businessCashMinor)
         assertEquals(50_000, summary.businessAssetsMinor)
         assertEquals(50_000, summary.businessLiabilitiesMinor)
         assertEquals(0, summary.currentValueMinor)
-        assertEquals(0, overallBalance(state))
+        assertEquals(0, figures(state).available)
     }
 
     @Test fun `latest manual valuation changes only unrealised gain`() {
@@ -106,11 +107,11 @@ class InvestmentEngineTest {
             investmentEntries = listOf(entry("c", InvestmentEntryType.CONTRIBUTION, 100_000, business = null)),
             investmentValuations = listOf(InvestmentValuation("v", passive.id, 140_000, today.toEpochDay(), "Founder update"))
         )
-        val summary = investmentSummary(state, passive, today)
+        val summary = investmentSummary(PersonalBook(state), passive, today)
         assertEquals(140_000, summary.currentValueMinor)
         assertEquals(40_000, summary.unrealizedGainMinor)
-        assertEquals(-100_000, overallBalance(state))
-        assertTrue(personalNetWorth(state, today) >= 40_000)
+        assertEquals(-100_000, figures(state).available)
+        assertTrue(figures(state, today).netWorth >= 40_000)
     }
 
     @Test fun `ownership is applied to profit but not again to owners own cost basis`() {
@@ -122,7 +123,7 @@ class InvestmentEngineTest {
                 entry("r", InvestmentEntryType.OPERATING_INCOME, 20_000, personal = null)
             )
         )
-        assertEquals(110_000, investmentSummary(state, halfOwned, today).currentValueMinor)
+        assertEquals(110_000, investmentSummary(PersonalBook(state), halfOwned, today).currentValueMinor)
     }
 
     @Test fun `full sale has zero remaining value and standard return metrics`() {
@@ -134,7 +135,7 @@ class InvestmentEngineTest {
                 entry("s", InvestmentEntryType.INVESTMENT_SALE, 120_000, basis = 100_000, business = null)
             )
         )
-        val summary = investmentSummary(state, passive, today)
+        val summary = investmentSummary(PersonalBook(state), passive, today)
         assertEquals(0L, summary.currentValueMinor)
         assertEquals(20_000L, summary.totalReturnMinor)
         assertEquals(20.0, summary.roiPercent, 0.001)
@@ -150,7 +151,7 @@ class InvestmentEngineTest {
             investments = listOf(passive), investmentEntries = listOf(contribution, sale),
             investmentValuations = listOf(InvestmentValuation("v", passive.id, 150_000, start.plusDays(1).toEpochDay()))
         )
-        val summary = investmentSummary(state, passive, today)
+        val summary = investmentSummary(PersonalBook(state), passive, today)
         assertEquals(75_000L, summary.currentValueMinor)
         assertEquals(55_000L, summary.totalReturnMinor)
         assertEquals(1.55, summary.moic, 0.001)
@@ -165,7 +166,7 @@ class InvestmentEngineTest {
                 entry("salary", InvestmentEntryType.OWNER_SALARY, 10_000)
             )
         )
-        val summary = investmentSummary(state, investment, today)
+        val summary = investmentSummary(PersonalBook(state), investment, today)
         assertEquals(10_000L, summary.ownerSalaryMinor)
         assertEquals(0L, summary.distributionsMinor)
         assertEquals(10_000L, summary.totalReturnMinor)
@@ -180,9 +181,9 @@ class InvestmentEngineTest {
                 entry("r", InvestmentEntryType.CAPITAL_RETURN, 60_000, basis = 100_000)
             )
         )
-        assertEquals(-40_000L, investmentSummary(state, investment, today).realizedGainMinor)
-        assertEquals(-40_000L, personalNetWorth(state, today))
-        val line = reportLines(state, ReportQuery(today, today)).single { it.type == ReportLineType.INVESTMENT && it.amountMinor == 60_000L }
+        assertEquals(-40_000L, investmentSummary(PersonalBook(state), investment, today).realizedGainMinor)
+        assertEquals(-40_000L, figures(state, today).netWorth)
+        val line = reportLines(PersonalBook(state), ReportQuery(today, today)).single { it.type == ReportLineType.INVESTMENT && it.amountMinor == 60_000L }
         assertEquals(40_000L, line.expenseImpactMinor)
     }
 }

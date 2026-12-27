@@ -192,7 +192,7 @@ fun TransactionRow(item: Transaction, currency: String, accountLabel: String = i
 }
 
 @Composable
-fun ActivityRow(item: FinanceActivity, currency: String, onDelete: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+fun ActivityRow(item: FinanceActivity, onDelete: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val group = item.kind in setOf(FinanceActivityKind.GROUP_EXPENSE, FinanceActivityKind.GROUP_INCOME, FinanceActivityKind.GROUP_SETTLEMENT)
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         CategoryBadge(
@@ -210,7 +210,7 @@ fun ActivityRow(item: FinanceActivity, currency: String, onDelete: (() -> Unit)?
             Text(item.subtitle.replace(" • ", " · "), style = MaterialTheme.typography.bodySmall, color = VenustaVisuals.accents.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(
-            when { item.signedAmountMinor != 0L -> money(item.signedAmountMinor, currency, signed = true); item.movedAmountMinor > 0 -> money(item.movedAmountMinor, currency); else -> "—" },
+            when { item.signedAmountMinor != 0L -> money(item.signedAmountMinor, item.currencyCode, signed = true); item.movedAmountMinor > 0 -> money(item.movedAmountMinor, item.currencyCode); else -> "—" },
             color = when { item.signedAmountMinor > 0 -> IncomeGreen; item.signedAmountMinor < 0 -> MaterialTheme.colorScheme.onSurface; else -> VenustaVisuals.accents.muted },
             fontWeight = FontWeight.SemiBold
         )

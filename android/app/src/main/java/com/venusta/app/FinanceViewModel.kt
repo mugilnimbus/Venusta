@@ -63,7 +63,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             // The ledger before this save, so the chat can keep exactly what changed for Undo.
             val before = state.value
             val outcome = edits.cards.save(draft, attachment)
-            assistant.entrySaved(before, draft, outcome.saved, outcome.detail, outcome.record, state.value.currencyCode)
+            assistant.entrySaved(before, draft, outcome.saved, outcome.detail, outcome.record)
         }
     }
 

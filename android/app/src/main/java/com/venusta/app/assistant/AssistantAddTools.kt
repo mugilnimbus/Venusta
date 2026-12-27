@@ -11,9 +11,11 @@ import com.venusta.app.data.TransactionType
 import com.venusta.app.data.expenseCategories
 import com.venusta.app.data.incomeCategories
 import com.venusta.app.invoice.InvoiceCategories
+import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.availableExpenseCategories
 import com.venusta.app.ledger.loanBalanceWithAccruedInterest
 import com.venusta.app.ledger.money
+import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import java.util.UUID
 import org.json.JSONArray
@@ -65,7 +67,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
             suggestedNewCategory = proposed
         )
         return cardResult(if (type == TransactionType.INCOME) "add_income" else "add_expense", JSONObject()
-            .put("type", type.name).put("amount", toolMoney(amount, state.currencyCode)).put("category", proposed?.let { "$it (new; the user confirms it on the card)" } ?: category)
+            .put("type", type.name).put("amount", toolMoney(amount, referenceCurrency(state, account.id))).put("category", proposed?.let { "$it (new; the user confirms it on the card)" } ?: category)
             .put("account", account.name).put("date", date.toString()).put("note", note), draft)
     }
 
@@ -89,7 +91,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         val due = args.optionalDate("due")
         val months = if (args.has("months") && !args.isNull("months")) args.optionalBoundedInt("months", 1, 1, 1_200) else null
         val dueDate = due ?: months?.let { date.plusMonths(it.toLong()) } ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "due or months is required.", "If the user said when it will be repaid, send months or due. Otherwise ask the user when.", retryable = false
+            "MISSING_ARGUMENT", "due or months is required.", "If the user said when it will be repaid, send months or due. Otherwise ask the user when the loan will be repaid.", retryable = false
         )
         if (!dueDate.isAfter(date)) throw ToolContractException("INVALID_ARGUMENT", "due $dueDate is not after the loan date $date.", "Send a repayment date after the loan date.")
         val note = args.optionalReference("note")?.take(160).orEmpty()
@@ -104,13 +106,13 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
             warnings = warnings, loan = AssistantLoanTerms(direction, counterparty, dueDate)
         )
         return cardResult("add_loan", JSONObject().put("direction", direction.name).put("person", counterparty)
-            .put("amount", toolMoney(amount, state.currencyCode)).put("account", account.name)
+            .put("amount", toolMoney(amount, referenceCurrency(state, account.id))).put("account", account.name)
             .put("date", date.toString()).put("due", dueDate.toString()).put("note", note), draft)
     }
 
     /** Money moved between two of the user's own accounts: neither income nor spending. */
     fun addTransfer(args: JSONObject): AssistantToolResult {
-        args.requireOnly("amount", "from", "to", "date", "note")
+        args.requireOnly("amount", "from", "to", "received", "date", "note")
         val amount = requiredEntryAmount(args)
         fun account(key: String, meaning: String) = args.optionalReference(key)?.let { resolveAccount(state, it) } ?: throw ToolContractException(
             "MISSING_ARGUMENT", "$key is required.", "Send $key as the account the money $meaning, such as $key=\"${state.financialAccounts.firstOrNull { it.active }?.name ?: "Bank"}\"."
@@ -124,6 +126,12 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         val from = account("from", "left")
         val to = account("to", "went into")
         if (from.id == to.id) throw ToolContractException("INVALID_ARGUMENT", "from and to are the same account.", "Send two different accounts.")
+        val sentIn = accountCurrency(state, from)
+        val receivedIn = accountCurrency(state, to)
+        val received = if (sentIn == receivedIn) null else args.optionalAmount("received")?.takeIf { it in 1L..MAX_ENTRY_MINOR } ?: throw ToolContractException(
+            "MISSING_ARGUMENT", "${from.name} holds $sentIn and ${to.name} holds $receivedIn, so received is required.",
+            "Ask the user how much $receivedIn arrived in ${to.name}. Never calculate it from a rate you know.", retryable = false
+        )
         val date = entryDate(args, today)
         val note = args.optionalReference("note")?.take(160).orEmpty()
         val warnings = listOfNotNull(state.transfers.firstOrNull {
@@ -132,10 +140,10 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         val draft = AssistantEntryDraft(
             source = AssistantEntrySource.CHAT, type = TransactionType.EXPENSE, amountMinor = amount, category = "Transfer",
             accountId = from.id, accountName = from.name, date = date, note = note, warnings = warnings,
-            toAccountId = to.id, toAccountName = to.name
+            toAccountId = to.id, toAccountName = to.name, receivedMinor = received
         )
-        return cardResult("add_transfer", JSONObject().put("amount", toolMoney(amount, state.currencyCode))
-            .put("from", from.name).put("to", to.name).put("date", date.toString()), draft)
+        return cardResult("add_transfer", JSONObject().put("amount", toolMoney(amount, referenceCurrency(state, from.id)))
+            .put("received", received?.let { toolMoney(it, receivedIn) }).put("from", from.name).put("to", to.name).put("date", date.toString()), draft)
     }
 
     /** A payment on an existing loan: paying back what the user borrowed, or getting back what they lent. */
@@ -153,7 +161,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
             "NOTHING_OWED", "The loan with ${loan.counterparty} is already paid off.", "Give a final answer saying so.", retryable = false
         )
         if (amount > outstanding) throw ToolContractException(
-            "OUT_OF_RANGE", "${toolMoney(amount, state.currencyCode)} is more than the ${toolMoney(outstanding, state.currencyCode)} still owed.",
+            "OUT_OF_RANGE", "${toolMoney(amount, referenceCurrency(state, loan.account))} is more than the ${toolMoney(outstanding, referenceCurrency(state, loan.account))} still owed.",
             "Ask the user to check the amount with a clarification.", retryable = false
         )
         val account = args.optionalReference("account")?.let { resolveAccount(state, it) }
@@ -168,8 +176,8 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         )
         return cardResult("add_loan_payment", JSONObject().put("person", loan.counterparty)
             .put("direction", if (loan.direction == LoanDirection.BORROWED) "you pay back" else "you are paid back")
-            .put("amount", toolMoney(amount, state.currencyCode)).put("account", account.name).put("date", date.toString())
-            .put("stillOwedBefore", toolMoney(outstanding, state.currencyCode)), draft)
+            .put("amount", toolMoney(amount, referenceCurrency(state, loan.account))).put("account", account.name).put("date", date.toString())
+            .put("stillOwedBefore", toolMoney(outstanding, referenceCurrency(state, loan.account))), draft)
     }
 
     /** Money put into an investment: an existing one when the name matches, otherwise a new one. */
@@ -264,7 +272,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
             category = args.optionalReference("category")?.let { categoryName(state, it) } ?: "Bills", account = account.id,
             startEpochDay = firstDue.toEpochDay(), intervalCount = count, intervalUnit = unit, note = args.optionalReference("note")?.take(2_000).orEmpty()
         )
-        val money = money(amount, state.currencyCode)
+        val money = money(amount, referenceCurrency(state, account.id))
         return changeResult(today, "add_schedule", AssistantRecordChange(AssistantChangeAction.ADD, "Scheduled payment", "$title · $money", listOf(
             AssistantChangeRow("Amount", null, money), AssistantChangeRow("Repeats", null, args.optionalReference("repeats")?.lowercase() ?: "monthly"),
             AssistantChangeRow("First due", null, firstDue.toString()), AssistantChangeRow("Account", null, account.name)

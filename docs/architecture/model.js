@@ -15,8 +15,8 @@ window.ARCH_MODEL = {
     { id: 'ledger_state', name: 'Ledger', note: 'The whole personal ledger, as it is in memory. It is saved as one encrypted row for each record.', fields: { accounts: 'json', transactions: 'json', loans: 'json', schedules: 'json', investments: 'json', groups: 'json', settings: 'json' } },
     { id: 'record', name: 'Ledger record', note: 'An entry, a transfer, a loan, a loan payment, a schedule, an account or any other kind of record.', fields: { id: 'uuid', kind: 'enum', date: 'date', amount_minor: 'integer', account_id: 'uuid', details: 'json' } },
     { id: 'record_change', name: 'Record change', note: 'Only the records that differ, before and after.', fields: { before: 'record', after: 'record' } },
+    { id: 'journal', name: 'Journal', note: 'One entry for each record. It exists only in memory.', fields: { record_id: 'uuid', day: 'date', postings: 'json' } },
     { id: 'balance', name: 'Balance', fields: { account_id: 'uuid', amount_minor: 'integer', currency: 'string', as_of: 'date' } },
-    { id: 'exchange_rate', name: 'Exchange rate', fields: { from: 'string', to: 'string', date: 'date', rate: 'number' } },
     { id: 'statement', name: 'Monthly statement', fields: { account_id: 'uuid', month: 'date', opening_minor: 'integer', lines: 'json', closing_minor: 'integer' } },
     { id: 'balance_check', name: 'Balance check', fields: { account_id: 'uuid', date: 'date', amount_minor: 'integer' } },
     { id: 'check_result', name: 'Check result', fields: { check: 'balance_check', calculated_minor: 'integer', difference_minor: 'integer' } },
@@ -137,19 +137,23 @@ window.ARCH_MODEL = {
                   failure: 'A failed write leaves every row as it was; an unreadable database locks the app and never resets the records.',
                   code: 'android/app/src/main/java/com/venusta/app/data/LedgerStore.kt' }
               ] },
-            { id: 'read', kind: 'group', name: 'Read', does: 'Calculates every amount from the records when a screen needs it.',
+            { id: 'read', kind: 'group', name: 'Read', does: 'Calculates every amount from the postings of the records when a screen needs it.',
               children: [
-                { id: 'balances', kind: 'step', name: 'Balances', in: 'ledger_state', out: 'balance',
-                  does: 'Adds the opening balance and every movement of an account up to a date.',
-                  rules: ['One list of movements feeds balances and statements, so the two always agree', 'Records before the tracking start do not change the balance'],
-                  code: 'android/app/src/main/java/com/venusta/app/ledger/AccountBalances.kt' },
+                { id: 'post', kind: 'step', name: 'Post the records', in: 'ledger_state', out: 'journal',
+                  does: 'Turns each saved record into one double-entry entry with its posting rule.',
+                  rules: ['The postings of an entry add up to zero in each currency; any other entry is refused', 'The opening entry of an account is dated on its tracking start and takes in older records', 'An amount between currencies uses the latest rate known on its day'],
+                  choice: 'Postings are the only calculation and are never saved', why: 'One rule for each kind of record, so no two figures can disagree (ADR 0017)',
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/PersonalBook.kt' },
+                { id: 'balances', kind: 'step', name: 'Balances', in: 'journal', out: 'balance',
+                  does: 'Adds up the postings of an account until a date.',
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/Journal.kt' },
                 { id: 'summary', kind: 'step', name: 'Home and report figures', in: 'balance', out: 'summary',
-                  does: 'Calculates Overall, Personal, Spent, Owed and due payments.',
-                  status: 'revisit', question: 'Overall and Personal add accounts in other currencies without converting them. The exchange rates of the user must be used first (docs/MONEY_MODEL.md, M-12).',
-                  code: 'android/app/src/main/java/com/venusta/app/ledger/FinanceSummary.kt' },
-                { id: 'statement', kind: 'step', name: 'Monthly statement', in: 'ledger_state', out: 'statement',
+                  does: 'Calculates Overall, Personal, Spent, Owed and due payments in the home currency.',
+                  rules: ['A balance uses the latest rate, and spending the rate of its own day (docs/MONEY_MODEL.md, M-12)', 'An amount without a rate is left out, and its currency is named'],
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/Figures.kt' },
+                { id: 'statement', kind: 'step', name: 'Monthly statement', in: 'journal', out: 'statement',
                   does: 'Shows one account for one month: balance before, the entries, balance after (Issue #34).',
-                  code: 'android/app/src/main/java/com/venusta/app/ledger/LedgerChecks.kt' },
+                  code: 'android/app/src/main/java/com/venusta/app/ledger/AccountStatement.kt' },
                 { id: 'check', kind: 'step', name: 'Balance check', in: 'balance_check', out: 'check_result',
                   does: 'Compares a balance from a bank or lender statement with the calculated balance and shows the difference.',
                   rules: ['A balance check never changes a balance', 'The user can set the opening from a check when the check is on or after the tracking start and the opening stays zero or more', 'Moving the tracking start earlier keeps the old start balance as a check', 'A locked month refuses any added, edited or deleted record dated in it; locks and checks stay free', 'Each local edit or delete keeps the earlier version, encrypted, with the time it changed'],
@@ -342,7 +346,7 @@ window.ARCH_MODEL = {
           ] },
 
         { id: 'db', kind: 'store', name: 'Encrypted database', headline: 'Room',
-          keeps: ['ledger_state', 'record', 'exchange_rate', 'month_lock', 'sync_change', 'held_change', 'chat_message', 'change_card', 'undo_record'],
+          keeps: ['ledger_state', 'record', 'month_lock', 'sync_change', 'held_change', 'chat_message', 'change_card', 'undo_record'],
           does: 'Keeps the ledger, the outbox and the chat on the phone, encrypted.',
           rules: ['Android automatic backup is off'],
           code: 'android/app/src/main/java/com/venusta/app/data/LocalDatabase.kt' }
@@ -566,8 +570,9 @@ window.ARCH_MODEL = {
     'phone.ledger.write.diff -> phone.ledger.write.save : record_change',
     'phone.ledger.read.balances -> phone.ledger.read.summary : balance',
     'phone.ledger.read.balances -> phone.ledger.read.check : balance',
-    'phone.db -> phone.ledger.read.balances : ledger_state (store)',
-    'phone.db -> phone.ledger.read.statement : ledger_state (store)',
+    'phone.db -> phone.ledger.read.post : ledger_state (store)',
+    'phone.ledger.read.post -> phone.ledger.read.balances : journal',
+    'phone.ledger.read.post -> phone.ledger.read.statement : journal',
     'phone.db -> phone.ledger.write.locked : month_lock (store)',
     'phone.ledger.read.statement -> app.main.home : statement (ui)',
     'phone.ledger.read.check -> app.main.home : check_result (ui)',
@@ -722,7 +727,7 @@ window.ARCH_MODEL = {
   journeys: [
     { id: 'save_entry', name: 'The user saves an entry', type: 'user', critical: true, requirements: ['US-001', 'US-002', 'NFR-001'], paths: [
       'app.main.save -> phone.ledger.write.validate -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
-      'phone.db -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.main.home',
+      'phone.db -> phone.ledger.read.post -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.main.home',
       'phone.ledger.write.locked -> app.main.notice',
       'phone.ledger.write.queue -> phone.sync.up.tick',
       'phone.ledger.write.validate -> app.main.notice'
@@ -806,7 +811,7 @@ window.ARCH_MODEL = {
     { id: 'confirm_change', name: 'The user confirms a change card', type: 'user', critical: true, requirements: ['US-011', 'NFR-001'], paths: [
       'app.chat.confirm -> phone.assistant.confirm.still_valid -> phone.assistant.confirm.keep -> phone.ledger.write.validate -> phone.ledger.write.locked -> phone.ledger.write.diff -> phone.ledger.write.queue -> phone.ledger.write.save -> phone.db',
       'phone.assistant.confirm.keep -> phone.db',
-      'phone.db -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.chat.messages',
+      'phone.db -> phone.ledger.read.post -> phone.ledger.read.balances -> phone.ledger.read.summary -> app.chat.messages',
       'phone.assistant.confirm.still_valid -> app.main.notice'
     ] },
 
@@ -906,11 +911,11 @@ window.ARCH_MODEL = {
     ], notes: { 'phone.assistant.turn.local': 'In the benchmark, the model session is the local model server instead of Nimbus AI.' } },
     { id: 'balance_check', name: 'The user checks an account against a statement', type: 'user', paths: [
       'app.main.check -> phone.ledger.read.check -> app.main.home',
-      'phone.db -> phone.ledger.read.balances -> phone.ledger.read.check'
+      'phone.db -> phone.ledger.read.post -> phone.ledger.read.balances -> phone.ledger.read.check'
     ] },
     { id: 'monthly_statement', name: 'The user opens a monthly statement', type: 'user', paths: [
       'app.main.month -> phone.ledger.read.statement -> app.main.home',
-      'phone.db -> phone.ledger.read.statement'
+      'phone.db -> phone.ledger.read.post -> phone.ledger.read.statement'
     ] },
     { id: 'lock_month', name: 'The user locks a checked month', type: 'user', paths: [
       'app.main.lock -> phone.ledger.lock -> phone.db',

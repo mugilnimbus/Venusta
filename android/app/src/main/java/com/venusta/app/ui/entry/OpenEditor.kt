@@ -53,7 +53,7 @@ internal fun editorForCard(draft: AssistantEntryDraft, state: FinanceState): Ope
             draft.id, draft.amountMinor, draft.type, draft.suggestedNewCategory ?: draft.category, draft.accountId.ifBlank { DEFAULT_BANK_ACCOUNT_ID },
             day, note = draft.note, paymentMethod = draft.paymentMethod
         ))
-        AssistantEntryKind.TRANSFER -> EditorContent.Transfer(AccountTransfer(draft.id, draft.amountMinor, draft.accountId, draft.toAccountId, day, draft.note))
+        AssistantEntryKind.TRANSFER -> EditorContent.Transfer(AccountTransfer(draft.id, draft.amountMinor, draft.accountId, draft.toAccountId, day, draft.note, draft.receivedMinor))
         AssistantEntryKind.LOAN -> draft.loan?.let { loan ->
             EditorContent.LoanPlan(Loan(
                 id = draft.id, counterparty = loan.counterparty, direction = loan.direction, principalMinor = draft.amountMinor,
