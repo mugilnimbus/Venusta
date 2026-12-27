@@ -47,7 +47,7 @@ internal class AccountFlowTest : RealServer() {
     @Test fun `an account in the Trash is signed out and can come back`() = server { client ->
         val asha = client.register("asha")
         client.save(asha, account("Bank"))
-        client.deleteAccount(asha, "TRASH", password = "not-the-password", status = 403)
+        client.deleteAccount(asha, "TRASH", password = "wrong", status = 403)
         client.deleteAccount(asha, "TRASH")
         client.send("GET", "/v1/me", null, asha, 401)
         client.send("POST", "/v1/auth/login", json.encodeToString(LoginRequest("asha", PASSWORD)), null, 401)
