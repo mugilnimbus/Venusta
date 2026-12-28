@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.FinanceState
@@ -79,7 +78,7 @@ fun TransactionsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            PageHeader("Activity", "${items.size} matching entries • tap any entry to see its calculation", Icons.AutoMirrored.Filled.ReceiptLong)
+            PageHeader("Activity", "${items.size} ${if (items.size == 1) "entry" else "entries"}", Icons.AutoMirrored.Filled.ReceiptLong)
         }
         item {
             AppCard(Modifier.fillMaxWidth()) {

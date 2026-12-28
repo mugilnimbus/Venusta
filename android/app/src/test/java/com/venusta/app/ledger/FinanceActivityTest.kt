@@ -3,6 +3,8 @@ package com.venusta.app.ledger
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FriendGroup
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
@@ -41,5 +43,12 @@ class FinanceActivityTest {
         val row = financeActivity(PersonalBook(state)).single { it.transferId == "t1" }
         assertEquals(0L, row.signedAmountMinor)
         assertEquals(5_000L, row.movedAmountMinor)
+    }
+
+    @Test fun `a loan that pays for a purchase shows its size but adds nothing to an account`() {
+        val loan = Loan("l", "Dealer", LoanDirection.BORROWED, 2_000_000, "Bank", 20_000, initialCashImpactMinor = 0)
+        val row = financeActivity(PersonalBook(FinanceState(loans = listOf(loan)))).single()
+        assertEquals(0L, row.signedAmountMinor)
+        assertEquals(2_000_000L, row.movedAmountMinor)
     }
 }

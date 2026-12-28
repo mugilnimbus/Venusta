@@ -191,19 +191,19 @@ fun TransactionRow(item: Transaction, currency: String, accountLabel: String = i
     }
 }
 
+internal fun activityIcon(item: FinanceActivity): ImageVector = when (item.kind) {
+    FinanceActivityKind.TRANSFER -> Icons.Default.SwapHoriz
+    FinanceActivityKind.LOAN_STARTED -> Icons.Default.AccountBalance
+    FinanceActivityKind.LOAN_PAYMENT -> Icons.Default.Payments
+    FinanceActivityKind.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
+    FinanceActivityKind.GROUP_EXPENSE, FinanceActivityKind.GROUP_INCOME, FinanceActivityKind.GROUP_SETTLEMENT -> Icons.Default.Groups
+    else -> categoryIcon(item.subtitle.substringBefore(" • "))
+}
+
 @Composable
 fun ActivityRow(item: FinanceActivity, onDelete: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
-    val group = item.kind in setOf(FinanceActivityKind.GROUP_EXPENSE, FinanceActivityKind.GROUP_INCOME, FinanceActivityKind.GROUP_SETTLEMENT)
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        CategoryBadge(
-            when (item.kind) {
-                FinanceActivityKind.TRANSFER -> Icons.Default.SwapHoriz
-                FinanceActivityKind.LOAN_STARTED -> Icons.Default.AccountBalance
-                FinanceActivityKind.LOAN_PAYMENT -> Icons.Default.Payments
-                FinanceActivityKind.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
-                else -> if (group) Icons.Default.Groups else categoryIcon(item.subtitle.substringBefore(" • "))
-            }
-        )
+        CategoryBadge(activityIcon(item))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -217,7 +217,7 @@ fun ActivityRow(item: FinanceActivity, onDelete: (() -> Unit)? = null, onClick: 
         if (onDelete != null) IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Default.DeleteOutline, "Delete transaction", tint = VenustaVisuals.accents.muted)
         }
-        if (onClick != null) Icon(Icons.Default.ChevronRight, "Open calculation details", tint = VenustaVisuals.accents.muted.copy(alpha = .7f))
+        if (onClick != null) Icon(Icons.Default.ChevronRight, "Open entry", tint = VenustaVisuals.accents.muted.copy(alpha = .7f))
     }
 }
 

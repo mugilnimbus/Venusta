@@ -18,7 +18,7 @@ Every function reads its input and changes nothing. `book` is a `PersonalBook`. 
 | `Figures(book, today, currency)` | A day and one currency | The Home totals: `available`, `netWorth`, `debt`, `owedToUser`, `cycle`, `cashRequirement` | — |
 | `GroupBook(group, currency)` | One shared group | What each member owes | — |
 | `accountStatement(book, accountId, month)` | An account and a month | Opening balance, entries, closing balance | `null` for an unknown account |
-| `financeActivity(book)`, `explainActivity(activity, book, today)` | The book; one entry | The entries, newest first; how one entry counts | — |
+| `financeActivity(book)`, `activityDetails(activity, book, today)` | The book; one entry | The entries, newest first; the amount and the facts of one entry | — |
 
 ### Spending and budgets
 

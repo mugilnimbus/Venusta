@@ -30,7 +30,7 @@ data class FinanceActivity(
     val loanPaymentId: String? = null,
     val investmentId: String? = null,
     val investmentEntryId: String? = null,
-    /** For display only: money that moved without changing the total, such as a transfer between own accounts. */
+    /** For display only: the size of a record that did not change the total, such as a transfer between own accounts or a financed car. */
     val movedAmountMinor: Long = 0L,
     /** The currency of both amounts. */
     val currencyCode: String
@@ -83,6 +83,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                 title = if (loan.purpose != LoanPurpose.CASH) "${loan.purpose.label} with ${loan.counterparty}" else if (borrowed) "Borrowed from ${loan.counterparty}" else "Lent to ${loan.counterparty}",
                 subtitle = listOfNotNull(loan.planType.label, state.accountName(loan.account), loan.purpose.label.takeIf { loan.purpose != LoanPurpose.CASH }).joinToString(" • "),
                 signedAmountMinor = ownPosting(RecordKind.LOAN, loan.id)?.amountMinor ?: 0L,
+                movedAmountMinor = loan.principalMinor,
                 currencyCode = book.loanAccount(loan).currency,
                 searchableText = "${loan.counterparty} ${loan.note} ${loan.planType.label} ${loan.purpose.label} loan borrowed lent ${state.accountName(loan.account)}",
                 loanId = loan.id

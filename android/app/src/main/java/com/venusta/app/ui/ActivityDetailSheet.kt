@@ -4,28 +4,35 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.venusta.app.data.FinanceState
-import com.venusta.app.ledger.CalculationLine
-import com.venusta.app.ledger.CalculationTone
+import com.venusta.app.ledger.ActivityDetails
+import com.venusta.app.ledger.DetailFact
 import com.venusta.app.ledger.FinanceActivity
 import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.RecordChange
-import com.venusta.app.ledger.explainActivity
+import com.venusta.app.ledger.activityDetails
 import com.venusta.app.ledger.money
-import com.venusta.app.ui.theme.ExpenseRed
+import com.venusta.app.ui.entry.DetailsGroup
+import com.venusta.app.ui.entry.EditorHint
+import com.venusta.app.ui.entry.EditorLabel
 import com.venusta.app.ui.theme.IncomeGreen
+import com.venusta.app.ui.theme.VenustaVisuals
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
+private val entryDate = DateTimeFormatter.ofPattern("d MMMM yyyy")
+
+/** One entry: its amount, its facts, and what is owed or worth today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityDetailSheet(
@@ -36,70 +43,30 @@ fun ActivityDetailSheet(
     onDelete: () -> Unit,
     history: List<Pair<Long, RecordChange>> = emptyList()
 ) {
-    val explanation = remember(activity, state) { explainActivity(activity, PersonalBook(state)) }
+    val details = remember(activity, state) { activityDetails(activity, PersonalBook(state)) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier.fillMaxWidth().fillMaxHeight(.92f).navigationBarsPadding().padding(horizontal = 18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Calculate, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(explanation.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(explanation.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(explanation.headlineLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        if (explanation.headlineAmountMinor == 0L) explanation.headlineZeroText
-                        else money(explanation.headlineAmountMinor, explanation.headlineCurrency ?: state.currencyCode, signed = explanation.headlineShowSign),
-                        color = when (explanation.headlineTone) {
-                            CalculationTone.POSITIVE -> IncomeGreen
-                            CalculationTone.NEGATIVE -> ExpenseRed
-                            CalculationTone.ACCENT -> MaterialTheme.colorScheme.primary
-                            CalculationTone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f)) {
-                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(9.dp))
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                EntryHeader(activity, details)
+                details.attention?.let { EditorHint(it, error = true) }
+                details.groups.forEach { group ->
                     Column {
-                        Text("What this means", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Spacer(Modifier.height(3.dp))
-                        Text(explanation.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                explanation.sections.forEach { section ->
-                    SectionTitle(section.title, description = section.description)
-                    AppCard(Modifier.fillMaxWidth()) {
-                        section.lines.forEachIndexed { index, line ->
-                            CalculationLineRow(line, line.currencyCode ?: state.currencyCode)
-                            if (index != section.lines.lastIndex) HorizontalDivider(Modifier.padding(vertical = 9.dp))
+                        group.title?.let { EditorLabel(it) }
+                        DetailsGroup {
+                            group.facts.forEachIndexed { index, fact ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(start = 14.dp), color = VenustaVisuals.accents.glassEdge)
+                                FactRow(fact)
+                            }
                         }
                     }
                 }
                 RecordHistoryList(history)
-                Spacer(Modifier.height(4.dp))
             }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(6.dp)); Text("Delete")
                 }
-                Button(onClick = { onEdit?.invoke() }, enabled = onEdit != null, modifier = Modifier.weight(1f)) {
+                if (onEdit != null) Button(onClick = onEdit, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Edit, null); Spacer(Modifier.width(6.dp)); Text("Edit")
                 }
             }
@@ -108,21 +75,26 @@ fun ActivityDetailSheet(
 }
 
 @Composable
-private fun CalculationLineRow(line: CalculationLine, currency: String) {
-    val color = when (line.tone) {
-        CalculationTone.POSITIVE -> IncomeGreen
-        CalculationTone.NEGATIVE -> ExpenseRed
-        CalculationTone.ACCENT -> MaterialTheme.colorScheme.primary
-        CalculationTone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
+private fun EntryHeader(activity: FinanceActivity, details: ActivityDetails) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CategoryBadge(activityIcon(activity))
+        Text(activity.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        FitText(
+            money(details.amountMinor, details.currencyCode, signed = details.signed),
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (details.signed && details.amountMinor > 0) IncomeGreen else MaterialTheme.colorScheme.onSurface
+        )
+        Text("${details.kind} · ${LocalDate.ofEpochDay(activity.epochDay).format(entryDate)}", style = MaterialTheme.typography.bodyMedium, color = VenustaVisuals.accents.muted)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text(line.label, fontWeight = FontWeight.SemiBold)
-            Text(line.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun FactRow(fact: DetailFact) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.widthIn(max = 200.dp).padding(end = 16.dp)) {
+            Text(fact.label, style = MaterialTheme.typography.bodyMedium, color = VenustaVisuals.accents.muted)
+            if (fact.detail.isNotEmpty()) Text(fact.detail, style = MaterialTheme.typography.bodySmall, color = VenustaVisuals.accents.muted)
         }
-        line.amountMinor?.let {
-            Spacer(Modifier.width(12.dp))
-            Text(money(it, currency, signed = line.showSign && it != 0L), color = color, fontWeight = FontWeight.Bold)
-        }
+        Text(fact.value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
     }
 }
