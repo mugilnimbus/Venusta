@@ -1,0 +1,23 @@
+# Violations that existed when the component map was adopted. This list may only get shorter.
+# Each line: size, rule, place. Written by scripts/structure.py.
+623 long-file android/app/src/main/java/com/venusta/app/assistant/FinanceAssistantController.kt
+569 long-file android/app/src/main/java/com/venusta/app/data/LedgerStore.kt
+528 long-file android/app/src/main/java/com/venusta/app/data/Models.kt
+540 long-file android/app/src/main/java/com/venusta/app/ledger/ActivityExplanation.kt
+505 long-file server/server/src/main/resources/dashboard/app.js
+1 not-allowed edits->assistant android/app/src/main/java/com/venusta/app/edits/AssistantCardEdits.kt
+1 not-allowed edits->invoice android/app/src/main/java/com/venusta/app/edits/EntryEdits.kt
+1 not-allowed invoice->assistant android/app/src/main/java/com/venusta/app/invoice/InvoiceParser.kt
+1 not-allowed ledger->invoice android/app/src/main/java/com/venusta/app/ledger/LedgerCategories.kt
+1 not-allowed ledger->storage android/app/src/main/java/com/venusta/app/ledger/LedgerRecords.kt
+1 not-allowed model_access->assistant android/app/src/main/java/com/venusta/app/ai/NimbusAi.kt
+1 not-allowed model_access->assistant android/app/src/main/java/com/venusta/app/ai/RemoteResponsesAi.kt
+1 not-allowed model_access->assistant android/app/src/main/java/com/venusta/app/ai/ResponsesAi.kt
+1 not-allowed model_access->invoice android/app/src/main/java/com/venusta/app/ai/NimbusAi.kt
+1 not-allowed server_database->server_sync server/server/src/main/kotlin/com/venusta/server/database/Sql.kt
+1 not-allowed server_settings->server_sync server/server/src/main/kotlin/com/venusta/server/ServerConfig.kt
+1 not-allowed storage->assistant android/app/src/main/java/com/venusta/app/data/AttachmentFiles.kt
+1 not-allowed sync->assistant android/app/src/main/java/com/venusta/app/sync/EnrollmentLink.kt
+1 shared-package com.venusta.app app+reminders+screens
+1 shared-package com.venusta.app.data records+storage
+1 shared-package com.venusta.server server_app+server_settings

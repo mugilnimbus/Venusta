@@ -32,7 +32,7 @@ Group records go only to the group's members. Personal records go only to the ow
 
 ## How the code is organised
 
-Each part has its own package. A part uses the parts below it, never the ones above.
+The [component map](architecture/components.toml) says what each part owns and which parts it may use. `uv run scripts/check.py --structure` compares the code with it. The [known violations](architecture/known-violations.txt) are older than the map, and that list may only get shorter.
 
 The app, in `android/app/src/main/java/com/venusta/app/`:
 

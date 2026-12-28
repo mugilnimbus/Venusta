@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # ///
 """Run every check this project has, in order, and say which one failed.
 
@@ -8,6 +8,7 @@
     uv run scripts/check.py --android  only the Android checks
     uv run scripts/check.py --server   only the server checks
     uv run scripts/check.py --docs     only the documentation links and the version numbers
+    uv run scripts/check.py --structure  only the component map: which part may use which
 
 Exit code 0 when every check passes, 1 when one fails.
 
@@ -82,6 +83,10 @@ def test_database(venusta):
         docker("rm", "-f", name)
 
 
+def structure() -> list[tuple[str, bool]]:
+    return [("Structure", step([sys.executable, "scripts/structure.py"], ROOT))]
+
+
 def docs() -> list[tuple[str, bool]]:
     print("\n== Documentation links", flush=True)
     files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.md"], cwd=ROOT, capture_output=True, text=True).stdout.split()
@@ -122,10 +127,10 @@ def step(command: list[str], cwd: Path) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the project checks.")
-    for name in ("android", "server", "docs"):
+    for name in ("android", "server", "docs", "structure"):
         parser.add_argument(f"--{name}", action="store_true", help=f"run only the {name} checks")
     args = parser.parse_args()
-    chosen = [name for name in ("docs", "android", "server") if getattr(args, name)] or ["docs", "android", "server"]
+    chosen = [name for name in ("structure", "docs", "android", "server") if getattr(args, name)] or ["structure", "docs", "android", "server"]
     results = [result for name in chosen for result in globals()[name]()]
     print()
     for what, passed in results:

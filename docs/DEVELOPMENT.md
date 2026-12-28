@@ -155,7 +155,7 @@ A test that needs Nimbus AI or a signed-in server is skipped when that is missin
 |---|---|
 | `android/` | Venusta Android app (`com.venusta.app`), unit and device tests, Room schemas |
 | `server/` | Ktor sync and inference API, PostgreSQL migrations, Docker and Tailscale files, `venusta.py` |
-| `scripts/` | `setup.py`, which prepares a new computer, `check.py`, which runs every check, and `dev_server.py`, which runs a separate server for tests |
+| `scripts/` | `setup.py`, which prepares a new computer, `check.py`, which runs every check, `structure.py`, which compares the code with the component map, and `dev_server.py`, which runs a separate server for tests |
 | `.github/` | Manual-start CI (Linux and Windows) and Dependabot updates |
 | `docs/` | Requirements, architecture, API, decisions, security, guides, sync format fixtures |
 | `bench/` | Assistant benchmark: runs the eval on each model and keeps the results |
@@ -187,6 +187,12 @@ Server tests and jar:
 
 ```bash
 uv run scripts/check.py --server
+```
+
+Component map (which part may use which):
+
+```bash
+uv run scripts/check.py --structure
 ```
 
 Documentation links:

@@ -1,0 +1,168 @@
+# The component map: who owns what. scripts/structure.py checks the code against this file.
+# Change this file first, and the code second.
+# The app and the server never import each other. They share the sync format in docs/API.md.
+
+[settings]
+source = ["android/app/src/main/java", "server/server/src/main"]
+ignore = ["android/test-fixtures", "branding"]   # Tools that make test invoices and icons
+max_file_lines = 500
+
+# The app on the phone
+
+[components.records]
+owns = "The shape and the ID of every record, and the change that sync sends"
+not_owns = "Calculating, saving, showing"
+folder = ["android/app/src/main/java/com/venusta/app/data/Models.kt", "android/app/src/main/java/com/venusta/app/data/SyncModels.kt"]
+uses = []
+
+[components.ledger]
+owns = "Every calculation of money: balances, loans, investments, budgets, spending by category"
+not_owns = "Saving records, showing them"
+folder = "android/app/src/main/java/com/venusta/app/ledger"
+uses = ["records"]
+
+[components.storage]
+owns = "The encrypted database, the queue of unsent changes, and backups"
+not_owns = "Money rules, talking to the server"
+folder = "android/app/src/main/java/com/venusta/app/data"
+uses = ["records", "ledger"]
+
+[components.sync]
+owns = "Sign-in on the phone, sending and receiving changes, group servers"
+not_owns = "Saving records itself, server rules"
+folder = "android/app/src/main/java/com/venusta/app/sync"
+uses = ["records", "storage"]
+
+[components.edits]
+owns = "Every way to change the ledger, for a person or for a card"
+not_owns = "Calculating balances, the words of a card"
+folder = "android/app/src/main/java/com/venusta/app/edits"
+uses = ["records", "ledger", "storage"]
+
+[components.reports]
+owns = "The lines of a report and the CSV file"
+not_owns = "Calculating balances"
+folder = "android/app/src/main/java/com/venusta/app/reports"
+uses = ["records", "ledger"]
+
+[components.model_access]
+owns = "The connection to a model: Nimbus AI or the server, the chat it gets, and speech to text"
+not_owns = "What the assistant may do"
+folder = "android/app/src/main/java/com/venusta/app/ai"
+uses = ["sync"]
+
+[components.invoice]
+owns = "From a photo to a proposed entry: text, rows, dates, categories, total"
+not_owns = "Saving the entry"
+folder = "android/app/src/main/java/com/venusta/app/invoice"
+uses = ["records", "model_access"]
+
+[components.assistant]
+owns = "One chat turn: prompt, tools, checks, cards, charts and Undo"
+not_owns = "Money rules, writing records itself"
+folder = "android/app/src/main/java/com/venusta/app/assistant"
+uses = ["records", "ledger", "storage", "edits", "reports", "invoice", "model_access"]
+
+[components.reminders]
+owns = "When the phone reminds you of a due payment"
+not_owns = "Calculating the due date"
+folder = "android/app/src/main/java/com/venusta/app/PaymentReminderWorker.kt"
+uses = ["records", "ledger", "storage"]
+
+[components.screens]
+owns = "Every screen of the app, and the drafts of its forms"
+not_owns = "Any money rule"
+folder = ["android/app/src/main/java/com/venusta/app/ui", "android/app/src/main/java/com/venusta/app/FinanceViewModel.kt"]
+uses = ["records", "ledger", "storage", "sync", "edits", "reports", "model_access", "invoice", "assistant", "reminders"]
+
+[components.app]
+owns = "Starting the app and connecting its components"
+not_owns = "Any rule"
+folder = "android/app/src/main/java/com/venusta/app/MainActivity.kt"
+uses = ["records", "ledger", "storage", "sync", "edits", "reports", "model_access", "invoice", "assistant", "reminders", "screens"]
+
+# The server
+
+[components.server_settings]
+owns = "Reading and checking the settings of the server"
+not_owns = "Settings of the model engine"
+folder = "server/server/src/main/kotlin/com/venusta/server/ServerConfig.kt"
+uses = []
+
+[components.server_http]
+owns = "Limits, client address, request IDs, errors, and hashing of secrets"
+not_owns = "Who a user is"
+folder = ["server/server/src/main/kotlin/com/venusta/server/http", "server/server/src/main/kotlin/com/venusta/server/security"]
+uses = []
+
+[components.server_database]
+owns = "The database connection and its migrations"
+not_owns = "What a record means"
+folder = ["server/server/src/main/kotlin/com/venusta/server/database", "server/server/src/main/resources/db"]
+uses = ["server_settings", "server_http"]
+
+[components.server_sessions]
+owns = "Who is signed in on which phone, and invitation codes"
+not_owns = "Creating or deleting a user"
+folder = "server/server/src/main/kotlin/com/venusta/server/auth"
+uses = ["server_http", "server_database"]
+
+[components.server_change_log]
+owns = "The numbered list of changes that phones read"
+not_owns = "Which changes are allowed"
+folder = "server/server/src/main/kotlin/com/venusta/server/changes"
+uses = ["server_database", "server_sessions"]
+
+[components.server_groups]
+owns = "Shared groups and who is a member"
+not_owns = "The entries of a group"
+folder = "server/server/src/main/kotlin/com/venusta/server/groups"
+uses = ["server_http", "server_database", "server_sessions", "server_change_log"]
+
+[components.server_accounts]
+owns = "Users: registration, sign-in, deletion"
+not_owns = "Sessions, group rules"
+folder = "server/server/src/main/kotlin/com/venusta/server/accounts"
+uses = ["server_http", "server_database", "server_sessions", "server_groups"]
+
+[components.server_sync]
+owns = "Checking, saving and handing out records"
+not_owns = "Balances: only the phone calculates"
+folder = "server/server/src/main/kotlin/com/venusta/server/sync"
+uses = ["server_http", "server_database", "server_sessions", "server_change_log", "server_groups"]
+
+[components.server_dashboard]
+owns = "The pages of the server owner, and the owner sign-in"
+not_owns = "Rules of the parts it shows"
+folder = ["server/server/src/main/kotlin/com/venusta/server/dashboard", "server/server/src/main/resources/dashboard"]
+uses = ["server_settings", "server_http", "server_sessions", "server_accounts"]
+
+[components.server_inference]
+owns = "Chats with the model on the server, and the settings of its engine"
+not_owns = "What the assistant may do"
+folder = "server/server/src/main/kotlin/com/venusta/server/inference"
+uses = ["server_http", "server_sessions", "server_dashboard"]
+
+[components.server_speech]
+owns = "Speech to text on the server"
+not_owns = "Chats"
+folder = "server/server/src/main/kotlin/com/venusta/server/speech"
+uses = ["server_http", "server_sessions"]
+
+[components.server_setup]
+owns = "Changes that the setup script applies while the server runs"
+not_owns = "Reading settings at the start"
+folder = "server/server/src/main/kotlin/com/venusta/server/setup"
+uses = ["server_http", "server_dashboard"]
+
+[components.server_monitoring]
+owns = "Health, metrics and the state of backups"
+not_owns = "Making backups"
+folder = "server/server/src/main/kotlin/com/venusta/server/monitoring"
+uses = ["server_settings", "server_http", "server_database", "server_sessions", "server_accounts", "server_dashboard"]
+
+[components.server_app]
+owns = "Starting the server and connecting its components"
+not_owns = "Any rule"
+folder = "server/server/src/main/kotlin/com/venusta/server/Application.kt"
+uses = ["server_settings", "server_http", "server_database", "server_sessions", "server_change_log", "server_groups", "server_accounts", "server_sync", "server_dashboard", "server_inference", "server_speech", "server_setup", "server_monitoring"]
