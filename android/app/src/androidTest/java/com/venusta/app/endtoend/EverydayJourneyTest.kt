@@ -4,6 +4,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.ViewModelProvider
+import com.venusta.app.FinanceViewModel
 import com.venusta.app.MainActivity
 import com.venusta.app.assistant.matches
 import com.venusta.app.data.FinanceRepository
@@ -22,13 +24,15 @@ import org.junit.Test
 /**
  * Uses the whole app the way a person does: every test opens the real screens, saves through the real forms and
  * checks the ledger. It writes to the installed app's ledger, so it runs only in Venusta Dev. Each test removes
- * what it made.
+ * what it made; an account it archives.
  */
 class EverydayJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val repository by lazy { FinanceRepository.get(context) }
     private val ledger get() = repository.state.value
+    /** The app's own edits, so that a deletion also reaches the server. */
+    private val edits get() = ViewModelProvider(compose.activity)[FinanceViewModel::class.java].edits
     private val mark = "T" + System.currentTimeMillis() % 1_000_000
 
     @Before fun onlyInTheDevApp() {
@@ -36,16 +40,9 @@ class EverydayJourneyTest {
         // A test that failed half way leaves its records; they would hide the next failure.
         val left = Regex("T\\d{1,6}")
         compose.runOnUiThread {
-            repository.update { state ->
-                val sets = state.expenseSets.filter { it.name.matches(left) }.map { it.id }
-                state.copy(
-                    loans = state.loans.filterNot { it.counterparty.matches(left) },
-                    groups = state.groups.filterNot { it.name.matches(left) },
-                    expenseSets = state.expenseSets.filterNot { it.id in sets },
-                    transactions = state.transactions.filterNot { it.expenseSetId in sets },
-                    financialAccounts = state.financialAccounts.filterNot { it.name.matches(left) }
-                )
-            }
+            ledger.loans.filter { it.counterparty.matches(left) }.forEach { edits.loans.deleteLoan(it.id) }
+            ledger.groups.filter { it.name.matches(left) }.forEach { edits.groups.deleteGroup(it.id) }
+            ledger.financialAccounts.filter { it.active && it.name.matches(left) }.forEach { edits.accounts.setFinancialAccountActive(it.id, false) }
         }
     }
 
@@ -128,7 +125,8 @@ class EverydayJourneyTest {
         see("Owed to you €20.00")
         assertEquals(spending, ledger.transactions.size)
         tap(mark, part = true); see("You paid"); see("You got money")
-        compose.runOnUiThread { repository.update { state -> state.copy(loans = state.loans - friend, loanPayments = state.loanPayments.filterNot { it.loanId == friend.id }) } }
+        compose.runOnUiThread { edits.loans.deleteLoan(friend.id) }
+        assertTrue(ledger.loans.none { it.id == friend.id } && ledger.loanPayments.none { it.loanId == friend.id })
     }
 
     /** The user enters only what the contract says; Venusta calculates the payment and the plan. */
@@ -138,7 +136,7 @@ class EverydayJourneyTest {
         see("12 payments"); see("€327.96"); tap("Add €10,000.00")
         val loan = ledger.loans.single { it.counterparty == mark }
         tap(mark, part = true); tap("Payment plan"); see("€860.66")
-        compose.runOnUiThread { repository.update { state -> state.copy(loans = state.loans - loan) } }
+        compose.runOnUiThread { edits.loans.deleteLoan(loan.id) }
     }
 
     @Test fun aSharedExpenseIsSplitSettledAndRemoved() {
@@ -186,6 +184,8 @@ class EverydayJourneyTest {
         repository.clearRefusedChange()
         tap("Unlock ", part = true)
         assertTrue(ledger.monthLocks.none { it.toString().contains(YearMonth.now().toString()) })
+        // An account keeps its history, so the app archives it and never deletes it.
+        compose.runOnUiThread { edits.accounts.setFinancialAccountActive(account().id, false) }
     }
 
     @Test fun aBackupIsMadeOnlyWithAPassword() {
