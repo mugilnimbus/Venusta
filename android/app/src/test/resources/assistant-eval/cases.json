@@ -12,7 +12,7 @@
   {"id": "investment-topup", "say": "Put 300 more into my index fund from bank", "expect": {"outcome": "entries", "entries": [{"kind": "investment_contribution", "amount": 300, "investment": "Index fund", "account": "Bank"}]}, "group": "record"},
   {"id": "new-investment", "say": "I bought a computer for 1150 on 22 April as an investment, paid from bank", "expect": {"outcome": "entries", "entries": [{"kind": "investment_new", "amount": 1150, "date": "2026-04-22"}]}, "group": "record"},
   {"id": "no-amount", "say": "I spent money on coffee", "expect": {"outcome": "clarification"}, "group": "clarify"},
-  {"id": "loan-no-due", "say": "Borrowed 200 from Mom", "expect": {"outcome": "clarification"}, "group": "clarify"},
+  {"id": "loan-no-due", "say": "Borrowed 200 from Mom", "expect": {"outcome": "entries", "entries": [{"kind": "loan_borrowed", "amount": 200, "person": "Mom"}]}, "group": "record"},
   {"id": "available", "say": "How much money do I have?", "expect": {"outcome": "answer", "contains": [["{available}"]]}, "group": "answer"},
   {"id": "bank-balance", "say": "What's my bank balance?", "expect": {"outcome": "answer", "contains": [["{account:Bank}"]]}, "group": "answer"},
   {"id": "food-this-month", "say": "How much did I spend on food this month?", "expect": {"outcome": "answer", "contains": [["117.40", "117.4"]]}, "group": "answer"},
