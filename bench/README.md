@@ -34,7 +34,7 @@ uv run bench/run.py --models gemma-4-e4b-it --runs 1
 
 | Output | Holds |
 |---|---|
-| `var/bench/<run id>/` | Each eval report and the environment, not in git |
+| `.bench/<run id>/` | Each eval report and the environment, not in git |
 | `bench/results/<app version>.md` | The results table, the environment and the command |
 
 ## The golden set

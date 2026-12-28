@@ -2,6 +2,8 @@
 /private/
 /var/
 /.worktrees/
+/.spikes/
+/.bench/
 /graphify-out/
 
 # IDE and Gradle build output
@@ -70,6 +72,3 @@ captures/
 Thumbs.db
 Desktop.ini
 __pycache__/
-
-# Slice worktrees
-.worktrees/

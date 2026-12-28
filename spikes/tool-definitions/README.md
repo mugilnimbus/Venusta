@@ -9,7 +9,7 @@
 
 ## Method
 
-`uv run .spikes/tool-definitions/spike.py <model-id>` on the server computer. Four tools, five prompts, thinking on and off, temperature 0.
+`uv run spikes/tool-definitions/spike.py <model-id>` on the server computer. Four tools, five prompts, thinking on and off, temperature 0.
 
 ## Result
 

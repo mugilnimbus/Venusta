@@ -56,7 +56,7 @@ Each level adds only devices you trust.
 - Move around with one glass dock: swipe it to change section, swipe up to ask the assistant.
 - Choose Night or Pearl, and a glow colour: Venus (default), Aurora, Purple, Emerald, Ocean or Sunset.
 
-Feature guide and metric definitions: [FINANCE_FEATURES.md](docs/FINANCE_FEATURES.md).
+Feature guide and metric definitions: [FEATURES.md](docs/FEATURES.md).
 
 ## How it works
 
@@ -281,9 +281,12 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 | Page | Covers |
 |---|---|
 | [Self-hosting guide](docs/SELF_HOSTING.md) | Every server option, backups, restore, server AI |
-| [Feature guide](docs/FINANCE_FEATURES.md) | Every screen and metric |
-| [Building and development](docs/DEVELOPMENT.md) | Build from source, checks, benchmark, releases |
-| [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](docs/SECURITY.md) | How it is built |
+| [Feature guide](docs/FEATURES.md) | Every screen and metric |
+| [Money model](docs/MONEY_MODEL.md) | Accounts, balances and currencies, defined once |
+| [Building and development](docs/DEVELOPMENT.md) · [Releasing](docs/RELEASING.md) | Build from source, checks, benchmark, releases |
+| [Requirements](docs/REQUIREMENTS.md) | What the product must do |
+| [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Assistant tools](docs/ASSISTANT_TOOLS.md) · [Decisions](docs/adr/README.md) | How it is built |
+| [Security](docs/SECURITY.md) | How your data is protected, and how to report a weakness |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Credits

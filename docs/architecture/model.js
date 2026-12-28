@@ -382,7 +382,7 @@ window.ARCH_MODEL = {
           branches: { met: 'bench.harness.results', otherwise: 'bench.harness.fail' } },
         { id: 'fail', kind: 'step', name: 'Fail the eval', in: 'bench_result', out: 'bench_result',
           does: 'Fails the eval test, so that model is not released.', stops: 'The developer sees the missed thresholds.' },
-        { id: 'results', kind: 'store', name: 'Results', keeps: 'bench_result', does: 'bench/results/<app version>.md, and the raw reports in var/bench.' }
+        { id: 'results', kind: 'store', name: 'Results', keeps: 'bench_result', does: 'bench/results/<app version>.md, and the raw reports in .bench.' }
         ] }
       ] },
 

@@ -4,7 +4,7 @@
 |---|---|
 | Status | Proposed |
 | Version | Unreleased |
-| Spike | [tool-definitions](../../.spikes/tool-definitions/README.md) |
+| Spike | [tool-definitions](../../spikes/tool-definitions/README.md) |
 
 **Decision:** Venusta has an internal tool server with the two operations of an MCP server: `listTools` and `callTool`. Each tool has a name, a description and a JSON argument schema. A server chat uses the model's native tool calling. The system prompt holds rules only, with no tools and no ledger data. The tools go in the engine's `tools` field, and the model's own chat template writes them after the system prompt. The ledger overview is the chat's first message. The model answers with a native tool call or with plain text.
 

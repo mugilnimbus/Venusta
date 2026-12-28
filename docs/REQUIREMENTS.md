@@ -8,7 +8,7 @@ Venusta · 1.0.0 as-built baseline, with the Unreleased changes
 | Risk tier | 3, high assurance (money, credentials, personal data, an AI that changes stored data) |
 | Decisions | [Architecture decision records](adr/README.md) |
 | Design | [Architecture model](architecture/index.html): each journey lists the stories it serves |
-| Features and metric definitions | [FINANCE_FEATURES.md](FINANCE_FEATURES.md) |
+| Features and metric definitions | [FEATURES.md](FEATURES.md) |
 
 A criterion cites the test that proves it. "No test" means the behavior is in the code (cited) but no automated test covers it. A line that starts with "Planned:" is designed and not built.
 

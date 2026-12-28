@@ -4,7 +4,7 @@ Layout: a short system prompt; the tools in the engine's `tools` field (Gemma's 
 system turn); the ledger overview as its own first message; then the user's message.
 
 Run on the server computer while the venusta-inference container is up and the model is loaded:
-    uv run .spikes/tool-definitions/spike.py [model-id]
+    uv run spikes/tool-definitions/spike.py [model-id]
 It talks to the engine inside its container with docker exec, so no port is opened.
 """
 import json

@@ -89,13 +89,13 @@ def main() -> None:
     parser.add_argument("--server-session", type=Path,
                         help="run through a Venusta server, with the sign-in file from bench/server_login.py; "
                              "--models then names the model that the server runs")
-    parser.add_argument("--from-reports", type=Path, help="summarise the reports of an earlier run in var/bench/<run id> instead of running")
+    parser.add_argument("--from-reports", type=Path, help="summarise the reports of an earlier run in .bench/<run id> instead of running")
     args = parser.parse_args()
     if args.from_reports:
         return from_reports(args)
 
     run_id = uuid.uuid4().hex[:8]
-    out = ROOT / "var/bench" / run_id
+    out = ROOT / ".bench" / run_id
     out.mkdir(parents=True, exist_ok=True)
     env = environment(args.models)
     env["path"] = "server" if args.server_session else "lm-studio"
