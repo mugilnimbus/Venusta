@@ -49,7 +49,7 @@ def server() -> list[tuple[str, bool]]:
     try:
         with test_database(venusta) as database:
             venusta.build_server(skip_tests=False, test_database=database)
-        return [("Server tests and jar" + (", with a real database" if database else " (database tests SKIPPED: Docker is not running)"), True)]
+        return [("Server tests and jar" + (", with a real database" if database else " (database tests SKIPPED: no Docker with Linux containers)"), True)]
     except (subprocess.CalledProcessError, venusta.SetupError) as error:
         print(error)
         return [("Server tests and jar", False)]
@@ -57,11 +57,11 @@ def server() -> list[tuple[str, bool]]:
 
 @contextlib.contextmanager
 def test_database(venusta):
-    """A PostgreSQL in memory, built like the server's own and removed afterwards. Yields its container and local address, or None without Docker."""
+    """A PostgreSQL in memory, built like the server's own and removed afterwards. Yields its container and local address, or None without a Docker that runs Linux containers."""
     def docker(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["docker", *args], capture_output=True, text=True)
 
-    if not shutil.which("docker") or docker("info").returncode:
+    if not shutil.which("docker") or docker("info", "--format", "{{.OSType}}").stdout.strip() != "linux":
         yield None
         return
     image, name = "venusta-postgres-test", f"venusta-test-db-{os.getpid()}"
