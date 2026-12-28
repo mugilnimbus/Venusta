@@ -2,6 +2,9 @@ package com.venusta.app.data
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** A folder of encrypted values that are too large for a row: attachment data, large records and scanned photos. */
 internal interface AttachmentFiles {
@@ -15,15 +18,17 @@ internal interface AttachmentFiles {
 internal class FolderAttachmentFiles(private val folder: File) : AttachmentFiles {
     override fun write(name: String, ciphertext: String) {
         checkName(name)
-        if (!folder.isDirectory && !folder.mkdirs()) throw java.io.IOException("Cannot create the attachment folder")
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create the attachment folder")
         val temporary = File(folder, "$name$TEMPORARY_SUFFIX")
         FileOutputStream(temporary).use { stream ->
             stream.write(ciphertext.toByteArray(Charsets.UTF_8))
             stream.fd.sync()
         }
-        if (!temporary.renameTo(File(folder, name))) {
+        try {
+            Files.move(temporary.toPath(), File(folder, name).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (error: IOException) {
             temporary.delete()
-            throw java.io.IOException("Cannot store an attachment file")
+            throw IOException("Cannot store an attachment file", error)
         }
     }
 
