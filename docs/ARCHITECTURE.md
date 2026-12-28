@@ -14,6 +14,7 @@ The phone owns the ledger and works offline. Nimbus AI and the personal server a
 |---|---|---|---|
 | Venusta app | `android/` | Ledger, calculations, reports, assistant tools, sync client | Encrypted Room database, outbox, chat history |
 | Nimbus AI app | [Nimbus_Mobile_AI_Runtime](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime) | On-device model inference through its SDK ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)) | Model files, its own chat |
+| A loan is three choices: how interest is counted, how it is repaid, how the rate changes | [ADR 0019](adr/0019-a-loan-is-three-choices.md) |
 | Finance API | `server/server/` | Accounts, sessions, sync, groups, invitations, owner dashboard, inference relay | Nothing: state lives in PostgreSQL |
 | PostgreSQL | `server/infrastructure/postgres/` | Synced records, change log, users, groups | Docker volume `finance-db-data` |
 | Backup service | `server/infrastructure/backup/` | Daily encrypted, verified database dumps | `server/data/backups/` |

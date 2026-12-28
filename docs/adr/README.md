@@ -22,5 +22,6 @@ One record for each major decision. A record is never edited to change its decis
 | [0016](0016-the-phone-uses-the-nimbus-ai-sdk.md) | The phone uses the Nimbus AI SDK | Unreleased | Accepted |
 | [0017](0017-postings-are-the-only-calculation.md) | Postings are the only money calculation | Unreleased | Accepted |
 | [0018](0018-venusta-fills-in-the-charts.md) | Venusta fills in the charts | Unreleased | Accepted |
+| [0019](0019-a-loan-is-three-choices.md) | A loan is three choices | Unreleased | Accepted |
 
 The records hold product and architecture decisions, in build order: app, server, sync, network, backups, AI, assistant, design. Records 0001 to 0006 are recovered from the code and older notes, and the owner accepted them.

@@ -45,6 +45,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | US-019 | As a phone user, I want to use a model on my own server, so that a small phone can use a larger model | R-04 | Could | 1.0.0 |
 | US-020 | As a user, I want to delete my account, with 90 days in Trash first, so that I can change my mind | R-61, S-10 | Must | 1.0.0 |
 | US-021 | As a friend with my own server or no server, I want to join a group on another person's server, so that we share expenses while my own records stay with me | R-104, R-07, ADR 0011 | Must | Unreleased |
+| US-022 | As a phone user, I want to add a loan the way my lender calculates it, so that the plan and the balance match my contract | R-105 to R-111, ADR 0019 | Must | Next |
 
 ## Acceptance criteria
 
@@ -98,6 +99,21 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AC-021.1 | US-021 | A group invitation from another server | The friend scans it | A group guest account is made there and joined to that group in one step; a wrong code leaves no account (`guest_scenario` real run; no automated test) |
 | AC-021.2 | US-021 | A group guest | It pushes a personal record, creates a group, invites a user, or opens server AI | Each is refused with GROUP_GUEST (`server:integration/GroupFlowTest.kt`: a guest from another server uses only the group; real run) |
 | AC-021.3 | US-021 | A phone with its own server and a group server | It syncs | Personal records and own groups go only to its own server; the other group goes only to the group server (`sync/GroupServersTest.kt`) |
+| AC-022.1 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, EMI | The plan is shown | Planned: The payment is 860.66 and the interest is 327.96 in total. The last payment is 860.70 and leaves 0.00 |
+| AC-022.2 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, equal principal | The plan is shown | Planned: The first payment is 883.33, the last one is 837.54, and the interest is 325.00 in total |
+| AC-022.3 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, interest-only | The plan is shown | Planned: 11 payments of 50.00, then 10,050.00 |
+| AC-022.4 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, a balloon of 4,000.00 | The plan is shown | Planned: The payment is 536.40. The last date also has the balloon, 4,536.39 together. The interest is 436.79 in total |
+| AC-022.5 | US-022 | 10,000.00 at a flat rate of 6 percent for 12 months | The plan is shown | Planned: The payment is 883.33 and the interest is 600.00 in total. The last payment takes the rounding, 883.37 |
+| AC-022.6 | US-022 | 10,000.00 at 6 percent from 1 January to 1 February | The interest is calculated | Planned: 50.00 with equal months, 50.96 with real days / 365, 51.67 with real days / 360 |
+| AC-022.7 | US-022 | The EMI loan above, and 9 percent from month 7 | The plan is shown | Planned: The payment is 868.15 from month 7, and the last date stays |
+| AC-022.8 | US-022 | 10,000.00 at 6 percent, no payment for two months | Unpaid interest is added to the loan | Planned: 10,100.25 is owed. When it is kept apart, 10,100.00 is owed |
+| AC-022.9 | US-022 | 10,000.00 and 50.00 interest owed | The user records 200.00, in the form or through the assistant | Planned: 50.00 is interest and 150.00 is principal, and 9,850.00 is owed |
+| AC-022.10 | US-022 | A fee of 50.00 | It is added to the loan, or paid from an account | Planned: The loan or the account changes by 50.00, and Spent grows by 50.00 once |
+| AC-022.11 | US-022 | Generated loans of every kind that exists today | The old and the new calculation run | Planned: Every balance, next payment, reminder and Home figure is the same |
+| AC-022.12 | US-022 | A loan with a new choice | It syncs to a second phone and is restored from a backup | Planned: Every choice, rate change and fee is the same |
+| AC-022.13 | US-022 | Each of the six presets | The user picks it and enters the amount, the rate and the lender | Planned: the loan can be saved without **More options**, with the choices of ADR 0019. Credit card debt also needs the monthly payment |
+| AC-022.14 | US-022 | A card that owes 2,500.00 | 2,000.00 of it becomes a loan | Planned: the card owes 500.00, the loan owes 2,000.00, and Personal and Spent do not change |
+| AC-022.15 | US-022 | A monthly payment that does not cover the interest | The user saves the loan | Planned: it is refused, with the smallest payment that works |
 | AC-020.1 | US-020 | A user deletes their account to Trash | 90 days pass | The account is purged (`server:integration/AccountFlowTest.kt`: an account whose time in the Trash is over is gone at the next start) |
 
 ## Non-functional requirements
@@ -201,7 +217,17 @@ Gap: R-99 asks for a summary of the earlier chat. Dropped exchanges are not summ
 | Release | Scope | Main risk to prove |
 |---|---|---|
 | 1.0.0 | US-001 to US-017, US-019, US-020 | Sync never loses or double-counts a change |
-| Next | US-011, US-018, release signing (Issue #2) | The assistant never changes data without the user's tap |
+| Next | US-011, US-018, US-022, release signing (Issue #2) | The assistant never changes data without the user's tap |
+
+## Later features
+
+| Feature | Mark |
+|---|---|
+| Extra repayment: finish earlier, or pay less each month | Likely |
+| Payment break, or months without interest | Likely |
+| Compare two loans, and show the real yearly cost (APR) | Likely |
+| Interest on daily card purchases calculated by Venusta | Never: the user enters it from the statement. Card debt that is paid off over time can be a loan (R-110) |
+| Rates from a bank or the internet | Never |
 
 ## Questions and owner decisions
 
@@ -321,6 +347,13 @@ The rules below are the full as-built behaviour that the stories above group. Ea
 - **R-103** Keep Nimbus AI reusable outside Finance through one application-neutral protocol: explicit caller-owned sessions, ordered streaming events, retained native conversation across user/tool turns, per-caller isolation, and explicit close. Do not add Finance task enums or application tool execution to Nimbus AI.
 
 - **R-104** Let a user share a group that lives on another person's Venusta server without moving their own records there. The phone keeps a group-only account on that server, sends only that group's changes to it, and can leave it at any time (ADR 0011).
+- **R-105** Planned: Let the user set for each loan how interest is counted: on what is still owed or as a flat rate, by real days / 365, real days / 360, or equal months, with unpaid interest kept apart or added to the loan.
+- **R-106** Planned: Offer one payment, own dates, fixed monthly, EMI, equal principal, interest-only and balloon as repayment plans, for money borrowed and lent.
+- **R-107** Planned: Let the user enter rate changes that start on a date, with the lender's new payment if it differs from the calculated one. A past payment keeps its saved split.
+- **R-108** Planned: Let the user add a loan fee, either added to the loan or paid from an account. It counts as spending once.
+- **R-109** Planned: Show the whole payment plan of a loan: date, payment, interest, principal and the amount left, with paid rows marked.
+- **R-110** Planned: Offer six presets that fill in the usual choices: car loan, personal loan, mortgage, credit card debt, friend or family (one payment, no interest), and buy now, pay later. **Other** starts empty. No preset fills in a rate. The user can change each choice under **More options**.
+- **R-111** Planned: Pay interest first and then principal for every repayment, in the form and through the assistant. The assistant names the amount and the loan; Venusta calculates the split.
 
 ### Release boundary
 
