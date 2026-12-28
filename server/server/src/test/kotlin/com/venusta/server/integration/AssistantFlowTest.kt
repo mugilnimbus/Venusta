@@ -21,13 +21,14 @@ import kotlinx.serialization.json.put
 internal class AssistantFlowTest : RealServer() {
     private val asked = CopyOnWriteArrayList<JsonObject>()
     @Volatile private var modelStatus = "loaded"
+    @Volatile private var loadFailed = false
     @Volatile private var finishes = true
     private val engine = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/models") { exchange ->
-            val body = """{"data":[{"id":"${EngineSettings().activeModel}","status":{"value":"$modelStatus"}}]}""".toByteArray()
+            val body = """{"data":[{"id":"${EngineSettings().activeModel}","status":{"value":"$modelStatus"${if (loadFailed) ""","exit_code":1,"failed":true""" else ""}}}]}""".toByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong()); exchange.responseBody.use { it.write(body) }
         }
-        createContext("/models/load") { exchange -> modelStatus = "loading"; exchange.sendResponseHeaders(200, 2); exchange.responseBody.use { it.write("{}".toByteArray()) } }
+        createContext("/models/load") { exchange -> modelStatus = "loading"; loadFailed = false; exchange.sendResponseHeaders(200, 2); exchange.responseBody.use { it.write("{}".toByteArray()) } }
         createContext("/v1/responses") { exchange ->
             asked += Json.parseToJsonElement(exchange.requestBody.readBytes().decodeToString()).jsonObject
             val answer = """{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Answer ${asked.size}"}]}"""
@@ -85,6 +86,16 @@ internal class AssistantFlowTest : RealServer() {
         val answer = client.ask(client.register("asha"), "hi", status = 503)
         assertTrue("INFERENCE_UNAVAILABLE" in answer)
         assertEquals("loading", modelStatus)
+    }
+
+    @Test fun `a model that could not load is reported and tried again`() = server(engineUrl = engineUrl) { client ->
+        val asha = client.register("asha")
+        fun status() = Json.parseToJsonElement(client.send("GET", "/v1/inference/status", null, asha, 200)).jsonObject.let { "${it["ready"]} ${it["loadFailed"]}" }
+        modelStatus = "unloaded"; loadFailed = true
+        assertEquals("false true", status())
+        assertEquals("false false", status(), "a new try is running")
+        modelStatus = "loaded"
+        assertEquals("true false", status())
     }
 
     @Test fun `without an engine the phone gets a clear answer`() = server { client ->

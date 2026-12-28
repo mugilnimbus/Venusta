@@ -20,7 +20,9 @@ data class RemoteInferenceStatus(
     val outputTokens: Long,
     val totalTokens: Long,
     val contextTokens: Int,
-    val contextLimit: Int
+    val contextLimit: Int,
+    /** The last try to load the model failed. The server has started a new one. */
+    val loadFailed: Boolean = false
 )
 
 class RemoteResponsesClient(context: Context) {
@@ -51,7 +53,8 @@ class RemoteResponsesClient(context: Context) {
             outputTokens = response.optLong("outputTokens"),
             totalTokens = response.optLong("totalTokens"),
             contextTokens = response.optInt("contextTokens"),
-            contextLimit = response.optInt("contextLimit")
+            contextLimit = response.optInt("contextLimit"),
+            loadFailed = response.optBoolean("loadFailed")
         ).also {
             // Cache only a ready answer, so waiting for the model sees it come up.
             if (it.ready) {

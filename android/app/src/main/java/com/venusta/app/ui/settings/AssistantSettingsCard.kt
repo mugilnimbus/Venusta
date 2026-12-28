@@ -65,6 +65,7 @@ internal fun AssistantSettingsCard(
             "Private server",
             when {
                 remoteStatus?.ready == true -> "Ready"
+                remoteStatus?.loadFailed == true -> "Could not load its model"
                 remoteStatus != null -> "Preparing"
                 remoteStatusError != null -> remoteStatusError
                 remoteConfigured -> "Signed in · not tested"

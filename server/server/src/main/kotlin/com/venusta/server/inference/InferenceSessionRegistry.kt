@@ -93,10 +93,11 @@ internal class InferenceSessionRegistry(
 
     fun closeAll() = sessions.values.toList().forEach(::end)
 
-    fun status(ownerUserId: UUID, ready: Boolean, contextLimit: Int): InferenceStatusResponse {
+    fun status(ownerUserId: UUID, model: ModelState, contextLimit: Int): InferenceStatusResponse {
         val counters = countersByOwner[ownerUserId] ?: Counters()
         return InferenceStatusResponse(
-            ready = ready,
+            ready = model == ModelState.READY,
+            loadFailed = model == ModelState.LOAD_FAILED,
             inputTokens = counters.input.get(),
             cachedInputTokens = counters.cachedInput.get(),
             outputTokens = counters.output.get(),

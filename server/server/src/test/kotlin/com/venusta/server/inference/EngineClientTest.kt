@@ -7,7 +7,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Against a small stand-in for the engine's own web interface. */
@@ -63,7 +62,7 @@ class EngineClientTest {
     }
 
     @Test fun `a model is ready when it is loaded, and a stopped one is loaded once`() {
-        assertTrue(client.modelReady("gemma")); assertFalse(client.modelReady("other"))
+        assertEquals(ModelState.READY, client.modelState("gemma")); assertEquals(ModelState.PREPARING, client.modelState("other"))
         client.loadIfNeeded("gemma")
         assertTrue(loaded.isEmpty())
         client.unloadModel("gemma"); client.loadIfNeeded("gemma")

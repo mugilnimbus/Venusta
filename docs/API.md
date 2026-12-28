@@ -53,7 +53,7 @@ Every response has an `X-Request-ID` header. A caller can send its own (8 to 64 
 
 | Operation | Caller | Purpose |
 |---|---|---|
-| `GET /v1/inference/status` | Signed-in user | Whether a model is ready; starts loading the selected model when it is not |
+| `GET /v1/inference/status` | Signed-in user | Whether a model is ready (`ready`); starts loading the selected model when it is not. `loadFailed` is true when the last try to load it failed; the same request starts a new try. An older server does not send it |
 | `POST /v1/responses` | Signed-in user | OpenAI Responses API. Without `previous_response_id` it opens a chat from `instructions`, `tools` and the earlier items in `input`: leading user messages are the background, and any earlier replies, tool calls and tool results become the chat's history ([ADR 0014](adr/0014-the-app-keeps-the-chat.md)). Up to 256 KB. With it, it continues that chat. With `parallel_tool_calls: true` in the opening request, one reply can hold several tool calls, and the next `input` returns all their results together. Streams the answer |
 | `DELETE /v1/responses/{responseId}` | Chat owner | Closes the chat of its newest response |
 | `POST /v1/inference/sessions` | Signed-in user | Opens an assistant session for app version 1.2.3 and earlier |

@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -71,9 +72,11 @@ internal class EngineClient(
         return root["data"]?.jsonArray?.mapNotNull { item ->
             val value = item.jsonObject
             val id = value["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val status = value["status"]?.jsonObject
             EngineModel(
                 id = id,
-                status = value["status"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull ?: "unknown",
+                status = status?.get("value")?.jsonPrimitive?.contentOrNull ?: "unknown",
+                loadFailed = status?.get("failed")?.jsonPrimitive?.booleanOrNull ?: false,
                 source = value["source"]?.jsonPrimitive?.contentOrNull ?: "unknown",
                 removable = value["can_remove"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false,
                 inputModalities = value["architecture"]?.jsonObject?.get("input_modalities")?.jsonArray
@@ -82,9 +85,15 @@ internal class EngineClient(
         }.orEmpty()
     }
 
-    fun modelReady(model: String): Boolean = runCatching {
-        models().any { it.id == model && it.status in setOf("loaded", "sleeping") }
-    }.getOrDefault(false)
+    fun modelState(model: String): ModelState {
+        val found = runCatching { models() }.getOrDefault(emptyList()).firstOrNull { it.id == model }
+        return when {
+            found == null -> ModelState.PREPARING
+            found.status in setOf("loaded", "sleeping") -> ModelState.READY
+            found.loadFailed -> ModelState.LOAD_FAILED
+            else -> ModelState.PREPARING
+        }
+    }
 
     fun loadIfNeeded(model: String, knownModels: List<EngineModel> = models()) {
         lastUseAt = clock()
@@ -173,5 +182,10 @@ internal data class EngineModel(
     val status: String,
     val source: String,
     val removable: Boolean,
-    val inputModalities: List<String> = listOf("text")
+    val inputModalities: List<String> = listOf("text"),
+    /** The last try to load it failed, for example because the graphics memory was full. A new try clears this. */
+    val loadFailed: Boolean = false
 )
+
+/** Whether the model can answer now. */
+internal enum class ModelState { READY, PREPARING, LOAD_FAILED }

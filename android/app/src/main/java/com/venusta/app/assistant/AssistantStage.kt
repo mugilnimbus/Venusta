@@ -6,9 +6,12 @@ internal const val SERVER_PREPARING_LABEL = AssistantStage.LOADING
 
 internal const val SERVER_STILL_PREPARING = "Your server is still loading its model. Try again in a minute, or tap **Your server** above and switch to **This phone**."
 
+internal const val SERVER_LOAD_FAILED = "Your server could not load its model. Often another program is using its graphics memory. Tap **Your server** above and switch to **This phone**, or free the memory and try again."
+
 /**
  * Asks the server until its model is ready, calling [onWaiting] once when it is not, for up to [limitMs].
- * Fails with [SERVER_STILL_PREPARING] if the model is still not ready then.
+ * Fails with [SERVER_STILL_PREPARING] if the model is still not ready then, and with [SERVER_LOAD_FAILED] as soon as
+ * loading fails. A failure in the first answer is from an earlier try: asking has just started a new one.
  */
 internal suspend fun waitForServerModel(
     check: suspend () -> RemoteInferenceStatus,
@@ -22,6 +25,7 @@ internal suspend fun waitForServerModel(
     while (true) {
         val status = check()
         if (status.ready) return status
+        if (status.loadFailed && told) error(SERVER_LOAD_FAILED)
         if (waited >= limitMs) error(SERVER_STILL_PREPARING)
         if (!told) { onWaiting(); told = true }
         pause(stepMs)

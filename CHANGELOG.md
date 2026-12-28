@@ -46,6 +46,7 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- When the server cannot load its model, for example because its graphics memory is in use, the assistant now says so. Before, it said "still loading" after two minutes. Update both the app and the server.
 - After your server could not be reached for a while, a new entry could wait for hours before it synced, unless Venusta stayed open. It now syncs at once.
 - In the statement of an account, entries of the same day were in the reverse order.
 - Overdue loan payments under **This cycle** could add up to more than what is owed, when the balance from the lender was newer than an unpaid date.

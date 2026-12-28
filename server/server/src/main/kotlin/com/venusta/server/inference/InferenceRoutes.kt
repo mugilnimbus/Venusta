@@ -49,13 +49,13 @@ internal fun Route.inferenceRoutes(sessions: SessionStore, limiter: AbuseLimiter
     get("/v1/inference/status") {
         val user = call.aiUser() ?: return@get
         if (!call.withinLimit(user, "inference-status")) return@get
-        call.respond(chats.status(user.userId, models.readyOrLoad(), models.settings().contextTokens))
+        call.respond(chats.status(user.userId, models.stateOrLoad(), models.settings().contextTokens))
     }
 
     post("/v1/inference/sessions") {
         val user = call.aiUser() ?: return@post
         if (!call.withinLimit(user, "inference-open")) return@post
-        if (!models.readyOrLoad()) return@post call.preparing()
+        if (models.stateOrLoad() != ModelState.READY) return@post call.preparing()
         val session = chats.open(user.userId, call.receive<InferenceSessionOpenRequest>(), models.settings())
         call.respond(HttpStatusCode.Created, InferenceSessionOpenResponse(session.id, "open", session.settings.contextTokens))
     }
@@ -93,7 +93,7 @@ internal fun Route.inferenceRoutes(sessions: SessionStore, limiter: AbuseLimiter
         val headerSession = call.request.headers["X-Venusta-Session-Id"].orEmpty()
         val previousResponse = request.text("previous_response_id").orEmpty()
         if (headerSession.isBlank() && previousResponse.isBlank()) {
-            if (!models.readyOrLoad()) return@post call.preparing()
+            if (models.stateOrLoad() != ModelState.READY) return@post call.preparing()
             val opening = openingFromResponsesRequest(request)
             val opened = chats.open(user.userId, opening.request, models.settings())
             opened.history.seed(opening.history)
@@ -120,8 +120,8 @@ private suspend fun ApplicationCall.preparing() =
  * Whether the model can answer. If not, this starts loading it: the app opens no chat before the model is ready,
  * so a model unloaded by another job would otherwise leave the assistant "preparing" for good.
  */
-private suspend fun InferenceAdminService.readyOrLoad(): Boolean = withContext(Dispatchers.IO) {
-    activeModelReady().also { ready -> if (!ready) runCatching { requestActiveModelLoad() } }
+private suspend fun InferenceAdminService.stateOrLoad(): ModelState = withContext(Dispatchers.IO) {
+    activeModelState().also { state -> if (state != ModelState.READY) runCatching { requestActiveModelLoad() } }
 }
 
 /** A turn is the user's text, or the results of the model's native tool calls (ADR 0012). */

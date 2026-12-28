@@ -76,7 +76,7 @@ internal class InferenceAdminService(
         return InferenceAdminState(current.get(), engine.models(), true)
     }
 
-    fun activeModelReady(): Boolean = engine.modelReady(settings().activeModel)
+    fun activeModelState(): ModelState = engine.modelState(settings().activeModel)
 
     fun requestActiveModelLoad() = engine.loadIfNeeded(settings().activeModel, engine.models())
 }

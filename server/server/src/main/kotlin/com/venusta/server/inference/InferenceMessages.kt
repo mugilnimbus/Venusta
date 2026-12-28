@@ -28,6 +28,8 @@ internal data class InferenceSessionOpenResponse(
 @Serializable
 internal data class InferenceStatusResponse(
     val ready: Boolean,
+    /** The last try to load the model failed. Asking for the status starts a new one. */
+    val loadFailed: Boolean,
     val inputTokens: Long,
     val cachedInputTokens: Long,
     val outputTokens: Long,
