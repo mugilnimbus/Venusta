@@ -12,8 +12,7 @@ import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPayment
-import com.venusta.app.data.LoanPlanType
-import com.venusta.app.ledger.calculateEmiPaymentMinor
+import com.venusta.app.ledger.ProposedLoanPayment
 import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
@@ -40,30 +39,20 @@ data class LoanPaymentDraft(
 fun LoanPaymentEditorSheet(
     loan: Loan,
     outstandingMinor: Long,
+    /** What a new payment starts with. */
+    proposed: ProposedLoanPayment,
     homeCurrency: String,
     accounts: List<FinancialAccount>,
     existing: LoanPayment? = null,
     scheduledDueDate: LocalDate? = null,
-    suggestedAmountMinor: Long? = null,
-    suggestedInterestMinor: Long? = null,
     onDismiss: () -> Unit,
     onSave: (LoanPaymentDraft) -> Unit
 ) {
     val draft = rememberEntryDraft("loan-payment", existing?.id, if (existing == null) "${loan.id}/${scheduledDueDate?.toEpochDay()}" else loan.id)
     val currencyCode = accounts.currencyOf(loan.account, homeCurrency)
-    val monthlyInterest = (suggestedInterestMinor
-        ?: kotlin.math.round(outstandingMinor * (loan.annualInterestBps / 10_000.0 / 12.0)).toLong()).coerceAtLeast(0)
-    val suggestedTotal = when (loan.planType) {
-        LoanPlanType.EMI -> (loan.monthlyPaymentMinor.takeIf { it > 0 }
-            ?: calculateEmiPaymentMinor(loan.principalMinor, loan.annualInterestBps, loan.termMonths)).coerceAtMost(outstandingMinor + monthlyInterest)
-        LoanPlanType.MONTHLY -> loan.monthlyPaymentMinor.coerceAtMost(outstandingMinor + monthlyInterest)
-        LoanPlanType.ONE_TIME -> outstandingMinor + monthlyInterest
-        LoanPlanType.CUSTOM -> suggestedAmountMinor ?: 0L
-    }
-    val suggestedPrincipal = (suggestedTotal - monthlyInterest).coerceIn(0, outstandingMinor)
-    var total by draft.remember("total") { mutableStateOf(existing?.let { minorInput(it.amountMinor) } ?: suggestedTotal.takeIf { it > 0 }?.let { minorInput(it) }.orEmpty()) }
-    var principal by draft.remember("principal") { mutableStateOf(existing?.let { minorInput(it.principalMinor) } ?: suggestedPrincipal.takeIf { it > 0 }?.let { minorInput(it) }.orEmpty()) }
-    var interest by draft.remember("interest") { mutableStateOf(existing?.let { minorInput(it.interestMinor) } ?: monthlyInterest.takeIf { it > 0 }?.let { minorInput(it) } ?: "0") }
+    var total by draft.remember("total") { mutableStateOf(existing?.let { minorInput(it.amountMinor) } ?: proposed.amountMinor.takeIf { it > 0 }?.let { minorInput(it) }.orEmpty()) }
+    var principal by draft.remember("principal") { mutableStateOf(existing?.let { minorInput(it.principalMinor) } ?: proposed.principalMinor.takeIf { it > 0 }?.let { minorInput(it) }.orEmpty()) }
+    var interest by draft.remember("interest") { mutableStateOf(existing?.let { minorInput(it.interestMinor) } ?: proposed.interestMinor.takeIf { it > 0 }?.let { minorInput(it) } ?: "0") }
     var account by draft.remember("account") { mutableStateOf(existing?.account ?: loan.account) }
     var date by draft.remember("date") { mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.epochDay) } ?: LocalDate.now()) }
     var note by draft.remember("note") { mutableStateOf(existing?.note.orEmpty()) }

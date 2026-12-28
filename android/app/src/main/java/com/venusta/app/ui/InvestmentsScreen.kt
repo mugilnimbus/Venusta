@@ -52,6 +52,7 @@ import com.venusta.app.ledger.minorInput
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ledger.parseMinor
+import com.venusta.app.ledger.totals
 import com.venusta.app.ui.entry.AccountLine
 import com.venusta.app.ui.entry.AmountHero
 import com.venusta.app.ui.entry.ChoiceLine
@@ -159,13 +160,12 @@ private fun InvestmentList(state: FinanceState, modifier: Modifier, onCreate: ()
         item { PageHeader("Investments", "Passive holdings, startups, business cash and performance", Icons.Default.Assessment) }
         item {
             AppCard(Modifier.fillMaxWidth()) {
-                val cost = summaries.sumOf { it.paidInCapitalMinor }
-                val value = summaries.sumOf { it.currentValueMinor }
+                val totals = summaries.totals()
                 Text("Investment portfolio", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(money(value, state.currencyCode), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(money(totals.currentValueMinor, state.currencyCode), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Paid in ${money(cost, state.currencyCode)}")
-                    Text("Return ${money(summaries.sumOf { it.totalReturnMinor }, state.currencyCode, true)}", color = if (summaries.sumOf { it.totalReturnMinor } >= 0) IncomeGreen else ExpenseRed)
+                    Text("Paid in ${money(totals.paidInCapitalMinor, state.currencyCode)}")
+                    Text("Return ${money(totals.totalReturnMinor, state.currencyCode, true)}", color = if (totals.totalReturnMinor >= 0) IncomeGreen else ExpenseRed)
                 }
             }
         }

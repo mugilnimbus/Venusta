@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.venusta.app.ledger.CategoryTotal
 import com.venusta.app.ledger.money
 import com.venusta.app.reports.ReportLine
 import com.venusta.app.ui.theme.ExpenseRed
@@ -96,30 +97,6 @@ internal fun FinancialMetricDialog(
     )
 }
 
-internal data class SpendingCategoryDetail(
-    val category: String,
-    val totalMinor: Long,
-    val entries: List<ReportLine>
-)
-
-internal fun spendingCategoryDetails(
-    lines: List<ReportLine>,
-    categoryOf: (ReportLine) -> String = { it.category },
-    amountOf: (ReportLine) -> Long
-): List<SpendingCategoryDetail> = lines
-    .mapNotNull { line -> amountOf(line).takeIf { it > 0L }?.let { line to it } }
-    .groupBy { categoryOf(it.first).ifBlank { "Uncategorised" } }
-    .map { (category, values) ->
-        SpendingCategoryDetail(
-            category = category,
-            totalMinor = values.sumOf { it.second },
-            entries = values.map { it.first }.sortedWith(
-                compareByDescending<ReportLine> { it.date }.thenByDescending { it.minuteOfDay ?: -1 }
-            )
-        )
-    }
-    .sortedByDescending { it.totalMinor }
-
 internal fun reportLineDisplayName(line: ReportLine): String = line.lineItemDescription
     .ifBlank { line.note.substringBefore(" • ").trim() }
     .ifBlank { line.category }
@@ -128,13 +105,11 @@ internal fun reportLineDisplayName(line: ReportLine): String = line.lineItemDesc
 @Composable
 internal fun SpendingCategorySheet(
     title: String,
-    lines: List<ReportLine>,
+    categories: List<CategoryTotal<ReportLine>>,
     currency: String,
     amountOf: (ReportLine) -> Long,
-    categoryOf: (ReportLine) -> String = { it.category },
     onDismiss: () -> Unit
 ) {
-    val groups = remember(lines, amountOf, categoryOf) { spendingCategoryDetails(lines, categoryOf, amountOf) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -147,7 +122,7 @@ internal fun SpendingCategorySheet(
                 Modifier.fillMaxWidth().heightIn(max = 620.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(groups, key = { it.category }) { group ->
+                items(categories, key = { it.category }) { group ->
                     var expanded by remember(group.category) { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
@@ -166,7 +141,7 @@ internal fun SpendingCategorySheet(
                             if (expanded) {
                                 Spacer(Modifier.height(8.dp))
                                 HorizontalDivider()
-                                group.entries.forEach { line ->
+                                group.entries.sortedWith(compareByDescending<ReportLine> { it.date }.thenByDescending { it.minuteOfDay ?: -1 }).forEach { line ->
                                     val time = line.minuteOfDay?.let { " • %02d:%02d".format(it / 60, it % 60) }.orEmpty()
                                     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
                                         Column(Modifier.weight(1f)) {

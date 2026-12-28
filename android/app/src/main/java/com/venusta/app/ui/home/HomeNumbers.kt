@@ -8,15 +8,16 @@ import com.venusta.app.ledger.Figures
 import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.UpcomingPayment
 import com.venusta.app.ledger.UpcomingPaymentKind
+import com.venusta.app.ledger.budgetUse
 import com.venusta.app.ledger.financeActivity
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.moneyInEach
 import com.venusta.app.ledger.tomorrowOutgoing
+import com.venusta.app.ledger.totalsByCategory
 import com.venusta.app.ledger.upcomingPayments
 import com.venusta.app.reports.ReportLine
 import com.venusta.app.reports.ReportQuery
 import com.venusta.app.reports.reportLines
-import com.venusta.app.ui.CategorySpend
 import java.time.LocalDate
 
 /** The numbers of one currency on Home. Money in another currency has numbers of its own (M-12). */
@@ -29,8 +30,7 @@ internal class CurrencyNumbers(book: PersonalBook, val currency: String, today: 
     val spentThisCycle = cycleLines.sumOf { it.spendingImpactMinor }
     val totalIncome = allLines.sumOf { it.incomeImpactMinor }
     val tomorrowOutgoing = tomorrowOutgoing(upcoming, currency, today)
-    val categories = allLines.filter { it.spendingImpactMinor > 0 }.groupBy { it.category }
-        .map { (category, lines) -> CategorySpend(category, lines.sumOf { it.spendingImpactMinor }) }.sortedByDescending { it.amount }
+    val categories = allLines.totalsByCategory({ it.category }, { it.spendingImpactMinor })
 }
 
 /** Every number on Home for one ledger on one day. */
@@ -51,6 +51,7 @@ internal class HomeNumbers(state: FinanceState, private val today: LocalDate) {
         .let { lines -> book.currencies.map { CurrencyNumbers(book, it, today, lines, upcoming) } }
     val home = byCurrency.first()
     val cycle = home.figures.cycle
+    val budgets = budgetUse(state.budgets, home.cycleLines.totalsByCategory({ it.category }, { it.spendingImpactMinor }))
 
     /** The entries between two currencies that still need the real amount of one account. */
     val incomplete = book.incomplete

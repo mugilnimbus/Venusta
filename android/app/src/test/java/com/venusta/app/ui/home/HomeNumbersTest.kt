@@ -1,5 +1,6 @@
 package com.venusta.app.ui.home
 
+import com.venusta.app.data.Budget
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
@@ -34,12 +35,21 @@ class HomeNumbersTest {
     @Test fun `spending is counted for today, this month and in total`() {
         assertEquals(1_500L, numbers.home.spentToday)
         assertEquals(3_500L, numbers.home.spentThisCycle)
-        assertEquals(listOf("Food" to 5_500L, "Transport" to 2_000L), numbers.home.categories.map { it.category to it.amount })
+        assertEquals(listOf("Food" to 5_500L, "Transport" to 2_000L), numbers.home.categories.map { it.category to it.totalMinor })
         assertEquals(50_000L, numbers.home.totalIncome)
     }
 
     @Test fun `the month starts on the day the user chose`() {
         assertEquals(1_500L, HomeNumbers(ledger.copy(monthStartDay = 18), today).home.spentThisCycle)
+    }
+
+    @Test fun `a budget counts this cycle only and only the home currency`() {
+        val abroad = FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR")
+        val withBudget = ledger.copy(
+            budgets = listOf(Budget("Food", 20_000)), financialAccounts = ledger.financialAccounts + abroad,
+            transactions = ledger.transactions + spend("chai", today, 50_000, account = "inr")
+        )
+        assertEquals(listOf("Food" to 1_500L), HomeNumbers(withBudget, today).budgets.map { it.budget.category to it.spentMinor })
     }
 
     @Test fun `card debt is shown apart from available money`() {

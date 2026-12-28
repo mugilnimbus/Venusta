@@ -37,6 +37,8 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- For a loan without a due date left, the payment form suggested one month of interest. It now suggests the interest of the exact days, like the rest of the app. For a custom plan, it also fills in everything that is still owed.
+- For a custom repayment larger than what is owed, the payment form suggested a total that its parts did not add up to. It now suggests what is owed.
 - When you ask about one person, bill, investment or group, the assistant gets the one with exactly that name. Before, a question about "A" could be answered with the loan of Sam.
 - Amounts in an account abroad were shown with your home currency, for example ₹500 as €500, and added to the totals one to one. Each amount now shows the currency of its account.
 - A shared expense that you paid only for others was missing in Reports. It now shows as money paid, not as spending.

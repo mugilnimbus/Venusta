@@ -7,18 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FinancialDetailsTest {
-    @Test fun `groups category totals and keeps individual invoice items`() {
-        val date = LocalDate.of(2026, 8, 25)
-        val lines = listOf(
-            ReportLine("one", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 820, "EUR", expenseImpactMinor = 820, note = "Tesco", lineItemDescription = "Milk"),
-            ReportLine("two", date, "Personal", ReportLineType.EXPENSE, "Food", "Bank", 180, "EUR", expenseImpactMinor = 180, note = "Cafe", lineItemDescription = "Coffee"),
-            ReportLine("three", date, "Personal", ReportLineType.EXPENSE, "Travel", "Bank", 650, "EUR", expenseImpactMinor = 650, note = "Bus")
-        )
+    private fun line(category: String, note: String, item: String = "") = ReportLine(
+        "one", LocalDate.of(2026, 8, 25), "Personal", ReportLineType.EXPENSE, category, "Bank", 820, "EUR", note = note, lineItemDescription = item
+    )
 
-        val groups = spendingCategoryDetails(lines) { it.expenseImpactMinor }
-
-        assertEquals(listOf("Food", "Travel"), groups.map { it.category })
-        assertEquals(1_000L, groups.first().totalMinor)
-        assertEquals(listOf("Milk", "Coffee"), groups.first().entries.map(::reportLineDisplayName))
+    @Test fun `a line shows its receipt item, else its note, else its category`() {
+        assertEquals("Milk", reportLineDisplayName(line("Food", "Tesco • Milk", "Milk")))
+        assertEquals("Tesco", reportLineDisplayName(line("Food", "Tesco • by card")))
+        assertEquals("Food", reportLineDisplayName(line("Food", "")))
     }
 }

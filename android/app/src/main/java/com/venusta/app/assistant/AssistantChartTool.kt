@@ -9,6 +9,7 @@ import com.venusta.app.ledger.investmentSummaries
 import com.venusta.app.ledger.loanBalanceWithAccruedInterest
 import com.venusta.app.ledger.parseMinor
 import com.venusta.app.ledger.referenceCurrency
+import com.venusta.app.ledger.totalsByCategory
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -74,8 +75,8 @@ internal class AssistantChartTool(private val state: FinanceState, private val t
 
     private fun entries(range: Pair<LocalDate, LocalDate>?, by: String, part: (LedgerEntry) -> Long): List<Series> =
         entriesIn(range).filter { part(it) != 0L }.groupBy { it.currencyCode }.toSortedMap(homeFirst).map { (currency, entries) ->
-            val totals = entries.groupBy { it.groupName(by) }.mapValues { (_, group) -> group.sumOf(part) }
-            Series(currency, if (by in TIME) overTime(totals, by) else totals.map { ChartPoint(it.key, it.value) }.sortedByDescending { it.valueMinor })
+            val totals = entries.totalsByCategory({ it.groupName(by) }, part)
+            Series(currency, if (by in TIME) overTime(totals.associate { it.category to it.totalMinor }, by) else totals.map { ChartPoint(it.category, it.totalMinor) })
         }
 
     /** Every month or day from the first to the last one with an entry, so a gap shows as zero. */

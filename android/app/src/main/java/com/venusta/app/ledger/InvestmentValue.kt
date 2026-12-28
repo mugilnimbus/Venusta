@@ -27,6 +27,14 @@ data class InvestmentSummary(
     val moic: Double get() = if (paidInCapitalMinor == 0L) 0.0 else (currentValueMinor + distributionsMinor).toDouble() / paidInCapitalMinor
 }
 
+/** What all investments together are worth, cost and returned. */
+data class InvestmentTotals(val currentValueMinor: Long, val costBasisMinor: Long, val paidInCapitalMinor: Long, val totalReturnMinor: Long)
+
+fun List<InvestmentSummary>.totals() = InvestmentTotals(
+    currentValueMinor = sumExact { it.currentValueMinor }, costBasisMinor = sumExact { it.costBasisMinor },
+    paidInCapitalMinor = sumExact { it.paidInCapitalMinor }, totalReturnMinor = sumExact { it.totalReturnMinor }
+)
+
 fun businessBook(book: PersonalBook, investmentId: String) =
     BusinessBook(book.state.investmentEntries.filter { it.investmentId == investmentId }, book.home)
 

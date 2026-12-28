@@ -186,4 +186,20 @@ class InvestmentValueTest {
         val line = reportLines(PersonalBook(state), ReportQuery(today, today)).single { it.type == ReportLineType.INVESTMENT && it.amountMinor == 60_000L }
         assertEquals(40_000L, line.expenseImpactMinor)
     }
+
+    @Test fun `the totals of a portfolio add up every investment`() {
+        val fund = Investment("fund", "Index fund", InvestmentKind.PASSIVE, startEpochDay = today.toEpochDay())
+        val shop = fund.copy(id = "shop", name = "Shop")
+        fun put(id: String, into: Investment, type: InvestmentEntryType, amount: Long, basis: Long = 0) =
+            InvestmentEntry(id, into.id, type, amount, type.label, DEFAULT_BANK_ACCOUNT_ID, basisMinor = basis, epochDay = today.toEpochDay())
+        val state = FinanceState(investments = listOf(fund, shop), investmentEntries = listOf(
+            put("a", fund, InvestmentEntryType.CONTRIBUTION, 100_000), put("b", shop, InvestmentEntryType.CONTRIBUTION, 50_000),
+            put("c", shop, InvestmentEntryType.INVESTMENT_SALE, 30_000, basis = 20_000)
+        ))
+        assertEquals(
+            InvestmentTotals(currentValueMinor = 130_000, costBasisMinor = 130_000, paidInCapitalMinor = 150_000, totalReturnMinor = 10_000),
+            investmentSummaries(PersonalBook(state), today).totals()
+        )
+        assertEquals(InvestmentTotals(0, 0, 0, 0), emptyList<InvestmentSummary>().totals())
+    }
 }

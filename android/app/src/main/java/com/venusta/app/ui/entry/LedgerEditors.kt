@@ -6,10 +6,9 @@ import com.venusta.app.data.FinanceState
 import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.TransactionType
 import com.venusta.app.edits.LedgerEdits
-import com.venusta.app.ledger.expectedLoanPayment
-import com.venusta.app.ledger.loanAccruedInterest
 import com.venusta.app.ledger.loanOutstandingPrincipal
 import com.venusta.app.ledger.nextLoanDue
+import com.venusta.app.ledger.proposedLoanPayment
 import com.venusta.app.ui.BudgetDialog
 import com.venusta.app.ui.InvestmentEntryEditorSheet
 import com.venusta.app.ui.SettlementEditorDialog
@@ -49,9 +48,8 @@ internal fun LedgerEditors(open: OpenEditor, state: FinanceState, edits: LedgerE
         is EditorContent.Payment -> {
             val loan = content.loan
             val due = content.item?.scheduledDueEpochDay?.let(LocalDate::ofEpochDay) ?: nextLoanDue(loan, state)
-            val expected = due?.let { expectedLoanPayment(loan, state, it) }
-            val interest = due?.let { loanAccruedInterest(loan, state, it).coerceAtMost(expected ?: Long.MAX_VALUE) }
-            LoanPaymentEditorSheet(loan, loanOutstandingPrincipal(loan, state), currency, accounts, content.item, due, expected, interest, onDismiss = onClose) {
+            val proposed = proposedLoanPayment(loan, state, due ?: LocalDate.now())
+            LoanPaymentEditorSheet(loan, loanOutstandingPrincipal(loan, state), proposed, currency, accounts, content.item, due, onDismiss = onClose) {
                 save { edits.loans.saveLoanPayment(loan.id, id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, it.date, it.note, it.scheduledDueEpochDay, it.accountAmountMinor) }
             }
         }

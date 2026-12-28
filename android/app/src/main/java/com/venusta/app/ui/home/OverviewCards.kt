@@ -21,11 +21,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.accountName
+import com.venusta.app.ledger.CategoryTotal
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.referenceCurrency
+import com.venusta.app.ledger.totals
+import com.venusta.app.reports.ReportLine
 import com.venusta.app.ui.ActivityRow
 import com.venusta.app.ui.AppCard
-import com.venusta.app.ui.CategorySpend
 import com.venusta.app.ui.EmptyState
 import com.venusta.app.ui.SectionTitle
 import com.venusta.app.ui.SpendingCategorySheet
@@ -56,11 +58,10 @@ internal fun InvestmentsCard(state: FinanceState, numbers: HomeNumbers, onOpenIn
             Text("No investments yet", fontWeight = FontWeight.SemiBold)
             Text("Track passive holdings or a startup without mixing company cash into personal Overall.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val value = numbers.home.figures.investments.sumOf { it.currentValueMinor }
-            val basis = numbers.home.figures.investments.sumOf { it.costBasisMinor }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Current stake value"); Text(money(value, state.currencyCode), fontWeight = FontWeight.Bold) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Remaining cost basis"); Text(money(basis, state.currencyCode)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total return"); Text(money(numbers.home.figures.investments.sumOf { it.totalReturnMinor }, state.currencyCode, true), color = if (numbers.home.figures.investments.sumOf { it.totalReturnMinor } >= 0) IncomeGreen else ExpenseRed) }
+            val totals = numbers.home.figures.investments.totals()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Current stake value"); Text(money(totals.currentValueMinor, state.currencyCode), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Remaining cost basis"); Text(money(totals.costBasisMinor, state.currencyCode)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Total return"); Text(money(totals.totalReturnMinor, state.currencyCode, true), color = if (totals.totalReturnMinor >= 0) IncomeGreen else ExpenseRed) }
         }
     }
 }
@@ -97,7 +98,7 @@ internal fun SpendingCard(numbers: HomeNumbers, onAdd: () -> Unit) {
     details?.let { own ->
         SpendingCategorySheet(
             title = "Overall spending by category",
-            lines = own.allLines,
+            categories = own.categories,
             currency = own.currency,
             amountOf = { it.spendingImpactMinor },
             onDismiss = { details = null }
@@ -110,13 +111,13 @@ internal fun SpendingCard(numbers: HomeNumbers, onAdd: () -> Unit) {
  * It lines up at any width, which a donut with a loose legend did not.
  */
 @Composable
-private fun CategoryBreakdown(items: List<CategorySpend>, currency: String, onOpen: () -> Unit) {
+private fun CategoryBreakdown(items: List<CategoryTotal<ReportLine>>, currency: String, onOpen: () -> Unit) {
     val accents = VenustaVisuals.accents
     val colors = reportChartColors()
-    val total = items.sumOf { it.amount }.coerceAtLeast(1L)
+    val total = items.sumOf { it.totalMinor }.coerceAtLeast(1L)
     // Five named rows at most; the rest share one "Other" row in a neutral colour.
-    val shown = if (items.size <= 5) items else items.take(4) + CategorySpend("Other", items.drop(4).sumOf { it.amount })
-    val colorOf = { index: Int, item: CategorySpend -> if (item.category == "Other" && items.size > 5) accents.muted else colors[index % colors.size] }
+    val shown = if (items.size <= 5) items else items.take(4) + items.drop(4).let { rest -> CategoryTotal("Other", rest.sumOf { it.totalMinor }, rest.flatMap { it.entries }) }
+    val colorOf = { index: Int, item: CategoryTotal<ReportLine> -> if (item.category == "Other" && items.size > 5) accents.muted else colors[index % colors.size] }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpen)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(money(total, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -125,7 +126,7 @@ private fun CategoryBreakdown(items: List<CategorySpend>, currency: String, onOp
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             shown.forEachIndexed { index, item ->
-                Box(Modifier.weight(item.amount.coerceAtLeast(1L).toFloat()).fillMaxHeight().background(colorOf(index, item)))
+                Box(Modifier.weight(item.totalMinor.coerceAtLeast(1L).toFloat()).fillMaxHeight().background(colorOf(index, item)))
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -134,9 +135,9 @@ private fun CategoryBreakdown(items: List<CategorySpend>, currency: String, onOp
                 Box(Modifier.size(10.dp).background(colorOf(index, item), CircleShape))
                 Spacer(Modifier.width(12.dp))
                 Text(item.category, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(money(item.amount, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text(money(item.totalMinor, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${(item.amount * 100 / total)}%", style = MaterialTheme.typography.bodySmall, color = accents.muted,
+                    "${(item.totalMinor * 100 / total)}%", style = MaterialTheme.typography.bodySmall, color = accents.muted,
                     textAlign = TextAlign.End, modifier = Modifier.width(48.dp)
                 )
             }

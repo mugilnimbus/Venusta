@@ -32,6 +32,7 @@ import com.venusta.app.assistant.matches
 import com.venusta.app.data.FinanceState
 import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.money
+import com.venusta.app.ledger.totalsByCategory
 import com.venusta.app.reports.ReportLine
 import com.venusta.app.reports.ReportMeasure
 import com.venusta.app.reports.ReportQuery
@@ -50,7 +51,6 @@ import java.time.temporal.ChronoUnit
 
 internal enum class ReportRangeMode { MONTH, YEAR, CUSTOM }
 internal data class ReportBucket(val label: String, val income: Long, val expense: Long)
-internal data class CategorySpend(val category: String, val amount: Long)
 
 @Composable
 fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedScope: Pair<ReportScopeType, String?>? = null, onRequestConsumed: () -> Unit = {}) {
@@ -97,8 +97,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     val income = lines.sumOf { it.inflowFor(measure) }
     val expense = lines.sumOf { it.outflowFor(measure) }
     val net = income - expense
-    val categories = lines.filter { it.outflowFor(measure) > 0 }.groupBy { it.categoryFor(measure) }
-        .map { (category, values) -> CategorySpend(category, values.sumOf { it.outflowFor(measure) }) }.sortedByDescending { it.amount }
+    val categories = lines.totalsByCategory({ it.categoryFor(measure) }, { it.outflowFor(measure) })
     val context = LocalContext.current
     val scopeLabel = when (scopeType) {
         ReportScopeType.ALL -> "All finances"
@@ -213,9 +212,9 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 if (categories.isEmpty()) Text("No expenses in this report", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DonutChart(categories.map { it.amount }, money(-categories.sumOf { it.amount }, currency, signed = true), reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
+                        DonutChart(categories.map { it.totalMinor }, money(-categories.sumOf { it.totalMinor }, currency, signed = true), reportChartColors(), Modifier.size(154.dp).clickable { showCategoryDetails = true }, if (measure == ReportMeasure.CASH_FLOW) "cash out" else "spent")
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            categories.take(7).forEach { category -> Text("${category.category} • ${category.amount * 100 / expense.coerceAtLeast(1)}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
+                            categories.take(7).forEach { category -> Text("${category.category} • ${category.totalMinor * 100 / expense.coerceAtLeast(1)}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                     TextButton(onClick = { showCategoryDetails = true }, modifier = Modifier.align(Alignment.End)) { Text("View categories and transactions") }
@@ -260,10 +259,9 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     if (showCategoryDetails) {
         SpendingCategorySheet(
             title = if (measure == ReportMeasure.CASH_FLOW) "Report cash out by category" else "Report spending by category",
-            lines = lines,
+            categories = categories,
             currency = currency,
             amountOf = { it.outflowFor(measure) },
-            categoryOf = { it.categoryFor(measure) },
             onDismiss = { showCategoryDetails = false }
         )
     }

@@ -181,6 +181,18 @@ fun expectedLoanPayment(loan: Loan, state: FinanceState, due: LocalDate): Long {
     }
 }
 
+/** A payment of a loan, split into what pays the loan down and what is interest. */
+data class ProposedLoanPayment(val principalMinor: Long, val interestMinor: Long) {
+    val amountMinor: Long get() = principalMinor + interestMinor
+}
+
+/** The payment to make when the interest runs up to [on]: the due date, or today when the loan has no due date left. */
+fun proposedLoanPayment(loan: Loan, state: FinanceState, on: LocalDate): ProposedLoanPayment {
+    val expected = expectedLoanPayment(loan, state, on)
+    val interest = loanAccruedInterest(loan, state, on).coerceAtMost(expected)
+    return ProposedLoanPayment((expected - interest).coerceIn(0L, loanOutstandingPrincipal(loan, state)), interest)
+}
+
 fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): List<UpcomingPayment> = buildList {
     state.loans.forEach { loan ->
         nextLoanDue(loan, state)?.let { due ->
@@ -210,13 +222,10 @@ fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): L
 fun plannedLoanPayments(loan: Loan, state: FinanceState, end: LocalDate): List<LoanPayment> {
     val planned = mutableListOf<LoanPayment>()
     unpaidLoanScheduleDates(loan, state).filter { !it.isAfter(end) }.forEach { due ->
-        val paid = state.copy(loanPayments = state.loanPayments + planned)
-        val expected = expectedLoanPayment(loan, paid, due)
-        val interest = loanAccruedInterest(loan, paid, due).coerceAtMost(expected)
-        val principal = (expected - interest).coerceIn(0L, loanOutstandingPrincipal(loan, paid))
-        if (principal + interest > 0L) planned += LoanPayment(
+        val payment = proposedLoanPayment(loan, state.copy(loanPayments = state.loanPayments + planned), due)
+        if (payment.amountMinor > 0L) planned += LoanPayment(
             id = "plan:${loan.id}:${due.toEpochDay()}", loanId = loan.id,
-            amountMinor = principal + interest, principalMinor = principal, interestMinor = interest,
+            amountMinor = payment.amountMinor, principalMinor = payment.principalMinor, interestMinor = payment.interestMinor,
             account = loan.account, epochDay = due.toEpochDay(), scheduledDueEpochDay = due.toEpochDay(), affectsCashBalance = false
         )
     }

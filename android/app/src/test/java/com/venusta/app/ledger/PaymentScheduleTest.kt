@@ -5,6 +5,7 @@ import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanCashTreatment
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPlanType
+import com.venusta.app.data.PlannedLoanPayment
 import com.venusta.app.data.ScheduleIntervalUnit
 import com.venusta.app.data.ScheduledPayment
 import java.time.LocalDate
@@ -117,5 +118,31 @@ class PaymentScheduleTest {
 
         val reopened = reopenScheduledOccurrence(paidSecond, first.toEpochDay())
         assertEquals(first, nextScheduledDue(reopened))
+    }
+
+    private val january = LocalDate.of(2026, 1, 1)
+    private fun tenPercent(plan: LoanPlanType, monthly: Long = 0, repayments: List<PlannedLoanPayment> = emptyList()) = Loan(
+        "ten", "Bank", LoanDirection.BORROWED, 100_000, "bank", january.toEpochDay(),
+        planType = plan, annualInterestBps = 1_000, monthlyPaymentMinor = monthly, customRepayments = repayments
+    )
+    /** 73 days are a fifth of a year, so the interest is 20.00. */
+    private fun proposed(loan: Loan) = proposedLoanPayment(loan, FinanceState(loans = listOf(loan)), january.plusDays(73))
+
+    @Test fun `a proposed instalment pays the interest of the exact days and then the principal`() {
+        assertEquals(ProposedLoanPayment(principalMinor = 8_000, interestMinor = 2_000), proposed(tenPercent(LoanPlanType.MONTHLY, monthly = 10_000)))
+        assertEquals(10_000L, proposed(tenPercent(LoanPlanType.MONTHLY, monthly = 10_000)).amountMinor)
+    }
+
+    @Test fun `a loan without a due date left proposes everything that is owed`() {
+        assertEquals(ProposedLoanPayment(100_000, 2_000), proposed(tenPercent(LoanPlanType.CUSTOM)))
+    }
+
+    @Test fun `a proposed payment never pays more principal than is owed`() {
+        val tooMuch = PlannedLoanPayment("p", january.plusDays(73).toEpochDay(), 500_000)
+        assertEquals(ProposedLoanPayment(100_000, 2_000), proposed(tenPercent(LoanPlanType.CUSTOM, repayments = listOf(tooMuch))))
+    }
+
+    @Test fun `an instalment smaller than the interest pays only interest`() {
+        assertEquals(ProposedLoanPayment(0, 1_500), proposed(tenPercent(LoanPlanType.MONTHLY, monthly = 1_500)))
     }
 }
