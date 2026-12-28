@@ -46,6 +46,7 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- After your server could not be reached for a while, a new entry could wait for hours before it synced, unless Venusta stayed open. It now syncs at once.
 - In the statement of an account, entries of the same day were in the reverse order.
 - Overdue loan payments under **This cycle** could add up to more than what is owed, when the balance from the lender was newer than an unpaid date.
 - Editing a payment that was made before you added the loan took the money from the account again.

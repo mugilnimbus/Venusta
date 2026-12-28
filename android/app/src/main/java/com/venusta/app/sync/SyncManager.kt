@@ -1,10 +1,6 @@
 package com.venusta.app.sync
 
 import android.content.Context
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.venusta.app.data.AccountDeletionResponse
 import com.venusta.app.data.FinanceRepository
@@ -92,7 +88,10 @@ class SyncManager private constructor(context: Context) {
         syncNow()
     }
 
-    suspend fun syncNow(): Result<Unit> = mutex.withLock {
+    /** One sync at a time. One that waits can be cancelled; one that has started always finishes. */
+    suspend fun syncNow(): Result<Unit> = mutex.withLock { withContext(NonCancellable) { syncOnce() } }
+
+    private suspend fun syncOnce(): Result<Unit> =
         runCatching {
             val session = sessions.load()
             if (session == null) {
@@ -151,7 +150,6 @@ class SyncManager private constructor(context: Context) {
                 }
             ) }
         }
-    }
 
     // ------------------------------------------------------------ group servers (ADR 0011)
 
@@ -313,10 +311,7 @@ class SyncManager private constructor(context: Context) {
 
     fun schedule() {
         if (!hasConnection()) return
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(appContext).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        requestSync(WorkManager.getInstance(appContext))
     }
 
     private suspend fun <T> withAccess(block: suspend (SyncApi, String) -> T): T {
@@ -360,7 +355,6 @@ class SyncManager private constructor(context: Context) {
     }
 
     companion object {
-        const val WORK_NAME = "venusta-sync"
         private const val MAX_PUSH_ROUNDS = 20
         @Volatile private var instance: SyncManager? = null
         fun get(context: Context): SyncManager = instance ?: synchronized(this) {
