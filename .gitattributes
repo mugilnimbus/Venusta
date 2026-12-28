@@ -37,3 +37,6 @@ gradlew text eol=lf
 *.zip binary
 *.aar binary
 *.apks binary
+
+# Gradle checks the checksums of these libraries, so every byte must stay as delivered.
+android/third_party/maven/** -text
