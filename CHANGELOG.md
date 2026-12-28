@@ -4,7 +4,7 @@ Each version lists what was added, changed, fixed and removed.
 
 ## Unreleased
 
-**Breaking for AI on this phone:** Venusta now needs Nimbus AI 2.0 (2.0.0-beta.1 or later), which needs Android 15. Update both apps. The server assistant and everything else work as before.
+**Breaking for AI on this phone:** Venusta now needs Nimbus AI 2.0 (2.0.0-beta.2 or later), which needs Android 15. Update both apps. The server assistant and everything else work as before.
 
 ### Added
 
@@ -15,7 +15,7 @@ Each version lists what was added, changed, fixed and removed.
 - Venusta connects to Nimbus AI through its SDK instead of a local network address. If you allowed Venusta in Nimbus AI before, it stays allowed.
 - On this phone, a message with several entries is answered faster, because the model no longer reads the whole chat again.
 - The server assistant can also use several tools for one message at once, for example for two charts. Update both the app and the server; an older app or server works as before.
-- When a chat on this phone gets too long for the model, Venusta drops its older half and keeps your newest balances. The app and the server still have the whole chat.
+- When a chat on this phone gets too long for the model, Venusta drops its older half and keeps your newest balances. They also stay when Nimbus AI leaves out old messages itself. The app and the server still have the whole chat.
 - The assistant on this phone keeps its chat short: once it is half full, what old look-ups returned is removed. Your messages, the replies and the cards stay.
 - When Nimbus AI cannot answer, the assistant says why and what to do, for example that the phone is too hot or has too little free memory.
 - A release build no longer allows any unencrypted connection.

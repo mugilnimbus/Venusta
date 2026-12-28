@@ -46,7 +46,7 @@ Before an update, save an encrypted backup. Install the update over the existing
 
 ## On-device AI app
 
-Venusta uses Nimbus AI through its SDK, which is in `android/third_party/maven` ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)). The SDK accepts only a Nimbus AI with the release key, or Nimbus AI Dev in Venusta Dev. On the first assistant message, Nimbus AI asks you to allow Venusta. A [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) from 2.0.0-beta.1 works with a debug build of Venusta. To build Nimbus AI from source, use the dev apps below.
+Venusta uses Nimbus AI through its SDK, which is in `android/third_party/maven` ([ADR 0016](adr/0016-the-phone-uses-the-nimbus-ai-sdk.md)). The SDK accepts only a Nimbus AI with the release key, or Nimbus AI Dev in Venusta Dev. On the first assistant message, Nimbus AI asks you to allow Venusta. A [Nimbus AI release](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) from 2.0.0-beta.2 works with a debug build of Venusta. To build Nimbus AI from source, use the dev apps below.
 
 ## Dev app
 

@@ -33,9 +33,9 @@ The chat uses the model's native tool calling (ADR 0012):
 
 | Prompt part, from the top | Content |
 |---|---|
-| System prompt | Rules only. No tools and no ledger data |
+| System prompt | Rules only. No tools |
 | Tools | Each tool's name, description and argument schema, in the engine's `tools` field. The model's chat template writes them |
-| First message | The ledger overview |
+| Ledger overview | Accounts, loans, investments and categories. For the server it is the first message. On the phone it is the end of the system prompt, because Nimbus AI can leave out the first message of a long chat |
 | The chat | Turns, native tool calls, tool results (`function_call_output`) and answers |
 
 The model calls a tool natively, or replies in plain text. A text reply that ends with a question asks the user; any other text answers. The tools are fixed for an engine's chat. Venusta keeps the conversation itself, so a switch between phone and server opens a new chat there with the whole conversation ([ADR 0014](adr/0014-the-app-keeps-the-chat.md)).

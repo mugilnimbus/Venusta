@@ -28,7 +28,8 @@
 | Next message | Sends the same chat plus the new part, with the same conversation key. Nimbus AI then reads only the new part |
 | The chat fills half of the context | Before the next question, empties the results of finished look-ups, and drops old balances, dates and internal checks. The questions, the replies, the cards and the look-up calls stay |
 | Little room is left, or Nimbus AI answers `CONTEXT_EXCEEDED` | Drops the older half at once, look-ups first. Dropping a little each time would make Nimbus AI read the whole chat for each message |
-| The dropped half held the newest ledger overview | That overview becomes the start of the chat, so the model never sees an older balance |
+| Nimbus AI may leave out old messages itself, from 2.0.0-beta.2 | The ledger overview goes with the instructions, which Nimbus AI always keeps. As the first message it would leave first |
+| A message with a newer ledger overview may leave the chat | That overview replaces the one in the instructions, so the model never falls back to an older balance. Nimbus AI then reads the whole chat once, so this waits until the context is nearly full |
 | A look-up result does not fit in the middle of a turn | The question of that turn and its tool calls stay |
 | Switch to the server | The server gets the whole kept chat, as before |
 
@@ -48,6 +49,8 @@ Emptying alone was not enough in every chat, so three more rules hold:
 | The last checked reply counts as known while the records are the same | "How much does it cost?" may repeat an amount without a new look-up |
 | The instructions say that "it" or "he" means the thing or person in the last reply | On the desktop question set, 83 of 101 turns passed with this line and 81 without it, in three runs each. The phone has fewer tools than the set needs, so 101 is not reachable |
 
+Venusta still shortens the chat itself, because it can drop old look-ups first. Nimbus AI drops the oldest questions with everything that belongs to them.
+
 ## Options considered
 
 | Option | Why not chosen |
@@ -62,3 +65,4 @@ Emptying alone was not enough in every chat, so three more rules hold:
 |---|---|
 | Nimbus AI 2.0 needs Android 15 | On an older phone, the assistant needs the server. The rest of Venusta still works from Android 8.0 |
 | The SDK is in `android/third_party/maven` | A new SDK version is copied from its Nimbus AI release, after a check of its SHA-256 |
+| The SDK of 2.0.0-beta.3 needs Nimbus AI 2.0.0-beta.2 or later | With an older one, the assistant asks for an update |

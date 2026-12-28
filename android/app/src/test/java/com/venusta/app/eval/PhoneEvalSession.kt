@@ -2,6 +2,7 @@ package com.venusta.app.eval
 
 import android.net.Uri
 import com.nimbus.ai.sdk.Availability
+import com.nimbus.ai.sdk.EmbeddingInput
 import com.nimbus.ai.sdk.Embeddings
 import com.nimbus.ai.sdk.FinishReason
 import com.nimbus.ai.sdk.NimbusClient
@@ -58,7 +59,7 @@ private class DesktopNimbusClient(private val baseUrl: String, private val model
 
     override suspend fun availability() = Availability.READY
     override suspend fun status() = status
-    override suspend fun embed(texts: List<String>, dimensions: Int, priority: Priority): Embeddings = error("This eval needs no embeddings")
+    override suspend fun embed(inputs: List<EmbeddingInput>, dimensions: Int, priority: Priority): Embeddings = error("This eval needs no embeddings")
     override fun close() {}
 
     override fun respond(request: NimbusRequest): Flow<NimbusEvent> = flow {

@@ -191,9 +191,9 @@ The [self-hosting guide](docs/SELF_HOSTING.md) has every option: server AI and m
 
 ## On-device AI
 
-The assistant can also run on the phone through the separate Nimbus AI app, version 2.0.0-beta.1 or later. Nimbus AI needs Android 15 or later.
+The assistant can also run on the phone through the separate Nimbus AI app, version 2.0.0-beta.2 or later. Nimbus AI needs Android 15 or later.
 
-1. Download `nimbus-ai-<version>.apk` 2.0.0-beta.1 or later from the [Nimbus AI releases](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) and install it.
+1. Download `nimbus-ai-<version>.apk` 2.0.0-beta.2 or later from the [Nimbus AI releases](https://github.com/mugilnimbus/Nimbus_Mobile_AI_Runtime/releases) and install it.
 2. In Nimbus AI, download a supported model that fits the phone's memory and storage.
 3. In Venusta, open **Settings → Advanced options → AI assistant** and select **On device**.
 4. Send the first message. Nimbus AI asks you once to allow Venusta; tap **Allow**.
@@ -257,7 +257,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 ## Status and limitations
 
 - Version 1.5.0; see the [changelog](CHANGELOG.md). Update your server before you update the app. The [release APK](https://github.com/mugilnimbus/Venusta/releases/latest) is signed with the Venusta release key. An APK built from source is debug-signed, so it cannot update a release install, and a release cannot update it.
-- On-device AI needs Nimbus AI 2.0.0-beta.1 or later, on Android 15 or later. Older versions of Nimbus AI do not work with this version of Venusta.
+- On-device AI needs Nimbus AI 2.0.0-beta.2 or later, on Android 15 or later. Older versions of Nimbus AI do not work with this version of Venusta.
 - The phone's AI model has a smaller tool set: it answers questions and adds entries. Changing or deleting a saved entry, a budget or a setting needs the server assistant or the app's own screens.
 - Voice input uses your server's Whisper model when the assistant uses your server, and Android's on-device recognizer otherwise. On-device voice input needs Android 12 or later; on Android 12 the waveform moves less closely with the voice.
 - After a quiet spell the server unloads its AI model. The next message waits about 15 seconds while it loads.
@@ -271,7 +271,7 @@ The full table, method and environment are in [bench/results/1.0.0.md](bench/res
 |---|---|
 | Android blocks the APK install | Allow installs from your browser or file app when Android asks |
 | The release does not update the app | The installed app was built from source with another key: save a backup, uninstall, install the release, restore |
-| The assistant says Nimbus AI is not installed or not authorized | Install Nimbus AI 2.0.0-beta.1 or later. In Nimbus AI, open **Apps** and check that Venusta is allowed. To allow it, send a message in Venusta and tap **Allow** |
+| The assistant says Nimbus AI is not installed or not authorized | Install Nimbus AI 2.0.0-beta.2 or later. In Nimbus AI, open **Apps** and check that Venusta is allowed. To allow it, send a message in Venusta and tap **Allow** |
 | The server assistant fails after updating the app | Update the server: [self-hosting guide](docs/SELF_HOSTING.md) |
 | Building the app | [Building and development, troubleshooting](docs/DEVELOPMENT.md#troubleshooting) |
 | Server and phone problems | [Self-hosting guide, troubleshooting](docs/SELF_HOSTING.md#troubleshooting) |

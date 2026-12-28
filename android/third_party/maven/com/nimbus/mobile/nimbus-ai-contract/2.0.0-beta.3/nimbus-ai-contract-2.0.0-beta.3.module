@@ -1,0 +1,96 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.nimbus.mobile",
+    "module": "nimbus-ai-contract",
+    "version": "2.0.0-beta.3",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.9"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.3.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nimbus-ai-contract-2.0.0-beta.3.aar",
+          "url": "nimbus-ai-contract-2.0.0-beta.3.aar",
+          "size": 13906,
+          "sha512": "d5952e01477e27b2cd4e2d64cc0fd683733ec122a273c9d773484aa19e101ce4e3ae0da528193690de477845e4e83d20798ca04aec3847ea7c456776d52f7ed1",
+          "sha256": "6220b73ae5e19b54e276626b4cdfaeb9d148d07e448f43e9508e77ffe2adfbbb",
+          "sha1": "7f9cc15f78fd96cb1bb5f76f3635b23c2db4fc7a",
+          "md5": "e90b52ae141124ec5e06eca14e6060c5"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.3.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nimbus-ai-contract-2.0.0-beta.3.aar",
+          "url": "nimbus-ai-contract-2.0.0-beta.3.aar",
+          "size": 13906,
+          "sha512": "d5952e01477e27b2cd4e2d64cc0fd683733ec122a273c9d773484aa19e101ce4e3ae0da528193690de477845e4e83d20798ca04aec3847ea7c456776d52f7ed1",
+          "sha256": "6220b73ae5e19b54e276626b4cdfaeb9d148d07e448f43e9508e77ffe2adfbbb",
+          "sha1": "7f9cc15f78fd96cb1bb5f76f3635b23c2db4fc7a",
+          "md5": "e90b52ae141124ec5e06eca14e6060c5"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "nimbus-ai-contract-2.0.0-beta.3-sources.jar",
+          "url": "nimbus-ai-contract-2.0.0-beta.3-sources.jar",
+          "size": 5439,
+          "sha512": "00fa02e02fdf6554dcd95f487d13b5bf558c086452265037b41e7fb68beb42e8f5583a98d6502dad1b8ea4c3cef4b8257b52f2cccfc5f3fd1264257af28a0cb3",
+          "sha256": "81462ef70bf775dfa48f08c326166e82cff6a5c86864de8abf46627c7ff3f796",
+          "sha1": "7397b22bd6614194ccc28ff308211ce9e614fbef",
+          "md5": "1212225d65f14735cf834d2f2d02a1c3"
+        }
+      ]
+    }
+  ]
+}

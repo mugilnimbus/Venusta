@@ -37,6 +37,7 @@ class NimbusSessionTest {
     }
 
     private fun words(turns: List<Turn>) = turns.joinToString("\n")
+    private fun instructions() = nimbus.requests.last().instructions.orEmpty()
     private fun used(tokens: Int) = Usage(tokens, 0, 20, tokens, 8_192)
 
     @Test fun `each request carries the whole chat unchanged`() = runBlocking {
@@ -50,7 +51,8 @@ class NimbusSessionTest {
         assertEquals(first.conversation + Turn.Assistant("  Hello,\n\nthere. ") + Turn.User("Still there?"), second.conversation)
         assertEquals(first.copy(conversation = emptyList()), second.copy(conversation = emptyList()))
         assertEquals(session.sessionId, first.conversationKey)
-        assertTrue(first.conversation.first().toString().contains("Cash EUR 80.00"))
+        assertTrue("Nimbus AI never leaves out the instructions", first.instructions!!.contains("Cash EUR 80.00"))
+        assertEquals(Turn.User("Hi"), first.conversation.single())
         assertEquals(384, first.maxOutputTokens)
     }
 
@@ -97,12 +99,12 @@ class NimbusSessionTest {
         assertTrue("the running turn keeps its look-up", words(nimbus.requests.last().conversation).contains("old look-up"))
         session.sendUserMessageDetailed(request("And my largest expense?"))
         val sent = nimbus.requests.last().conversation
-        assertEquals(listOf("Food this month?", "And my largest expense?"), sent.drop(1).filterIsInstance<Turn.User>().map { JSONObject(it.text).getString("user_message") })
-        assertEquals(Turn.ToolCall("call_1", "find_activity", """{"category":"Food"}"""), sent[2])
-        assertTrue((sent[3] as Turn.ToolResult).toString().contains("Look it up again"))
-        assertEquals(Turn.Assistant("You spent EUR 55.00 on food."), sent[4])
-        assertEquals(6, sent.size)
-        assertTrue("the newest balances", words(sent).contains("Cash EUR 70.00") && !words(sent).contains("Cash EUR 80.00"))
+        assertEquals(listOf("Food this month?", "And my largest expense?"), sent.filterIsInstance<Turn.User>().map { JSONObject(it.text).getString("user_message") })
+        assertEquals(Turn.ToolCall("call_1", "find_activity", """{"category":"Food"}"""), sent[1])
+        assertTrue((sent[2] as Turn.ToolResult).toString().contains("Look it up again"))
+        assertEquals(Turn.Assistant("You spent EUR 55.00 on food."), sent[3])
+        assertEquals(5, sent.size)
+        assertTrue("the newest balances", instructions().contains("Cash EUR 70.00") && !instructions().contains("Cash EUR 80.00"))
         assertEquals("only the newest date", 1, words(sent).split("session_context").size - 1)
         assertTrue("the app still has the whole chat", transcript.forOpening().toString().contains("old look-up"))
     }
@@ -155,7 +157,7 @@ class NimbusSessionTest {
         assertFalse(words(sent).contains("question 0"))
         assertTrue(words(sent).contains("question 5"))
         assertEquals(listOf(Turn.User("question 6"), Turn.ToolCall("call_1", "get_details", "{}"), Turn.ToolResult("call_1", """{"rows":[]}""")), sent.takeLast(3))
-        assertTrue("the newest overview", sent.first().toString().contains("Cash EUR 55.00") && !words(sent).contains("Cash EUR 80.00"))
+        assertTrue("the newest overview", instructions().contains("Cash EUR 55.00") && !instructions().contains("Cash EUR 80.00"))
         assertTrue("the app still has the whole chat", transcript.forOpening().toString().contains("question 0"))
     }
 
@@ -169,6 +171,20 @@ class NimbusSessionTest {
         nimbus.willAnswer("Yes")
         session.sendUserMessageDetailed("question 6")
         assertEquals("the chat then only grows again", afterShortening, nimbus.requests.last().conversation.take(afterShortening.size))
+    }
+
+    /** Nimbus AI leaves out old messages itself when a chat is too long, and one of them may hold the newest balances. */
+    @Test fun `the newest overview moves to the instructions when Nimbus AI may leave out its message`() = runBlocking {
+        val session = session(overview = "Cash EUR 80.00")
+        nimbus.willAnswer("Yes", usage = used(3_000))
+        nimbus.willAnswer("Yes", usage = used(7_300))
+        repeat(2) { nimbus.willAnswer("Yes", usage = used(7_400)) }
+        session.sendUserMessageDetailed(request("Hi", overview = "Cash EUR 70.00"))
+        session.sendUserMessageDetailed("Short")
+        assertTrue("with enough room nothing changes, so the answer stays fast", instructions().contains("Cash EUR 80.00"))
+        session.sendUserMessageDetailed("1234567890".repeat(60))
+        assertTrue(instructions().contains("Cash EUR 70.00") && !instructions().contains("Cash EUR 80.00"))
+        assertTrue("Venusta itself still sends the whole chat", words(nimbus.requests.last().conversation).contains("Short"))
     }
 
     @Test fun `a message that never fits ends with an error`() = runBlocking {

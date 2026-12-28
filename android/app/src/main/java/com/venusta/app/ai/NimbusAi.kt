@@ -125,7 +125,8 @@ private const val CLEAN_UP_AT = 0.5
  * One chat with the model in Nimbus AI, which keeps no chat of its own: every request carries the whole conversation.
  * With the same conversation key Nimbus AI reads only the new part, as long as the earlier part is unchanged. So the
  * chat never changes inside a turn. When it is half full, the results of finished look-ups leave it before the next
- * question, and when it still does not fit, its older half goes at once.
+ * question, and when it still does not fit, its older half goes at once. The ledger overview goes with the instructions,
+ * the only part that Nimbus AI never leaves out when it shortens a chat itself.
  */
 internal class NimbusSession(
     private val client: NimbusClient,
@@ -143,7 +144,7 @@ internal class NimbusSession(
     private val nativeTools = config.tools != null
     private val tools = config.tools?.let(::nimbusTools).orEmpty()
     private val replyTokens = (config.maxOutputTokens ?: DEFAULT_REPLY_TOKENS).coerceAtLeast(MIN_REPLY_TOKENS)
-    /** The background facts at the start of the chat, and the newest ones that a later message brought. */
+    /** The background facts in the instructions, and newer ones that so far only a message of the chat holds. */
     private var background = config.contextMessage?.takeIf { it.isNotBlank() }
     private var newestOverview: String? = null
     /** The exact size of the chat after the last answer, or 0 when it is not known. */
@@ -177,7 +178,12 @@ internal class NimbusSession(
 
     private suspend fun send(input: JSONArray, images: List<Attachment>, afterTool: Boolean, onDelta: (String) -> Unit): AiInferenceResponse {
         // An almost full context is accepted, but the answer then stops after a few words, so make room first.
-        if (usedTokens > 0 && usedTokens + input.toString().length / 3 + replyTokens > contextLimit) shorten(afterTool)
+        val room = contextLimit - replyTokens - usedTokens
+        if (usedTokens > 0) {
+            if (input.toString().length / 3 > room) shorten(afterTool)
+            // A token has one byte or more. So Nimbus AI may find this too long and leave out old messages itself.
+            else if (input.toString().toByteArray().size > room) useNewestOverview()
+        }
         while (true) {
             try {
                 return respond(input, images, afterTool, onDelta)
@@ -193,23 +199,31 @@ internal class NimbusSession(
         if (usedTokens <= contextLimit * CLEAN_UP_AT) return
         val saved = chat.forgetFinishedLookups()
         if (saved == 0) return
-        newestOverview?.let { background = ledgerOverviewMessage(it) }
+        useNewestOverview()
         // Counted low, so the check for room stays on the safe side.
         usedTokens = (usedTokens - saved / 5).coerceAtLeast(0)
     }
 
-    private fun shorten(afterTool: Boolean): Boolean {
-        // The message that brought the newest overview may go, and the model must not fall back to an older one.
+    /**
+     * The message that brought the newest overview may leave the chat, and the model must not fall back to an older one.
+     * Nimbus AI then reads the whole chat again, so this waits until a message may leave.
+     */
+    private fun useNewestOverview() {
         newestOverview?.let { background = ledgerOverviewMessage(it) }
+        newestOverview = null
+    }
+
+    private fun shorten(afterTool: Boolean): Boolean {
+        useNewestOverview()
         usedTokens = 0
         return chat.shorten(keepNewest = afterTool)
     }
 
     private suspend fun respond(input: JSONArray, images: List<Attachment>, afterTool: Boolean, onDelta: (String) -> Unit): AiInferenceResponse {
-        val turns = listOfNotNull(background?.let { Turn.User(it) }) + chat.with(input).map(::turn)
+        val turns = chat.with(input).map(::turn)
         val request = NimbusRequest(
             conversation = if (images.isEmpty()) turns else turns.dropLast(1) + (turns.last() as Turn.User).copy(attachments = images),
-            instructions = config.systemPrompt, tools = tools, responseSchema = config.responseSchema, maxOutputTokens = replyTokens,
+            instructions = listOfNotNull(config.systemPrompt, background).joinToString("\n\n"), tools = tools, responseSchema = config.responseSchema, maxOutputTokens = replyTokens,
             // The likeliest word each time: amounts and tool calls must not vary.
             temperature = 0.0, topP = 1.0, topK = 1,
             conversationKey = sessionId.takeIf { nativeTools }
@@ -291,7 +305,7 @@ private fun nimbusTools(responsesTools: String): List<Tool> = JSONArray(response
 internal fun nimbusErrorText(error: NimbusError): String = when (error.code) {
     NimbusErrorCode.NOT_INSTALLED -> "Nimbus AI is not installed on this phone."
     NimbusErrorCode.UNTRUSTED_SERVER -> "The installed Nimbus AI is not the genuine app. Install it again from its release page."
-    NimbusErrorCode.API_NOT_SUPPORTED -> "This Nimbus AI is too old for Venusta. Update it to version 2.0 or later."
+    NimbusErrorCode.API_NOT_SUPPORTED -> "This Nimbus AI is too old for Venusta. Update Nimbus AI to its newest version."
     NimbusErrorCode.CANNOT_START, NimbusErrorCode.SERVER_STOPPED -> "Nimbus AI on this phone isn't answering. Open Nimbus AI once, then try again."
     NimbusErrorCode.ACCESS_REQUIRED -> "Venusta is not allowed in Nimbus AI. Send the message again, then tap Allow."
     NimbusErrorCode.PERMISSION_MISSING -> "Venusta may not send pictures to Nimbus AI. Allow it there under Apps."

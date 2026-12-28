@@ -213,7 +213,7 @@ window.ARCH_MODEL = {
                   choice: 'On device, Server or Automatic', why: 'Inference stays on devices the user trusts.',
                   branches: { 'on device': 'phone.assistant.turn.local', otherwise: 'phone.assistant.turn.remote' } },
                 { id: 'local', kind: 'step', name: 'Ask Nimbus AI', in: 'model_request', out: 'model_reply',
-                  does: 'Sends the whole chat to Nimbus AI through its SDK, after the user allowed Venusta once. Drops the older half of a chat that no longer fits.',
+                  does: 'Sends the whole chat to Nimbus AI through its SDK, after the user allowed Venusta once. Keeps the overview in the instructions, and drops the older half of a chat that no longer fits.',
                   choice: 'The Nimbus AI SDK (ADR 0016)', why: 'Nimbus AI 2.0 has no HTTP endpoint, and the SDK checks its signing key, wakes it and reconnects.',
                   rejected: ['The AIDL files without the SDK: Venusta would write the same checks and reconnection again'],
                   code: 'android/app/src/main/java/com/venusta/app/ai/NimbusAi.kt' },
