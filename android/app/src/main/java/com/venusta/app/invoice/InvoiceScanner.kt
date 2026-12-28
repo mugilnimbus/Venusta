@@ -36,8 +36,6 @@ enum class InvoiceScanStage(val title: String) {
 
 data class InvoiceScanProgress(
     val stage: InvoiceScanStage,
-    val detail: String,
-    val completed: Set<InvoiceScanStage> = emptySet(),
     val fallbackMessage: String? = null
 )
 
@@ -121,32 +119,24 @@ class OnDeviceInvoiceScanner(
         currencyCode: String? = null,
         onProgress: (InvoiceScanProgress) -> Unit = {}
     ): Result<InvoiceAnalysis> = runCatching {
-        val completed = linkedSetOf<InvoiceScanStage>()
         var fallback: String? = null
         var ocrText: String? = null
-        fun progress(stage: InvoiceScanStage, detail: String) = onProgress(InvoiceScanProgress(stage, detail, completed.toSet(), fallback))
-        progress(InvoiceScanStage.PREPARING, "Checking orientation, size, and local access")
+        fun progress(stage: InvoiceScanStage) = onProgress(InvoiceScanProgress(stage, fallback))
+        progress(InvoiceScanStage.PREPARING)
         val vision = mode == InvoiceScanMode.LOCAL_VISION_AI
         if (vision) require(runtime.isInstalled()) { "Install Nimbus AI and activate a vision model, or select Enhanced OCR in Settings." }
-        else {
-            completed += InvoiceScanStage.PREPARING
-            progress(InvoiceScanStage.READING_IMAGE, "First pass finds the text and turns the image upright")
-        }
+        else progress(InvoiceScanStage.READING_IMAGE)
         // The bundled text recognition always reads first: it turns the image upright for the vision model, and it is
         // the independent second read that catches a digit the model misread.
         fun rank(text: String) = InvoiceParser.readRank(InvoiceParser.parse(text, categories, currencyCode = currencyCode))
         val reading = reader.read(uri) {
-            if (!vision) {
-                completed += InvoiceScanStage.READING_IMAGE
-                progress(InvoiceScanStage.IMPROVING_OCR, "Second pass increases contrast for faint receipt printing")
-            }
+            if (!vision) progress(InvoiceScanStage.IMPROVING_OCR)
         }
         fun ocrRead() = reading.texts.maxWith(
             compareBy<String>(::rank).thenBy(::invoiceOcrQuality)
         )
         fun keepOcr(reason: String?): String {
             fallback = reason
-            completed += listOf(InvoiceScanStage.PREPARING, InvoiceScanStage.READING_IMAGE, InvoiceScanStage.IMPROVING_OCR)
             return ocrRead()
         }
         val upright = reading.upright
@@ -154,10 +144,8 @@ class OnDeviceInvoiceScanner(
             !vision -> keepOcr(null)
             upright == null -> keepOcr("A PDF with several pages is read with Enhanced OCR.")
             else -> {
-                completed += InvoiceScanStage.PREPARING
-                progress(InvoiceScanStage.CONNECTING_AI, "Opening the private connection to Nimbus AI")
-                completed += InvoiceScanStage.CONNECTING_AI
-                progress(InvoiceScanStage.AI_READING, "The active vision model is transcribing the receipt")
+                progress(InvoiceScanStage.CONNECTING_AI)
+                progress(InvoiceScanStage.AI_READING)
                 var shared: File? = null
                 try {
                     shared = reader.jpeg(upright)
@@ -168,7 +156,6 @@ class OnDeviceInvoiceScanner(
                         maxOutputTokens = 2048
                     ).also {
                         require(it.isNotBlank()) { "The model returned no text" }
-                        completed += InvoiceScanStage.AI_READING
                         ocrText = ocrRead()
                     }
                 } catch (error: Throwable) {
@@ -178,22 +165,19 @@ class OnDeviceInvoiceScanner(
             }
         }
         upright?.recycle()
-        progress(InvoiceScanStage.PARSING, "Separating line items from totals, tax, date, and merchant")
+        progress(InvoiceScanStage.PARSING)
         val categorise: (suspend (String, String, String) -> String)? = if (runtime.isInstalled()) {
             { system, prompt, schema -> runtime.generate(systemPrompt = system, prompt = prompt, maxOutputTokens = 1400, responseSchema = schema) }
         } else null
         var local = analyseInvoiceText(rawText, ocrText, categories, history, currencyCode, userGuidance, categorise) { stage ->
-            completed += stage
-            if (stage == InvoiceScanStage.PARSING) progress(InvoiceScanStage.CATEGORISING,
-                if (categorise != null) "The local model is matching existing categories and classifying the document" else "Safe rules are matching your existing categories")
+            if (stage == InvoiceScanStage.PARSING) progress(InvoiceScanStage.CATEGORISING)
         }
-        progress(InvoiceScanStage.VALIDATING, "Comparing recognised items with the printed invoice total")
+        progress(InvoiceScanStage.VALIDATING)
         fallback?.let { message -> local = local.copy(warnings = local.warnings + message) }
         if (reading.pageCount > reading.pagesRead) {
             local = local.copy(warnings = local.warnings + "Only the first ${reading.pagesRead - 1} pages and the last of ${reading.pageCount} were read. Items on the other pages are missing.")
         }
-        completed += InvoiceScanStage.VALIDATING
-        progress(InvoiceScanStage.READY, "Nothing is saved until you confirm the reviewed entries")
+        progress(InvoiceScanStage.READY)
         local
     }
 }

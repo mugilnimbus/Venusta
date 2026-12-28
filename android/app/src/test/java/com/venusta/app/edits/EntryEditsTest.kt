@@ -59,7 +59,7 @@ class EntryEditsTest {
 
     @Test fun `a scanned invoice becomes one payment with its rows`() {
         val rows = listOf(row("a", "Bread", 300, "Food"), row("b", "Soap", 200, "Household"))
-        assertEquals(1, entries.saveScannedInvoice("Corner Market", day, DEFAULT_CASH_ACCOUNT_ID, rows, null, TransactionType.EXPENSE, "faded", 605, "Card"))
+        assertEquals(1, entries.saveScannedInvoice("Corner Market", day, DEFAULT_CASH_ACCOUNT_ID, rows, TransactionType.EXPENSE, "faded", 605, "Card"))
         val entry = ledger.state.transactions.single()
         assertEquals(listOf<Any?>(500L, "Mixed", "Corner Market\nScan note: faded", 605, "Card"), listOf(entry.amountMinor, entry.category, entry.note, entry.minuteOfDay, entry.paymentMethod))
         assertEquals(listOf("Bread", "Soap"), entry.lineItems.map { it.description })

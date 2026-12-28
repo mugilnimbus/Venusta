@@ -1,10 +1,9 @@
 package com.venusta.app.data
 
-import com.venusta.app.assistant.matches
 import java.io.File
 import java.io.FileOutputStream
 
-/** A folder of encrypted values that are too large for a row: attachment data and large records. */
+/** A folder of encrypted values that are too large for a row: attachment data, large records and scanned photos. */
 internal interface AttachmentFiles {
     fun write(name: String, ciphertext: String)
     fun read(name: String): String?
@@ -12,7 +11,7 @@ internal interface AttachmentFiles {
     fun list(): Set<String>
 }
 
-/** Stores each value in its own file in [folder] (the app uses filesDir/ledger-attachments/). Writes are atomic. */
+/** Stores each value in its own file in [folder] (in the app's private storage). Writes are atomic. */
 internal class FolderAttachmentFiles(private val folder: File) : AttachmentFiles {
     override fun write(name: String, ciphertext: String) {
         checkName(name)

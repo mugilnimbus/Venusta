@@ -72,7 +72,16 @@ class SyncManager private constructor(context: Context) {
         syncNow().getOrThrow()
     }
 
-    suspend fun logout() {
+    /** Signs out after a running sync has ended: its last answer would otherwise sign the app in again. */
+    suspend fun logout() = mutex.withLock { signOut() }
+
+    /** Erases the ledger on this phone and signs out, also after a running sync, whose answer would bring records back. */
+    suspend fun erase() = mutex.withLock {
+        repository.reset()
+        signOut()
+    }
+
+    private suspend fun signOut() {
         val session = sessions.load()
         if (session != null && sessions.serverUrl.isNotBlank()) runCatching { SyncApi(sessions.serverUrl).logout(session.accessToken) }
         sessions.clearSession()
@@ -254,12 +263,14 @@ class SyncManager private constructor(context: Context) {
         withAccess { api, token -> api.createRegistrationInvite(token) }
     }
 
-    suspend fun deleteAccount(username: String, password: String, permanent: Boolean): Result<AccountDeletionResponse> = runCatching {
-        val result = withAccess { api, token -> api.deleteAccount(token, username.trim(), password, if (permanent) "PERMANENT" else "TRASH") }
-        sessions.clearSession()
-        repository.reset()
-        _uiState.value = SyncUiState(message = if (permanent) "Account permanently deleted" else "Account moved to Trash for 90 days")
-        result
+    suspend fun deleteAccount(username: String, password: String, permanent: Boolean): Result<AccountDeletionResponse> = mutex.withLock {
+        runCatching {
+            val result = withAccess { api, token -> api.deleteAccount(token, username.trim(), password, if (permanent) "PERMANENT" else "TRASH") }
+            sessions.clearSession()
+            repository.reset()
+            _uiState.value = SyncUiState(message = if (permanent) "Account permanently deleted" else "Account moved to Trash for 90 days")
+            result
+        }
     }
 
     suspend fun usernameAvailability(serverUrl: String, username: String): Result<UsernameAvailabilityResponse> = runCatching {

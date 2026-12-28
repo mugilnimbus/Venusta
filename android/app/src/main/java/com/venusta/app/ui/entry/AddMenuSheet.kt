@@ -59,7 +59,7 @@ fun AddMenuSheet(hasGroups: Boolean, hasExpenseSets: Boolean, onDismiss: () -> U
                 // The three things people add most, one tap each.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     AddQuickTile("Expense or income", Icons.AutoMirrored.Filled.ReceiptLong, Modifier.weight(1f)) { onSelect(AddTarget.PERSONAL) }
-                    AddQuickTile("Scan a receipt", Icons.Default.DocumentScanner, Modifier.weight(1f)) { onSelect(AddTarget.SCAN_INVOICE) }
+                    AddQuickTile("Scan an invoice", Icons.Default.DocumentScanner, Modifier.weight(1f)) { onSelect(AddTarget.SCAN_INVOICE) }
                     AddQuickTile("Move money", Icons.Default.SwapHoriz, Modifier.weight(1f)) { onSelect(AddTarget.TRANSFER) }
                 }
                 EditorLabel("Share")

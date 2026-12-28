@@ -33,7 +33,7 @@ internal fun AboutPage(viewModel: FinanceViewModel, onMessage: (String) -> Unit)
             onDismissRequest = { resetDialog = false },
             title = { Text("Erase everything?") },
             text = { Text("All transactions, budgets, groups, and settings will be removed from this phone. Copy a backup first if you may need them later.") },
-            confirmButton = { TextButton(onClick = { viewModel.reset(); resetDialog = false; onMessage("All app data erased") }) { Text("Erase") } },
+            confirmButton = { TextButton(onClick = { resetDialog = false; viewModel.reset { onMessage("All app data erased") } }) { Text("Erase") } },
             dismissButton = { TextButton(onClick = { resetDialog = false }) { Text("Cancel") } }
         )
     }

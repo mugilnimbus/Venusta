@@ -13,6 +13,9 @@ import com.venusta.app.data.AssistantLocalStore
 import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.InvoiceScanMode
+import com.venusta.app.data.ScannedPhoto
+import com.venusta.app.data.ScannedPhotos
+import com.venusta.app.invoice.InvoiceImageReader
 import com.venusta.app.invoice.OnDeviceInvoiceScanner
 import com.venusta.app.ledger.LedgerRecords
 import com.venusta.app.ledger.availableExpenseCategories
@@ -23,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +37,9 @@ import org.json.JSONObject
 class FinanceAssistantController(
     context: Context,
     private val scope: CoroutineScope,
-    private val repository: FinanceRepository = FinanceRepository.get(context)
+    private val repository: FinanceRepository,
+    /** Holds the photos of the chat, each under the id of its message. */
+    private val photos: ScannedPhotos
 ) {
     private val appContext = context.applicationContext
     private val runtime = AiRuntimeClient(appContext)
@@ -46,15 +52,7 @@ class FinanceAssistantController(
     private var currentTurn: AssistantTurnTrace? = null
     private val draftTurns = mutableMapOf<String, String>()
     private val tools = FinanceAssistantTools(repository)
-    private val _state = MutableStateFlow(
-        AssistantUiState(
-            runtimeInstalled = runtime.isInstalled(),
-            remoteConfigured = remote.isConfigured(),
-            settings = settingsStore.load(),
-            lifetimeTelemetry = telemetryStore.load(),
-            traceSummary = AssistantTraces.summary(traceStore.load())
-        )
-    )
+    private val _state = MutableStateFlow(emptyChat(""))
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
     private var inferenceSession: AiInferenceSession? = null
     /** The chat itself. Engine chats come and go (a switch, a restart, a failed turn); this stays until Clear. */
@@ -86,14 +84,7 @@ class FinanceAssistantController(
             val id = store.latestConversationId() ?: UUID.randomUUID().toString().also {
                 store.openConversation(it, "Assistant", System.currentTimeMillis())
             }
-            val messages = store.messages(id).mapNotNull { stored ->
-                val role = when (stored.role) {
-                    "USER" -> AssistantMessageRole.USER
-                    "ASSISTANT" -> AssistantMessageRole.ASSISTANT
-                    else -> null
-                } ?: return@mapNotNull null
-                AssistantUiMessage(stored.id, role, stored.content, stored.state == "AUTHORITATIVE", SavedRecordRef.decode(stored.savedRecord), AssistantUndo.decode(stored.undo), AssistantChart.decode(stored.chart))
-            }
+            val messages = store.messages(id).mapNotNull { it.toUiMessage() }
             // Confirmations from older builds used a different command path. Retire them;
             // entries prepared now live only in memory until the user taps Save.
             _state.value = _state.value.copy(conversationId = id, messages = messages)
@@ -282,6 +273,7 @@ class FinanceAssistantController(
                 val message = AssistantUiMessage(UUID.randomUUID().toString(), AssistantMessageRole.USER, "Invoice photo")
                 _state.value = _state.value.copy(messages = _state.value.messages + message)
                 withContext(Dispatchers.IO) { store.saveMessage(message.id, _state.value.conversationId, "USER", message.text, "DELIVERED", message.id, System.currentTimeMillis()) }
+                keepPhoto(message.id, uri)
                 // Scanned documents start as expenses, so lines get expense categories; Review can switch to Income.
                 val categories = financeState.availableExpenseCategories()
                 val scanMode = if (runtime.isInstalled()) InvoiceScanMode.LOCAL_VISION_AI else mode
@@ -291,7 +283,8 @@ class FinanceAssistantController(
                 ) { progress ->
                     _state.value = _state.value.copy(progressLabel = progress.stage.title)
                 }.onSuccess { analysis ->
-                    val draft = invoiceDraft(analysis, uri, financeState)
+                    photos.describe(message.id, analysis.merchant, analysis.date.toEpochDay(), analysis.totalMinor, financeState.currencyCode)
+                    val draft = invoiceDraft(analysis, financeState)
                     showCards(listOf(draft))
                     appEvents += AssistantAppEvents.photoCard(draft)
                     addAssistantMessage(entryReadyMessage(draft, financeState) +
@@ -306,33 +299,39 @@ class FinanceAssistantController(
         }
     }
 
-    fun clearConversation() {
-        activeJob?.cancel()
-        scope.launch {
+    private fun emptyChat(conversationId: String) = AssistantUiState(
+        conversationId = conversationId,
+        runtimeInstalled = runtime.isInstalled(),
+        remoteConfigured = remote.isConfigured(),
+        settings = settingsStore.load(),
+        telemetry = AssistantSessionTelemetry(contextLimit = ASSISTANT_CONTEXT_TOKENS),
+        lifetimeTelemetry = telemetryStore.load(),
+        traceSummary = AssistantTraces.summary(traceStore.load())
+    )
+
+    /** Keeps a small copy of the photo under the id of its message, so the chat shows it. An unreadable file has none; the scan then says why. */
+    private suspend fun keepPhoto(messageId: String, uri: Uri) {
+        runCatching { photos.add(ScannedPhoto(messageId, System.currentTimeMillis()), InvoiceImageReader(appContext).keptCopy(uri)) }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    fun clearConversation(): Job {
+        val running = activeJob
+        return scope.launch {
+            // A turn that still runs must not write into the new chat.
+            running?.cancelAndJoin()
             inferenceSession?.close()
             inferenceSession = null
             transcript.clear()
             checkedReply.clear()
-            val oldId = _state.value.conversationId
             withContext(Dispatchers.IO) {
-                if (oldId.isNotBlank()) store.closeAndClear(oldId, System.currentTimeMillis())
-                // Issue #19: the turn traces go with the chat.
-                traceStore.clear()
+                store.closeAndClear(_state.value.conversationId, System.currentTimeMillis())
+                traceStore.clear() // The turn traces go with the chat.
             }
             draftTurns.clear()
             appEvents.clear()
-            val id = UUID.randomUUID().toString()
-            withContext(Dispatchers.IO) { store.openConversation(id, "Assistant", System.currentTimeMillis()) }
-            val settings = settingsStore.load()
-            _state.value = AssistantUiState(
-                conversationId = id,
-                runtimeInstalled = runtime.isInstalled(),
-                remoteConfigured = remote.isConfigured(),
-                settings = settings,
-                telemetry = AssistantSessionTelemetry(contextLimit = ASSISTANT_CONTEXT_TOKENS),
-                lifetimeTelemetry = telemetryStore.load(),
-                traceSummary = AssistantTraces.summary(traceStore.load())
-            )
+            _state.value = emptyChat("")
+            ensureConversation()
         }
     }
 

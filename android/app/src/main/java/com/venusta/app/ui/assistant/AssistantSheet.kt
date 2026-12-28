@@ -45,6 +45,7 @@ import com.venusta.app.assistant.AssistantUiState
 import com.venusta.app.assistant.FinanceAssistantInferenceLocation
 import com.venusta.app.assistant.SavedRecordRef
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.ScannedPhotos
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.expenseCategories
@@ -76,6 +77,8 @@ fun FinanceAssistantSheet(
     currencyCode: String = "",
     accounts: List<FinancialAccount> = emptyList(),
     onPhoto: (Uri) -> Unit = {},
+    /** Holds the photos of the chat, each under the id of its message. */
+    photos: ScannedPhotos,
     onReview: (AssistantEntryDraft) -> Unit = {},
     /** Opens the normal editor on a change card's proposed entry or transfer. */
     onEditChange: (AssistantEntryDraft) -> Unit = {},
@@ -91,6 +94,9 @@ fun FinanceAssistantSheet(
 ) {
     // Chat moves in small steps (cursor, spinner, streamed words), so a low rate is enough.
     MicroMotionScreen()
+    val history by photos.all.collectAsState()
+    val withPhoto = remember(history) { history.map { it.id }.toSet() }
+    LaunchedEffect(photos) { photos.load() }
     var input by remember { mutableStateOf("") }
     var photoError by remember { mutableStateOf<String?>(null) }
     var showDetails by remember { mutableStateOf(false) }
@@ -182,7 +188,7 @@ fun FinanceAssistantSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (state.messages.isEmpty()) item(key = "welcome") { ChatWelcome() }
-                items(state.messages, key = { it.id }) { ChatMessage(it, state, ledger, onEditSaved, onUndo) }
+                items(state.messages, key = { it.id }) { ChatMessage(it, state, ledger, onEditSaved, onUndo, photos, withPhoto) }
                 items(state.entryDrafts, key = { "draft-${it.id}" }) { draft ->
                     val change = draft.change
                     if (change != null) {

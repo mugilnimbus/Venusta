@@ -49,6 +49,7 @@ window.ARCH_MODEL = {
     { id: 'setting_change', name: 'Setting change', fields: { key: 'string', before: 'string', after: 'string' } },
     { id: 'undo_record', name: 'Undo record', fields: { label: 'string', records: 'json', setting: 'setting_change', undone: 'boolean' } },
     { id: 'chat_message', name: 'Chat message', fields: { id: 'uuid', role: 'enum', text: 'text', undo: 'undo_record' } },
+    { id: 'scanned_photo', name: 'Scanned photo', fields: { id: 'uuid', photo: 'bytes', merchant: 'string', date: 'date', total_minor: 'integer', currency: 'string' } },
     { id: 'invoice_text', name: 'Invoice reading', fields: { merchant: 'string', total_minor: 'integer', items: 'json', warnings: 'json' } },
     { id: 'backup_file', name: 'Backup file', note: 'A .venustabackup file.', fields: { header: 'string', salt: 'bytes', iv: 'bytes', ciphertext: 'bytes' } },
     { id: 'db_dump', name: 'Database dump', fields: { format: 'string', bytes: 'bytes' } },
@@ -275,6 +276,9 @@ window.ARCH_MODEL = {
           children: [
             { id: 'ocr', kind: 'step', name: 'Read text', in: 'chat_turn', out: 'invoice_text',
               does: 'Reads the photo with the bundled text recognizer, without a network.' },
+            { id: 'photos', kind: 'store', name: 'Photo history', keeps: 'scanned_photo',
+              code: 'android/app/src/main/java/com/venusta/app/data/ScannedPhotos.kt',
+              does: 'Keeps an encrypted copy of each scanned photo in private app storage, until the user deletes it or erases the app data. It is never synced.' },
             { id: 'agree', kind: 'decision', name: 'Totals agree?', test: 'the item totals equal the invoice total and there is no warning',
               branches: { agree: 'phone.assistant.tools.card', otherwise: 'app.chat.card (ui)' } }
           ] },
@@ -659,6 +663,7 @@ window.ARCH_MODEL = {
     'phone.assistant.tools.card -> app.chat.card : change_card (ui)',
 
     // Invoice photo
+    'phone.invoice.ocr -> phone.invoice.photos : scanned_photo (store)',
     { from: 'app.chat.ask', to: 'phone.invoice.ocr', label: 'invoice photo', contract: { mode: 'in-app call', timeout: 'none', retry: 'none' } },
     'phone.invoice.ocr -> phone.invoice.agree : invoice_text',
 
@@ -837,7 +842,8 @@ window.ARCH_MODEL = {
 
     { id: 'scan_invoice', name: 'The user sends an invoice photo', type: 'user', requirements: ['US-009'], paths: [
       'app.chat.ask -> phone.invoice.ocr -> phone.invoice.agree -> phone.assistant.tools.card -> app.chat.card',
-      'phone.invoice.agree -> app.chat.card'
+      'phone.invoice.agree -> app.chat.card',
+      'phone.invoice.ocr -> phone.invoice.photos'
     ], notes: { 'phone.invoice.agree': 'When totals disagree, the card opens the full review instead of one-tap Save.' } },
 
     { id: 'sign_in', name: 'The user signs in', type: 'user', critical: true, requirements: ['US-014', 'NFR-002'], paths: [

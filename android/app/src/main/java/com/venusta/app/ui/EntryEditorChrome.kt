@@ -58,8 +58,9 @@ internal fun ProtectedEntrySheet(onDismiss: () -> Unit, locked: Boolean = false,
     }
 }
 
+/** Without a [draft] there is nothing to clear, so the button is left out. */
 @Composable
-internal fun EntryEditorHeader(title: String, draft: EntryDraft, editing: Boolean, onClose: () -> Unit, enabled: Boolean = true) {
+internal fun EntryEditorHeader(title: String, draft: EntryDraft?, editing: Boolean, onClose: () -> Unit, enabled: Boolean = true) {
     // One tap clears; Undo stays for a few seconds instead of a confirmation dialog.
     var cleared by remember { mutableStateOf<EntryDraft?>(null) }
     LaunchedEffect(cleared) { if (cleared != null) { kotlinx.coroutines.delay(5_000); cleared = null } }
@@ -67,7 +68,7 @@ internal fun EntryEditorHeader(title: String, draft: EntryDraft, editing: Boolea
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
         val undo = cleared
         if (undo != null) TextButton(onClick = { undo.restore(); cleared = null }, enabled = enabled) { Text("Undo") }
-        else TextButton(onClick = { cleared = draft; draft.clear() }, enabled = enabled) { Text(if (editing) "Reset" else "Clear") }
+        else if (draft != null) TextButton(onClick = { cleared = draft; draft.clear() }, enabled = enabled) { Text(if (editing) "Reset" else "Clear") }
         IconButton(onClick = onClose, enabled = enabled) { Icon(Icons.Default.Close, "Close and keep draft") }
     }
 }

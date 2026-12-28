@@ -1,6 +1,6 @@
 # Features
 
-This guide covers Venusta Android 1.5.0, optional Nimbus AI 2.0.0-beta.3, and Docker server 1.5.0. Finance assistant inference can run on device or through the authenticated private server; all Finance reads and calculations still execute on the phone.
+This guide covers the Venusta Android app, the optional Nimbus AI app, and the Docker server of the same Venusta version. Finance assistant inference can run on device or through the authenticated private server; all Finance reads and calculations still execute on the phone.
 
 ## Investments and startups
 
@@ -44,7 +44,7 @@ The Home spending chart uses the same spending definition: one stacked bar, then
 Tap **Add** on Home or Activity. Three quick tiles sit on top:
 
 - **Expense or income** for a normal entry.
-- **Scan a receipt** for private image/PDF reading and one itemized parent payment.
+- **Scan an invoice** for private image/PDF reading and one itemized parent payment.
 - **Move money** for a withdrawal, deposit, or another internal transfer.
 
 Below them, grouped rows:
@@ -61,7 +61,7 @@ All current editors provide a full date picker, so entries and loans can be reco
 
 ## Scanning an invoice privately
 
-Tap **Add → Scan an invoice**, then take a photograph or choose an existing image/PDF. PDFs are rendered locally, up to 100 pages. A longer PDF is read as its first 99 pages and its last, which holds the total, and the review says which pages were skipped. Add an optional note such as “yearly work subscription”; it is bounded local context and cannot replace printed amounts. The progress timeline shows image preparation, OCR or local vision inference, parsing, categorisation, validation, and review readiness. **Enhanced on-device OCR** turns a tilted, sideways or upside-down photo upright, reads a long receipt in overlapping pieces, compares original and contrast-enhanced passes, and joins split description/price columns using image positions. **Send image to local vision AI** grants Nimbus AI 1.0.0 one-time access to a private image representation through a short explicit session and needs a Gemma 4 model with vision; failures visibly fall back to OCR. OCR always reads too, and you confirm the total yourself when it is missing or only one of the two reads found it. A PDF with several pages is read with OCR; the model then only suggests categories. Nothing is sent to the private server or an AI cloud.
+Tap **Add → Scan an invoice**, then take a photograph or choose an existing image/PDF. PDFs are rendered locally, up to 100 pages. A longer PDF is read as its first 99 pages and its last, which holds the total, and the review says which pages were skipped. Add an optional note such as “yearly work subscription”; it is bounded local context and cannot replace printed amounts. While it reads, the page names the current step. **Scanned before** on the same page lists earlier photos with shop, date and total; tap one to open, save or delete it. **Enhanced on-device OCR** turns a tilted, sideways or upside-down photo upright, reads a long receipt in overlapping pieces, compares original and contrast-enhanced passes, and joins split description/price columns using image positions. **Send image to local vision AI** gives Nimbus AI one-time access to the photo and needs a Gemma 4 model with vision. When it fails, OCR reads the photo and the review says so. OCR always reads too, and you confirm the total yourself when it is missing or only one of the two reads found it. A PDF with several pages is read with OCR; the model then only suggests categories. Nothing is sent to the private server or an AI cloud.
 
 The scanner deliberately prefers built-in, custom-budget, previously confirmed and standard income categories. If none fits, the separate local model proposes a new category and Venusta asks at once: **Add** it, or **Choose existing**. One answer covers all similar items of the invoice. The invoice cannot be saved before the answer; the model never creates categories or writes the ledger itself. The chat asks the same question on its card. A category you accept joins the category list.
 
@@ -71,7 +71,7 @@ Saving creates one normal parent transaction in one atomic update. The parent al
 
 Bundled OCR and deterministic matching require no additional app. To improve ambiguous items on a capable phone, install the separate Nimbus AI APK and download or import a compatible `.litertlm` model there. LiteRT-LM and model storage remain outside Finance; the runtime tries GPU acceleration and retries on CPU. Removing the runtime never removes invoice transactions or disables OCR.
 
-Tap any Activity row to open its explanation sheet. It starts with **What this means**, a plain-language description of what happened in real life. The amount at the top is explicitly labelled as Cash change, Amount moved, or Your share so it is not mistaken for a different total. The remaining sections answer **What happened**, **What changed on Home**, **Where it appears**, or the equivalent group/loan question. Exact rows then show account cash, Overall, Personal, group balance, report cycle, principal, interest, and amount still owed without requiring the user to understand ledger terminology. Edit and Delete remain available at the bottom. Personal and expense-set entries, shared expenses/income, account transfers, settlements, loans, and loan payments all use the same route. Deleting a shared entry or settlement removes it for authorized members after synchronization.
+Tap any Activity row to open the entry. The top shows the title, the amount, the kind and the date. Below it are only the facts of this entry, such as the category, the account, the rate between two currencies, or who paid. A loan, a loan payment and an investment also have **Today**: what is owed or what it is worth now. A message appears only when something is missing, such as the amount in another currency. **Delete** and **Edit** are at the bottom. Deleting a shared entry or a settlement also removes it for the other members after synchronization.
 
 ## The assistant
 
@@ -89,6 +89,8 @@ Ask about your money in plain words, or tell the assistant what to record or cha
 | "Turn off the app lock" | Refused: security settings stay in Settings |
 
 - Nothing in the ledger changes until you tap its card.
+- A photo that you send shows in the chat, and in the list of **Add → Scan an invoice**. It is encrypted in the private storage of Venusta until you delete it from that list or erase the app data. Clearing the chat does not delete it. It is not attached to the entry and never goes to the server.
+- Tap a photo or a chart to open it on the whole screen. Its corner button saves it in Pictures/Venusta (Android 10 or later).
 - Every assistant change shows **Undo** in the chat. Undo works until you clear the chat, also after a restart. It refuses when the record was changed again since.
 - The assistant may change your name, currency, colour, light or dark mode, month start day, receipt scanner and Home panels. Sign-in, server, sync, backups, app lock and erasing data stay with you.
 - A loan's amounts and dates change only in the Loans editor; the assistant changes its person and note.

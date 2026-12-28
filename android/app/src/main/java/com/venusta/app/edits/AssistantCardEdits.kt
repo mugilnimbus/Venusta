@@ -13,7 +13,6 @@ import com.venusta.app.assistant.SavedRecordKind
 import com.venusta.app.assistant.SavedRecordRef
 import com.venusta.app.data.AppBaseTheme
 import com.venusta.app.data.AppColorTheme
-import com.venusta.app.data.EntryAttachment
 import com.venusta.app.data.HomePanelPreferences
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.InvestmentKind
@@ -31,8 +30,8 @@ data class CardOutcome(val saved: Boolean, val detail: String = "", val record: 
 
 /** Saves what the assistant prepared, through the same checks as an entry the user types. */
 class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: LedgerEdits) {
-    /** Saves one card after the user's tap. A photo entry keeps its image as [attachment]. */
-    fun save(draft: AssistantEntryDraft, attachment: EntryAttachment? = null): CardOutcome {
+    /** Saves one card after the user's tap. */
+    fun save(draft: AssistantEntryDraft): CardOutcome {
         draft.change?.let { return applyChange(it.command) }
         if (!draft.canSaveDirectly) return CardOutcome(false, "Open Review to check the highlighted details.")
         if (!isActive(draft.accountId)) return CardOutcome(false, "The account ${draft.accountName} is no longer active.")
@@ -41,7 +40,7 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
             draft.kind == AssistantEntryKind.TRANSFER -> saveTransfer(draft)
             draft.loanPayment != null -> saveLoanPayment(draft, draft.loanPayment)
             draft.investment != null -> saveInvestment(draft, draft.investment)
-            else -> saveEntry(draft, attachment)
+            else -> saveEntry(draft)
         }
     }
 
@@ -84,7 +83,7 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
         return outcome(SavedRecordKind.INVESTMENT_ENTRY, id.takeIf { ledger.state.investmentEntries.any { it.id == id } })
     }
 
-    private fun saveEntry(draft: AssistantEntryDraft, attachment: EntryAttachment?): CardOutcome {
+    private fun saveEntry(draft: AssistantEntryDraft): CardOutcome {
         val known = ledger.state.transactions.map { it.id }.toSet()
         when (draft.source) {
             AssistantEntrySource.CHAT -> edits.entries.saveTransaction(
@@ -92,11 +91,10 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
                 date = draft.date, note = draft.note, paymentMethod = draft.paymentMethod
             )
             AssistantEntrySource.PHOTO -> edits.entries.saveScannedInvoice(
-                draft.note, draft.date, draft.accountId, draft.lines, attachment, draft.type, "", draft.minuteOfDay, draft.paymentMethod
+                draft.note, draft.date, draft.accountId, draft.lines, draft.type, "", draft.minuteOfDay, draft.paymentMethod
             )
         }
-        val result = outcome(SavedRecordKind.TRANSACTION, ledger.state.transactions.firstOrNull { it.id !in known }?.id)
-        return if (result.saved && draft.imageUri != null && attachment == null) result.copy(detail = "The photo was not attached.") else result
+        return outcome(SavedRecordKind.TRANSACTION, ledger.state.transactions.firstOrNull { it.id !in known }?.id)
     }
 
     private val amountMissing = CardOutcome(false, "The accounts hold different currencies. Open Review and add the amount in the other currency.")

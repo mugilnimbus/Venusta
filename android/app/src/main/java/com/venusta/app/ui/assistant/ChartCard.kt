@@ -1,8 +1,11 @@
 package com.venusta.app.ui.assistant
 
-import android.os.Build
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -47,42 +46,37 @@ import androidx.compose.ui.unit.dp
 import com.venusta.app.assistant.AssistantChart
 import com.venusta.app.assistant.ChartType
 import com.venusta.app.ui.DonutChart
+import com.venusta.app.ui.PictureViewer
+import com.venusta.app.ui.SaveToGalleryButton
 import com.venusta.app.ui.LegendDot
-import com.venusta.app.ui.glass
 import com.venusta.app.ui.reportChartColors
 import com.venusta.app.ui.savePictureToGallery
 import com.venusta.app.ui.theme.ExpenseRed
 import com.venusta.app.ui.theme.VenustaVisuals
 import kotlinx.coroutines.launch
 
-/** A chart in the chat, and the button that saves its picture. The button is not part of the picture. */
+/** A chart in the chat. A tap opens it on the whole screen; the button under the last value saves it, and is not part of the picture. */
 @Composable
 internal fun ChartCard(chart: AssistantChart) {
-    val context = LocalContext.current
+    val layer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
-    val picture = rememberGraphicsLayer()
-    var saving by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
-        ChartPicture(chart, Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).drawWithContent {
-            picture.record { this@drawWithContent.drawContent() }
-            drawLayer(picture)
-        })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(result.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = VenustaVisuals.accents.muted)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) TextButton(enabled = !saving, onClick = {
-                saving = true
-                scope.launch {
-                    result = savePictureToGallery(context, picture.toImageBitmap().asAndroidBitmap(), chart.title)
-                        .fold({ "Saved in Pictures/Venusta" }, { "Not saved: ${it.message}" })
-                    saving = false
-                }
-            }) {
-                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                Text("  Save to gallery")
-            }
-        }
+    var open by remember { mutableStateOf<ImageBitmap?>(null) }
+    val save: suspend (Context) -> Result<Unit> = { context ->
+        val bitmap = layer.toImageBitmap().asAndroidBitmap()
+        savePictureToGallery(context, chart.title, "png") { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "The picture could not be written" } }
     }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(VenustaVisuals.accents.background)
+            .border(1.dp, VenustaVisuals.accents.glassEdge, RoundedCornerShape(20.dp))
+            .clickable(onClickLabel = "Open chart") { scope.launch { open = layer.toImageBitmap() } }
+    ) {
+        ChartPicture(chart, Modifier.fillMaxWidth().drawWithContent {
+            layer.record { this@drawWithContent.drawContent() }
+            drawLayer(layer)
+        })
+        SaveToGalleryButton(Modifier.align(Alignment.End).padding(end = 8.dp, bottom = 8.dp), save)
+    }
+    open?.let { PictureViewer(it, chart.title, { open = null }, save = save) }
 }
 
 /** The title and the chart on a solid background, so the saved picture is readable everywhere. */

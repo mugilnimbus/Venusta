@@ -1,9 +1,10 @@
 package com.venusta.app.assistant
 
 import com.venusta.app.ai.RemoteInferenceStatus
+import com.venusta.app.data.StoredAssistantMessage
 import java.util.UUID
 
-enum class AssistantMessageRole { USER, ASSISTANT, STATUS }
+enum class AssistantMessageRole { USER, ASSISTANT }
 
 data class AssistantUiMessage(
     val id: String,
@@ -18,6 +19,12 @@ data class AssistantUiMessage(
     /** The chart this message shows; [text] is then its title. */
     val chart: AssistantChart? = null
 )
+
+/** A message of the saved chat, or null for a role that this version does not show. */
+internal fun StoredAssistantMessage.toUiMessage(): AssistantUiMessage? {
+    val sender = AssistantMessageRole.entries.firstOrNull { it.name == role } ?: return null
+    return AssistantUiMessage(id, sender, content, state == "AUTHORITATIVE", SavedRecordRef.decode(savedRecord), AssistantUndo.decode(undo), AssistantChart.decode(chart))
+}
 
 enum class SavedRecordKind { TRANSACTION, LOAN, TRANSFER, LOAN_PAYMENT, INVESTMENT_ENTRY }
 

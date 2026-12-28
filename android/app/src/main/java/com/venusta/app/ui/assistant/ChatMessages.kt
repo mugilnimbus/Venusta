@@ -1,5 +1,6 @@
 package com.venusta.app.ui.assistant
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -7,7 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,8 +35,13 @@ import com.venusta.app.assistant.AssistantUiMessage
 import com.venusta.app.assistant.AssistantUiState
 import com.venusta.app.assistant.SavedRecordRef
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.ScannedPhotos
+import com.venusta.app.ui.PictureViewer
+import com.venusta.app.ui.SaveToGalleryButton
 import com.venusta.app.ui.auroraGradient
 import com.venusta.app.ui.glass
+import com.venusta.app.ui.rememberScannedPhoto
+import com.venusta.app.ui.saveScannedPhoto
 import com.venusta.app.ui.theme.VenustaVisuals
 
 /** What the empty chat says. */
@@ -48,9 +56,9 @@ internal fun ChatWelcome() {
     }
 }
 
-/** One message, its chart, or the card of the record it saved. */
+/** One message, its photo, its chart, or the card of the record it saved. */
 @Composable
-internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, ledger: FinanceState?, onEditSaved: (SavedRecordRef) -> Unit, onUndo: (String) -> Unit) {
+internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, ledger: FinanceState?, onEditSaved: (SavedRecordRef) -> Unit, onUndo: (String) -> Unit, photos: ScannedPhotos, withPhoto: Set<String>) {
     val user = message.role == AssistantMessageRole.USER
     val savedRef = message.saved
     val undo = message.undo
@@ -60,6 +68,7 @@ internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, l
         return
     }
     if (message.chart != null) return ChartCard(message.chart)
+    if (message.id in withPhoto) return SentPhoto(message, photos)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         val bubble = if (user) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
         Column(
@@ -77,6 +86,24 @@ internal fun ChatMessage(message: AssistantUiMessage, state: AssistantUiState, l
         }
     }
     if (undo != null) UndoLine(undo.undone, state.busy) { onUndo(message.id) }
+}
+
+/** A photo that the user sent. Its place is kept while it loads, so the chat does not jump. A tap opens it on the whole screen. */
+@Composable
+private fun SentPhoto(message: AssistantUiMessage, photos: ScannedPhotos) {
+    val photo = rememberScannedPhoto(photos, message.id)
+    var open by remember { mutableStateOf(false) }
+    val save: suspend (Context) -> Result<Unit> = { saveScannedPhoto(it, photos, message.id, message.text) }
+    val shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        val picture = photo.picture
+        if (picture == null) Box(Modifier.size(240.dp, 320.dp).glass(shape))
+        else Box(Modifier.clip(shape).clickable(onClickLabel = "Open photo") { open = true }) {
+            Image(picture, message.text, Modifier.sizeIn(maxWidth = 240.dp, maxHeight = 320.dp))
+            SaveToGalleryButton(Modifier.align(Alignment.BottomEnd).padding(8.dp), save)
+        }
+    }
+    photo.picture?.takeIf { open }?.let { PictureViewer(it, message.text, { open = false }, save = save) }
 }
 
 /** What the model is doing now. */

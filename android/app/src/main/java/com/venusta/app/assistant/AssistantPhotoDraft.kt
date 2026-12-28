@@ -1,6 +1,5 @@
 package com.venusta.app.assistant
 
-import android.net.Uri
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
@@ -29,7 +28,7 @@ internal fun photoAccount(paymentMethod: String, accounts: List<FinancialAccount
     return match ?: active.firstOrNull()
 }
 
-internal fun invoiceDraft(analysis: InvoiceAnalysis, uri: Uri?, state: FinanceState): AssistantEntryDraft {
+internal fun invoiceDraft(analysis: InvoiceAnalysis, state: FinanceState): AssistantEntryDraft {
     val account = photoAccount(analysis.paymentMethod, state.financialAccounts)
     val type = if (analysis.suggestedRecordType == ScannedRecordType.INCOME) TransactionType.INCOME else TransactionType.EXPENSE
     val warnings = buildList {
@@ -45,7 +44,7 @@ internal fun invoiceDraft(analysis: InvoiceAnalysis, uri: Uri?, state: FinanceSt
         source = AssistantEntrySource.PHOTO, type = type, amountMinor = analysis.totalMinor,
         category = categories.singleOrNull() ?: "Mixed", accountId = account?.id.orEmpty(), accountName = account?.name.orEmpty(),
         date = analysis.date, note = analysis.merchant, paymentMethod = analysis.paymentMethod,
-        minuteOfDay = analysis.transactionMinuteOfDay, lines = analysis.lines, imageUri = uri,
+        minuteOfDay = analysis.transactionMinuteOfDay, lines = analysis.lines,
         warnings = warnings, totalCrossChecked = analysis.totalCrossChecked, analysis = analysis
     )
 }

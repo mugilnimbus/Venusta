@@ -1,6 +1,5 @@
 package com.venusta.app.assistant
 
-import android.net.Uri
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.Loan
@@ -68,7 +67,6 @@ data class AssistantEntryDraft(
     val paymentMethod: String = "",
     val minuteOfDay: Int? = null,
     val lines: List<InvoiceLineCandidate> = emptyList(),
-    val imageUri: Uri? = null,
     val warnings: List<String> = emptyList(),
     /** Two independent reads (vision model and OCR) found the same total. */
     val totalCrossChecked: Boolean = false,

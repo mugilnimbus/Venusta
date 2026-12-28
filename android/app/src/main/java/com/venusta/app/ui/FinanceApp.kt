@@ -254,6 +254,7 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 currencyCode = state.currencyCode,
                 accounts = state.financialAccounts,
                 onPhoto = viewModel::scanAssistantPhoto,
+                photos = viewModel.photos,
                 onReview = { card -> if (card.source == AssistantEntrySource.PHOTO && card.analysis != null) assistantScanReview = card else editor = editorForCard(card, state) },
                 onEditChange = { editor = editorForCard(it, state) },
                 onDraftAccount = viewModel::changeAssistantDraftAccount,
@@ -288,11 +289,12 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 history = state.categoryHistoryExamples(),
                 accounts = state.financialAccounts,
                 scanMode = state.invoiceScanMode,
+                photos = viewModel.photos,
                 onDismiss = { scanInvoice = false },
                 onSave = viewModel.edits.entries::saveScannedInvoice,
-                onSaved = { _, warning ->
+                onSaved = {
                     scanInvoice = false
-                    coroutineScope.launch { snackbarHostState.showSnackbar(warning ?: "Invoice saved as one itemized payment") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Invoice saved as one itemized payment") }
                 }
             )
         }
@@ -305,13 +307,13 @@ private fun FinanceAppContent(viewModel: FinanceViewModel, incomingLink: Venusta
                 history = state.categoryHistoryExamples(),
                 accounts = state.financialAccounts,
                 scanMode = state.invoiceScanMode,
+                photos = viewModel.photos,
                 onDismiss = { assistantScanReview = null },
                 onSave = viewModel.edits.entries::saveScannedInvoice,
-                onSaved = { _, warning ->
+                onSaved = {
                     assistantScanReview = null
-                    viewModel.assistantDraftReviewed(draft.id, warning)
+                    viewModel.assistantDraftReviewed(draft.id)
                 },
-                initialUri = draft.imageUri,
                 initialAnalysis = draft.analysis,
                 initialAccount = draft.accountId.ifBlank { null }
             )

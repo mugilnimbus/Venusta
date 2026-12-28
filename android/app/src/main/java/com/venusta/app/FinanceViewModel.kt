@@ -12,6 +12,7 @@ import com.venusta.app.data.FinanceRepository
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.InviteResponse
 import com.venusta.app.data.PendingOperation
+import com.venusta.app.data.ScannedPhotos
 import com.venusta.app.data.SyncUiState
 import com.venusta.app.data.UsernameAvailabilityResponse
 import com.venusta.app.edits.LedgerEdits
@@ -19,7 +20,7 @@ import com.venusta.app.edits.LedgerWriter
 import com.venusta.app.ledger.RecordChange
 import com.venusta.app.sync.SyncManager
 import com.venusta.app.ui.entry.EntryDraftStore
-import com.venusta.app.ui.readAttachment
+import com.venusta.app.ui.cleanupSensitiveCaches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -32,7 +33,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val state: StateFlow<FinanceState> = repository.state
     val localDataError: StateFlow<String?> = repository.localDataError
     val syncState: StateFlow<SyncUiState> = syncManager.uiState
-    private val assistant: FinanceAssistantController = FinanceAssistantController(application, viewModelScope, repository).also { controller ->
+    /** The photos of scanned invoices, for the chat and the history. */
+    val photos = ScannedPhotos(application)
+    private val assistant: FinanceAssistantController = FinanceAssistantController(application, viewModelScope, repository, photos).also { controller ->
         controller.settingApplier = { key, value -> edits.cards.applySetting(key, value) }
     }
     val assistantState: StateFlow<AssistantUiState> = assistant.state
@@ -59,10 +62,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun confirmAssistantAction(draftId: String) {
         val draft = assistant.state.value.entryDrafts.firstOrNull { it.id == draftId } ?: return
         viewModelScope.launch {
-            val attachment = draft.imageUri?.let { readAttachment(getApplication(), it).getOrNull() }
             // The ledger before this save, so the chat can keep exactly what changed for Undo.
             val before = state.value
-            val outcome = edits.cards.save(draft, attachment)
+            val outcome = edits.cards.save(draft)
             assistant.entrySaved(before, draft, outcome.saved, outcome.detail, outcome.record)
         }
     }
@@ -77,9 +79,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun scanAssistantPhoto(uri: android.net.Uri) = assistant.scanPhoto(uri, state.value, state.value.invoiceScanMode)
 
     /** The user corrected the entry on the full review screen and saved it there. [before] is the ledger before that, for Undo. */
-    fun assistantDraftReviewed(draftId: String, detail: String? = null, before: FinanceState? = null) {
+    fun assistantDraftReviewed(draftId: String, before: FinanceState? = null) {
         val draft = assistant.state.value.entryDrafts.firstOrNull { it.id == draftId } ?: return
-        assistant.entrySaved(before, draft, true, detail.orEmpty(), reviewed = true)
+        assistant.entrySaved(before, draft, true, "", reviewed = true)
     }
 
     fun changeAssistantDraftCategory(draftId: String, proposal: String, chosen: String) = assistant.changeDraftCategory(draftId, proposal, chosen)
@@ -115,12 +117,21 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun importJson(raw: String): Result<Unit> = repository.replaceFromJson(raw).onSuccess {
         entryDrafts.clearAll(); repository.queueInitialUploadIfNeeded(); syncManager.schedule()
     }
-    fun reset() {
+    /** They hold amounts and names from the ledger, so they go with it. */
+    private suspend fun clearChatAndPhotos() {
+        assistant.clearConversation().join()
+        photos.clear()
+    }
+
+    fun reset(done: () -> Unit = {}) {
         entryDrafts.clearAll()
-        repository.reset()
-        // The chat holds amounts and names from the ledger, so it goes with it.
-        assistant.clearConversation()
-        viewModelScope.launch { syncManager.logout() }
+        viewModelScope.launch {
+            clearChatAndPhotos()
+            syncManager.erase()
+            // Photos and reports that wait in the cache would otherwise stay for a few minutes.
+            withContext(Dispatchers.IO) { cleanupSensitiveCaches(getApplication(), nowMillis = Long.MAX_VALUE) }
+            done()
+        }
     }
 
     fun serverUrl(): String = syncManager.serverUrl()
@@ -156,7 +167,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun createGroupInvite(groupId: String, done: (Result<String>) -> Unit) { viewModelScope.launch { done(syncManager.createGroupInvite(groupId)) } }
     fun createAccountInvite(done: (Result<InviteResponse>) -> Unit) { viewModelScope.launch { done(syncManager.createAccountInvite()) } }
     fun deleteCloudAccount(username: String, password: String, permanent: Boolean, done: (Result<AccountDeletionResponse>) -> Unit) {
-        viewModelScope.launch { done(syncManager.deleteAccount(username, password, permanent).onSuccess { entryDrafts.clearAll(); assistant.clearConversation() }) }
+        viewModelScope.launch { done(syncManager.deleteAccount(username, password, permanent).onSuccess { entryDrafts.clearAll(); clearChatAndPhotos() }) }
     }
 
     override fun onCleared() {

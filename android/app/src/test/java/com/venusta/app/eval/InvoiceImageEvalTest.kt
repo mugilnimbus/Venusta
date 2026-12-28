@@ -56,7 +56,7 @@ class InvoiceImageEvalTest {
                 val text = chat(baseUrl, model!!, INVOICE_TRANSCRIPTION_SYSTEM_PROMPT, INVOICE_TRANSCRIPTION_PROMPT, image, 2048).also { transcription = it }
                 val analysis = analyseInvoiceText(text, null, state.availableExpenseCategories(), state.categoryHistoryExamples(),
                     state.currencyCode, "", { system, prompt, _ -> chat(baseUrl, model, system, prompt, null, 1400) })
-                invoiceDraft(analysis, null, state)
+                invoiceDraft(analysis, state)
             }
             val score = score(id, case.getJSONObject("expect"), draft, (System.nanoTime() - started) / 1_000_000).copy(transcription = transcription)
             scores += score

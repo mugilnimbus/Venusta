@@ -31,6 +31,8 @@ import kotlinx.coroutines.withContext
 internal const val MAX_INVOICE_PDF_PAGES = 100
 /** Photos are reduced to about this short side: enough for small print, and a 200 MP photo still fits in memory. */
 private const val MAX_SHORT_SIDE = 2_200
+/** The copy that stays on the phone: small on disk, and its text is still easy to read. */
+private const val KEPT_SHORT_SIDE = 1_200
 /** Text recognition shrinks its input, so a receipt taller than this many widths is read in pieces. */
 private const val TALL_RATIO = 2.5f
 /** Below this angle the rows line up well enough. */
@@ -168,8 +170,8 @@ internal class InvoiceImageReader(private val context: Context) {
     }
 
     /** Sampling only halves the size; this takes the rest off. */
-    private fun limitShortSide(photo: Bitmap): Bitmap {
-        val scale = MAX_SHORT_SIDE.toFloat() / minOf(photo.width, photo.height)
+    private fun limitShortSide(photo: Bitmap, shortSide: Int = MAX_SHORT_SIDE): Bitmap {
+        val scale = shortSide.toFloat() / minOf(photo.width, photo.height)
         if (scale >= 1f) return photo
         return Bitmap.createScaledBitmap(photo, (photo.width * scale).toInt(), (photo.height * scale).toInt(), true).also { if (it !== photo) photo.recycle() }
     }
@@ -212,12 +214,19 @@ internal class InvoiceImageReader(private val context: Context) {
     }
 
     /** The photo with its short side reduced, as a JPEG. */
-    suspend fun smallerCopy(uri: Uri): ByteArray {
-        val photo = loadPhoto(uri)
-        return withContext(Dispatchers.Default) {
-            java.io.ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-        }.also { photo.recycle() }
+    suspend fun smallerCopy(uri: Uri): ByteArray = jpegBytes(loadPhoto(uri))
+
+    /** A readable copy for the photo history: a photo with a short side of about 1200 pixels, or the first page of a PDF. */
+    suspend fun keptCopy(uri: Uri): ByteArray = jpegBytes(if (isPdf(uri)) firstPage(uri) else limitShortSide(loadPhoto(uri), KEPT_SHORT_SIDE))
+
+    private suspend fun firstPage(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("The PDF could not be opened")
+        descriptor.use { file -> PdfRenderer(file).use { renderPage(it, 0) } }
     }
+
+    private suspend fun jpegBytes(photo: Bitmap): ByteArray = withContext(Dispatchers.Default) {
+        java.io.ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    }.also { photo.recycle() }
 
     /** The upright image as a small JPEG for the vision model, which reads the pixels as they are. */
     suspend fun jpeg(upright: Bitmap): File = withContext(Dispatchers.IO) {

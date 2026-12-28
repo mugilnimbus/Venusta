@@ -1,125 +1,131 @@
 package com.venusta.app.ui.invoice
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.venusta.app.data.InvoiceScanMode
+import com.venusta.app.data.ScannedPhoto
+import com.venusta.app.data.ScannedPhotos
 import com.venusta.app.invoice.InvoiceScanProgress
 import com.venusta.app.invoice.InvoiceScanStage
-import com.venusta.app.invoice.MAX_INVOICE_PDF_PAGES
-import com.venusta.app.ui.ActionTile
-import com.venusta.app.ui.AppCard
+import com.venusta.app.ledger.money
+import com.venusta.app.ui.CategoryBadge
+import com.venusta.app.ui.PictureViewer
+import com.venusta.app.ui.entry.DetailsGroup
+import com.venusta.app.ui.entry.EditorHint
+import com.venusta.app.ui.entry.EditorLabel
+import com.venusta.app.ui.entry.NoteLine
+import com.venusta.app.ui.entry.friendlyDate
+import com.venusta.app.ui.glass
+import com.venusta.app.ui.rememberScannedPhoto
+import com.venusta.app.ui.saveScannedPhoto
+import com.venusta.app.ui.theme.VenustaVisuals
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.launch
+
+/** The step that runs now, and how far the scan is. */
+@Composable
+internal fun InvoiceProgress(progress: InvoiceScanProgress, mode: InvoiceScanMode, modifier: Modifier = Modifier) {
+    val reading = if (mode == InvoiceScanMode.LOCAL_VISION_AI && progress.fallbackMessage == null) listOf(InvoiceScanStage.CONNECTING_AI, InvoiceScanStage.AI_READING)
+    else listOf(InvoiceScanStage.READING_IMAGE, InvoiceScanStage.IMPROVING_OCR)
+    val stages = listOf(InvoiceScanStage.PREPARING) + reading + listOf(InvoiceScanStage.PARSING, InvoiceScanStage.CATEGORISING, InvoiceScanStage.VALIDATING, InvoiceScanStage.READY)
+    Column(modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Text(progress.stage.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        LinearProgressIndicator({ ((stages.indexOf(progress.stage).coerceAtLeast(0) + .35f) / stages.size).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+        progress.fallbackMessage?.let { EditorHint(it) }
+    }
+}
+
+/** Where the invoice comes from, and below it every photo that was scanned before. */
+@Composable
+internal fun InvoiceStart(photos: ScannedPhotos, error: String?, scanNote: String, onScanNote: (String) -> Unit, onCamera: () -> Unit, onFile: () -> Unit, modifier: Modifier = Modifier) {
+    val history by photos.all.collectAsState()
+    var open by remember { mutableStateOf<ScannedPhoto?>(null) }
+    LaunchedEffect(photos) { photos.load() }
+    LazyColumn(modifier, contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "source") {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SourceTile("Camera", Icons.Default.PhotoCamera, Modifier.weight(1f), onCamera)
+                SourceTile("Image or PDF", Icons.Default.PhotoLibrary, Modifier.weight(1f), onFile)
+            }
+        }
+        error?.let { item(key = "error") { EditorHint(it, error = true) } }
+        item(key = "note") { DetailsGroup { NoteLine(scanNote, onScanNote, divider = false) } }
+        if (history.isNotEmpty()) {
+            item(key = "history") { EditorLabel("Scanned before") }
+            items(history, key = { it.id }) { photo -> HistoryRow(photo, photos) { open = photo } }
+        }
+    }
+    open?.let { HistoryPhoto(it, photos) { open = null } }
+}
 
 @Composable
-internal fun InvoiceProgressTimeline(progress: InvoiceScanProgress, mode: InvoiceScanMode, modifier: Modifier = Modifier) {
-    val stages = if (mode == InvoiceScanMode.LOCAL_VISION_AI && progress.fallbackMessage == null) listOf(
-        InvoiceScanStage.PREPARING, InvoiceScanStage.CONNECTING_AI, InvoiceScanStage.AI_READING,
-        InvoiceScanStage.PARSING, InvoiceScanStage.CATEGORISING, InvoiceScanStage.VALIDATING, InvoiceScanStage.READY
-    ) else listOf(
-        InvoiceScanStage.PREPARING, InvoiceScanStage.READING_IMAGE, InvoiceScanStage.IMPROVING_OCR,
-        InvoiceScanStage.PARSING, InvoiceScanStage.CATEGORISING, InvoiceScanStage.VALIDATING, InvoiceScanStage.READY
-    )
-    LazyColumn(modifier, contentPadding = PaddingValues(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            AppCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(progress.stage.title, fontWeight = FontWeight.Bold)
-                        Text(progress.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { ((stages.indexOf(progress.stage).coerceAtLeast(0) + .35f) / stages.size).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        progress.fallbackMessage?.let { fallback -> item { Text(fallback, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) } }
-        items(stages) { stage ->
-            val complete = stage in progress.completed || progress.stage == InvoiceScanStage.READY
-            val active = progress.stage == stage
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    when { complete -> Icons.Default.CheckCircle; active -> Icons.Default.RadioButtonChecked; else -> Icons.Default.RadioButtonUnchecked },
-                    null,
-                    tint = if (complete || active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(stage.title, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, color = if (active || complete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        item {
-            AppCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Security, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text("The invoice stays on this phone. Nothing is added to your ledger until you review and save it.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+private fun SourceTile(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val accents = VenustaVisuals.accents
+    Surface(onClick, modifier, shape = RoundedCornerShape(20.dp), color = accents.glass, border = BorderStroke(1.dp, accents.glassEdge)) {
+        Column(Modifier.padding(vertical = 22.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+            CategoryBadge(icon, MaterialTheme.colorScheme.primary)
+            Text(label, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
+private val ScannedPhoto.title get() = merchant.ifBlank { "Not read" }
+
 @Composable
-internal fun ColumnScope.InvoiceSourceChooser(
-    modelAvailable: Boolean,
-    scanMode: InvoiceScanMode,
-    error: String?,
-    scanNote: String,
-    onScanNote: (String) -> Unit,
-    onCamera: () -> Unit,
-    onGallery: () -> Unit
-) {
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AppCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Security, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Processed only on this phone", fontWeight = FontWeight.Bold)
-                    Text(
-                        if (scanMode == InvoiceScanMode.LOCAL_VISION_AI && modelAvailable) "Your active local vision model reads this image, then Venusta validates every item and category before review."
-                        else if (scanMode == InvoiceScanMode.LOCAL_VISION_AI) "Direct vision is selected, but Nimbus AI is not installed. Change the reading method in Settings or install Nimbus AI 2.1."
-                        else if (modelAvailable) "Two OCR passes read the invoice; the separate Nimbus AI app prefers existing categories and may show one review-only proposal."
-                        else "Bundled OCR and safe matching are ready. The optional Nimbus AI can be installed separately.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+private fun HistoryRow(photo: ScannedPhoto, photos: ScannedPhotos, onOpen: () -> Unit) {
+    val preview = rememberScannedPhoto(photos, photo.id, shortSide = 120).picture
+    val shape = RoundedCornerShape(12.dp)
+    val date = photo.epochDay?.let(LocalDate::ofEpochDay) ?: Instant.ofEpochMilli(photo.takenAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    Row(Modifier.fillMaxWidth().clip(shape).clickable(onClickLabel = "Open photo", onClick = onOpen).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(52.dp).clip(shape).glass(shape), contentAlignment = Alignment.Center) {
+            if (preview == null) Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, Modifier.size(20.dp), tint = VenustaVisuals.accents.muted)
+            else Image(preview, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
         }
-        ActionTile("Take invoice photo", "Use a bright, flat image with the complete total visible", Icons.Default.PhotoCamera, onCamera)
-        OutlinedTextField(
-            value = scanNote,
-            onValueChange = onScanNote,
-            label = { Text("Note for this scan (optional)") },
-            placeholder = { Text("Example: This is a yearly software renewal paid for work") },
-            supportingText = { Text("Sent only to the local AI as context and saved with the payment. Printed amounts still control the total.") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth()
-        )
-        ActionTile("Choose invoice image or PDF", "Open a photo or a PDF of up to $MAX_INVOICE_PDF_PAGES pages", Icons.Default.PhotoLibrary, onGallery)
-        AppCard(Modifier.fillMaxWidth()) {
-            Text("Review rule", fontWeight = FontWeight.Bold)
-            Text("Existing categories are preferred. When none fits, the local model suggests a new one and you accept it or choose another. It can also suggest the record type; loans, subscriptions, and transfers must use their dedicated setup because their accounting is different.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(photo.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(friendlyDate(date), style = MaterialTheme.typography.bodySmall, color = VenustaVisuals.accents.muted)
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (photo.totalMinor > 0) Text(money(photo.totalMinor, photo.currencyCode), fontWeight = FontWeight.SemiBold)
     }
+}
+
+@Composable
+private fun HistoryPhoto(photo: ScannedPhoto, photos: ScannedPhotos, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var askDelete by remember { mutableStateOf(false) }
+    val loaded = rememberScannedPhoto(photos, photo.id)
+    loaded.picture?.let { picture -> PictureViewer(picture, photo.title, onClose, onDelete = { askDelete = true }) { saveScannedPhoto(it, photos, photo.id, photo.title) } }
+    if (askDelete || (!loaded.loading && loaded.picture == null)) AlertDialog(
+        onDismissRequest = { if (loaded.picture == null) onClose() else askDelete = false },
+        title = { Text(if (loaded.picture == null) "This photo cannot be opened" else "Delete this photo?") },
+        text = { Text("Its entry stays in your ledger.") },
+        confirmButton = { TextButton(onClick = { scope.launch { photos.delete(photo.id); onClose() } }) { Text("Delete photo") } },
+        dismissButton = { TextButton(onClick = { if (loaded.picture == null) onClose() else askDelete = false }) { Text("Cancel") } }
+    )
 }
 
 internal fun createInvoiceCaptureUri(context: android.content.Context): Uri {

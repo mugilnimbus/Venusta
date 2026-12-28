@@ -8,8 +8,10 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Added
 
-- Charts in the chat. Ask for a bar, line or pie chart of your spending, income, balances, loans or investments, such as "Show my spending this month by category as a pie chart", or of numbers that you type. Venusta takes the values from your records. **Save to gallery** saves the chart as a picture in Pictures/Venusta (Android 10 or later).
-
+- Charts in the chat. Ask for a bar, line or pie chart of your spending, income, balances, loans or investments, such as "Show my spending this month by category as a pie chart", or of numbers that you type. Venusta takes the values from your records. You can save a chart to Pictures/Venusta (Android 10 or later).
+- A photo that you send to the assistant now shows in the chat. Tap a photo or a chart to open it on the whole screen, and pinch to zoom. The small button in its corner saves it to the gallery.
+- **Add → Scan an invoice** lists every photo that you scanned before, there or in the chat, with its shop, date and total. Tap one to open, save or delete it. For a PDF, the list keeps the first page.
+- Scanned photos are encrypted in the private storage of Venusta, where the gallery and other apps cannot see them. They stay until you delete them or erase the app data. A backup does not hold them.
 - More kinds of loans. Choose Friend or family, Pay back once, Personal loan, Car loan, Mortgage, Credit card debt, or Buy now, pay later, and Venusta fills in the usual terms. New repayment plans: equal principal, interest-only, and EMI with a large last payment.
 - **More options** for a loan: flat rate, how the lender counts days, unpaid interest that is added to the loan, rate changes, and fees.
 - Each loan is an account. Tap it on Home to see what is owed, every entry, and the whole payment plan.
@@ -17,6 +19,9 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Changed
 
+- A photo from the chat or from **Add → Scan an invoice** is no longer attached to the entry, and never goes to your server. The entry keeps what was read from it: shop, date, items, total and payment method. Photos of earlier entries stay. To keep a photo with an entry, add it yourself with **Attach image or file**.
+- The page of an entry shows its amount and its facts, without long explanations. A loan and a loan payment also show what is owed today.
+- The pages of **Scan an invoice** use the same rows as the other forms, and show a message only when something needs your attention.
 - Update the server before the app, and update every phone. An older server refuses the new loan plans, and an older app cannot read them.
 - A loan payment that the assistant records now pays the interest first, and then the loan.
 - A monthly payment that does not cover the interest is refused, with the smallest payment that works.
@@ -47,6 +52,7 @@ Each version lists what was added, changed, fixed and removed.
 ### Fixed
 
 - When the server cannot load its model, for example because its graphics memory is in use, the assistant now says so. Before, it said "still loading" after two minutes. Update both the app and the server.
+- **Erase all**, **Sign out** and deleting the account now wait for a sync that is running. Before, its last answer could bring entries back, or show you as signed in.
 - After your server could not be reached for a while, a new entry could wait for hours before it synced, unless Venusta stayed open. It now syncs at once.
 - In the statement of an account, entries of the same day were in the reverse order.
 - Overdue loan payments under **This cycle** could add up to more than what is owed, when the balance from the lender was newer than an unpaid date.

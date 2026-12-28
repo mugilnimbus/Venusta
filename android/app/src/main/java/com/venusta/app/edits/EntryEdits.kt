@@ -11,8 +11,6 @@ import com.venusta.app.ledger.newCategories
 import com.venusta.app.ledger.reopenScheduledOccurrence
 import com.venusta.app.ledger.transferReceivedMinor
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.YearMonth
 import java.util.UUID
 
 /** Expenses, income, scanned invoices and transfers between the user's own accounts. */
@@ -60,13 +58,15 @@ class EntryEdits(private val ledger: LedgerWriter, private val onEdited: (record
         }
     }
 
-    /** Saves one real payment. Item rows allocate that payment for detail, budgets, and reports. */
+    /**
+     * Saves one real payment. Item rows allocate that payment for detail, budgets, and reports.
+     * The entry holds what was read, not the photo, so a photo is never synced.
+     */
     fun saveScannedInvoice(
         merchant: String,
         date: LocalDate,
         account: String,
         lines: List<InvoiceLineCandidate>,
-        attachment: EntryAttachment?,
         type: TransactionType,
         scanNote: String,
         minuteOfDay: Int?,
@@ -92,7 +92,6 @@ class EntryEdits(private val ledger: LedgerWriter, private val onEdited: (record
                 append(merchant.trim().take(100).ifBlank { "Scanned invoice" })
                 scanNote.trim().take(1_500).takeIf(String::isNotBlank)?.let { append("\nScan note: ").append(it) }
             },
-            attachments = listOfNotNull(attachment).take(1),
             lineItems = cleanLines,
             minuteOfDay = minuteOfDay?.takeIf { it in 0..1439 },
             paymentMethod = paymentMethod.trim().take(80)

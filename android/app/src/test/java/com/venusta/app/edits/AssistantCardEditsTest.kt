@@ -19,6 +19,8 @@ import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.TransactionType
+import com.venusta.app.invoice.CategorySuggestionSource
+import com.venusta.app.invoice.InvoiceLineCandidate
 import com.venusta.app.ledger.LedgerRecords
 import com.venusta.app.ledger.LoanStanding
 import com.venusta.app.ledger.loanStanding
@@ -114,6 +116,15 @@ class AssistantCardEditsTest {
         assertNull(cards.undo(undo))
         assertEquals(1, ledger.state.monthStartDay)
         assertNotNull("the value is no longer the one that the assistant set", cards.undo(undo))
+    }
+
+    @Test fun `a photo entry holds what was read and no photo`() {
+        val lines = listOf(InvoiceLineCandidate(description = "Bread", amountMinor = 1_500, category = "Food", confidence = 1f, categoryReason = "", source = CategorySuggestionSource.USER_REVIEW))
+        val scanned = card().copy(source = AssistantEntrySource.PHOTO, note = "Corner Market", lines = lines, paymentMethod = "Card", totalCrossChecked = true)
+        val saved = ledger.state.transactions.toSet().let { known -> assertTrue(cards.save(scanned).saved); ledger.state.transactions.single { it !in known } }
+        assertEquals(listOf("Corner Market", 1_500L, "Card"), listOf(saved.note, saved.amountMinor, saved.paymentMethod))
+        assertEquals(listOf("Bread"), saved.lineItems.map { it.description })
+        assertTrue(saved.attachments.isEmpty())
     }
 
     @Test fun `a card between currencies waits in Review for the real amount`() {

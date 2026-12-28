@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.venusta.app.data.AccountDeletionResponse
+import com.venusta.app.data.ScannedPhoto
 import com.venusta.app.data.SyncPhase
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.decryptBackup
@@ -16,6 +17,7 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -113,6 +115,26 @@ class AccountJourneyTest {
         wait<AccountDeletionResponse>("deletion") { model.deleteCloudAccount(ada, password, true, it) }.getOrThrow()
         assertTrue(ledger.transactions.isEmpty())
         assertTrue("A deleted account cannot sign in", signIn(ada).isFailure)
+    }
+
+    @Test fun erasingDuringASyncStaysErased() {
+        val eve = "evee$mark"
+        signUp(eve, "Eve")
+        spend(5_555); sync()
+        // The erase meets the sync at a different moment each time.
+        for (delayMillis in listOf(0L, 20L, 60L)) {
+            runBlocking { model.photos.add(ScannedPhoto("photo", 1), byteArrayOf(1)) }
+            main { model.syncNow {} }
+            Thread.sleep(delayMillis)
+            erase()
+            Thread.sleep(1_500)
+            assertEquals("The running sync signed the app in again", SyncPhase.SIGNED_OUT, model.syncState.value.phase)
+            assertTrue("The running sync brought entries back: ${amounts()}", ledger.transactions.isEmpty())
+            assertNull("The scanned photo is still there", runBlocking { model.photos.jpeg("photo") })
+            signIn(eve).getOrThrow()
+            assertEquals(listOf(5_555L), amounts())
+        }
+        wait<AccountDeletionResponse>("deletion") { model.deleteCloudAccount(eve, password, true, it) }.getOrThrow()
     }
 
     @Test fun twoPeopleShareAGroupAndOneLeavesForGood() {

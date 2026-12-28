@@ -36,7 +36,7 @@ class AssistantPhotoDraftTest {
 
     @Test fun `a photo card is not saved before the category is chosen`() {
         val read = InvoiceCategories.applyLlmResponse(invoice("Rose bush"), reply(Triple(0, "Other", "Garden")), expenseCategories)
-        val card = invoiceDraft(read, null, FinanceState())
+        val card = invoiceDraft(read, FinanceState())
         assertEquals("Garden", card.pendingCategory)
         assertFalse(card.canSaveDirectly)
         val decided = card.withCategory("Garden", "Household")
