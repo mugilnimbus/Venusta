@@ -241,10 +241,24 @@ Open **Reports** and choose:
 
 1. **Month**, **Year**, or **Custom** interval. Arrows move through earlier/later months and years; Custom accepts inclusive `YYYY-MM-DD` dates.
 2. **Scope**, then All finances, Personal only, a particular shared group, or a particular private expense set.
-3. **Category**, then All categories or one spending category. Category can be combined with any interval and scope.
-4. **Export this report as CSV** to share or save exactly the rows currently included by those filters.
+3. **Accounts**, then one or several of your accounts, or **All accounts**.
+4. **Category**, then All categories or one spending category. Category can be combined with every other filter.
+5. **Export this report as CSV** to share or save exactly the rows currently included by those filters.
 
 Reports open in **Cash flow** mode so monthly affordability is visible directly: Cash in and Cash out use external movements across liquid accounts, a real loan repayment includes its full principal plus interest, and transfers between the user's own liquid accounts are excluded. Switch to **Economic** to compare earned income with economic expense; there principal stays neutral and only loan interest is expense. All-finance economic charts use your allocated share of shared entries, while a report scoped to one shared group uses complete group amounts. Tap a metric or donut to see its calculation and category-to-transaction detail. CSV preserves cash amount, economic impacts, cash-flow category, cash-in impact and cash-out impact in separate integer-minor-unit columns.
+
+With chosen accounts, a report has only the entries that moved money in them:
+
+| Entry | In the report |
+|---|---|
+| Transfer from a chosen account to another one | Cash out |
+| Transfer to a chosen account from another one | Cash in |
+| Transfer between two chosen accounts | Nothing, because the money stayed in them |
+| Purchase with a chosen credit card | Cash out, although no bank money moved |
+| Loan that paid for a purchase, without money in an account | Not in the report |
+| Shared group | Your own part, and only what you paid or received |
+
+**Activity** has the same **Accounts** filter. It works together with the search and the other filters.
 
 ## Phone layout and Back behavior
 

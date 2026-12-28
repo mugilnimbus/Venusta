@@ -54,6 +54,8 @@ fun TransactionsScreen(
 ) {
     var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
+    var chosenAccounts by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val accounts = chosenAccounts.filter { id -> state.financialAccounts.any { it.id == id } }
     var pendingDelete by remember { mutableStateOf<FinanceActivity?>(null) }
     var selectedActivity by remember { mutableStateOf<FinanceActivity?>(null) }
     val today = LocalToday.current
@@ -70,6 +72,7 @@ fun TransactionsScreen(
                 TransactionFilter.INVESTMENTS -> item.kind == FinanceActivityKind.INVESTMENT
             }
         }
+        .filter { accounts.isEmpty() || it.accountIds.any(accounts::contains) }
         .filter { query.isBlank() || it.searchableText.contains(query, true) || it.title.contains(query, true) }
 
     LazyColumn(
@@ -94,6 +97,8 @@ fun TransactionsScreen(
                         Pill(option.name.lowercase().replaceFirstChar(Char::uppercase), filter == option, { filter = option })
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                AccountFilterButton(state.financialAccounts, accounts.toSet()) { chosenAccounts = it.toList() }
             }
         }
         if (items.isEmpty()) {

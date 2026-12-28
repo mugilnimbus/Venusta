@@ -28,7 +28,9 @@ data class ReportQuery(
     val scopeType: ReportScopeType = ReportScopeType.ALL,
     val scopeId: String? = null,
     val category: String? = null,
-    val measure: ReportMeasure = ReportMeasure.ECONOMIC
+    val measure: ReportMeasure = ReportMeasure.ECONOMIC,
+    /** Only entries that moved money in these own accounts. Empty means every account. */
+    val accountIds: Set<String> = emptySet()
 )
 
 enum class ReportLineType { EXPENSE, INCOME, SETTLEMENT, TRANSFER, LOAN_STARTED, LOAN_PAYMENT, INVESTMENT }
@@ -47,7 +49,7 @@ data class ReportLine(
     val expenseImpactMinor: Long = 0,
     /** Home Spent excludes report-only losses such as a realised investment loss. */
     val spendingImpactMinor: Long = expenseImpactMinor,
-    /** External movement into/out of liquid asset accounts; internal transfers stay zero. */
+    /** Money into and out of the chosen accounts, or of all liquid accounts when none is chosen. A transfer between two of them is zero. */
     val cashInImpactMinor: Long = 0,
     val cashOutImpactMinor: Long = 0,
     val cashFlowCategory: String = category,
@@ -70,17 +72,18 @@ fun ReportLine.outflowFor(measure: ReportMeasure): Long = if (measure == ReportM
  * currencies has one line for each of them, with the same ID, so that every line adds up in its own currency (M-12).
  */
 fun reportLines(book: PersonalBook, query: ReportQuery): List<ReportLine> = ReportBuilder(book, query).lines()
+    .filter { line -> query.accountIds.isEmpty() || line.accountIds.any { it in query.accountIds } }
     .filter { line -> query.category.isNullOrBlank() || line.categoryFor(query.measure).equals(query.category, ignoreCase = true) }
     .sortedWith(compareBy<ReportLine> { it.date }.thenBy { it.id })
 
-/** What postings in one currency earned, spent and moved. */
-private class Impact(postings: List<Posting>) {
+/** What postings in one currency earned, spent and moved. [isMoney] picks the accounts whose changes are cash in or out. */
+private class Impact(postings: List<Posting>, isMoney: (Posting) -> Boolean) {
     private val earned = -postings.filter { it.account.kind == AccountKind.INCOME }.sumExact { it.amountMinor }
     val income = earned.coerceAtLeast(0L)
     val spending = postings.filter { it.account.kind == AccountKind.EXPENSE }.sumExact { it.amountMinor }
     /** A realised loss is a cost in reports, but it is not money that was spent. */
     val expense = spending + (-earned).coerceAtLeast(0L)
-    val cash = postings.filter { it.account.liquid }.sumExact { it.amountMinor }
+    val cash = postings.filter(isMoney).sumExact { it.amountMinor }
 }
 
 private fun ownAccounts(postings: List<Posting>): List<String> =
@@ -99,24 +102,35 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
         ReportScopeType.ALL -> personal() + state.groups.flatMap(::ownPartOf)
         ReportScopeType.PERSONAL -> personal()
         ReportScopeType.EXPENSE_SET -> transactions()
-        ReportScopeType.SHARED_GROUP -> state.groups.filter { it.id == query.scopeId }.flatMap(::wholeGroup)
+        // The accounts are the user's own, so a group report about them shows the user's part.
+        ReportScopeType.SHARED_GROUP -> state.groups.filter { it.id == query.scopeId }.flatMap(if (query.accountIds.isEmpty()) ::wholeGroup else ::ownPartOf)
     }
+
+    /** Chosen accounts count in full, also a credit card. A transfer to an account that is not chosen is then money out. */
+    private fun isMoney(posting: Posting): Boolean =
+        if (query.accountIds.isEmpty()) posting.account.liquid else (posting.account.key as? AccountKey.Own)?.let { it.accountId in query.accountIds } == true
+
+    private fun impact(postings: List<Posting>) = Impact(postings, ::isMoney)
 
     private fun personal() = transactions() + investments() + transfers() + loans() + loanPayments() + loanCosts()
 
     private fun postings(kind: RecordKind, id: String, groupId: String? = null): List<Posting> =
         book.journal.entryOf(RecordRef(kind, id, groupId))?.postings.orEmpty()
 
-    /** [entry] with what [postings] did in its currency, and a line for the own account when that holds another currency. */
+    /**
+     * [entry] with what [postings] did in its currency, and a line for the own account when that holds another currency.
+     * With chosen accounts, a currency in which none of them moved and nothing was earned or spent has no line.
+     */
     private fun split(entry: ReportLine, postings: List<Posting>, flowCategory: (cash: Long) -> String = { entry.cashFlowCategory }): List<ReportLine> {
         val line = entry.copy(accountIds = ownAccounts(postings))
         val sides = postings.groupBy { it.account.currency }
-        val main = Impact(sides[line.currencyCode].orEmpty())
-        return listOf(line.with(main).copy(cashFlowCategory = flowCategory(main.cash))) + sides.filterKeys { it != line.currencyCode }.map { (currency, side) ->
-            val other = Impact(side)
+        val main = impact(sides[line.currencyCode].orEmpty())
+        val lines = listOf(line.with(main).copy(cashFlowCategory = flowCategory(main.cash))) + sides.filterKeys { it != line.currencyCode }.map { (currency, side) ->
+            val other = impact(side)
             line.copy(amountMinor = abs(side.filter { it.account.key is AccountKey.Own }.sumExact { it.amountMinor }), currencyCode = currency)
                 .with(other).copy(cashFlowCategory = flowCategory(other.cash))
         }
+        return lines.filter { query.accountIds.isEmpty() || it.incomeImpactMinor != 0L || it.expenseImpactMinor != 0L || sides[it.currencyCode].orEmpty().any(::isMoney) }
     }
 
     /** A receipt split by category gives one line for each item. */
@@ -140,7 +154,7 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
                 attachmentNames = if (index == 0) item.attachments.map { it.fileName } else emptyList(),
                 minuteOfDay = item.minuteOfDay, paymentMethod = item.paymentMethod,
                 parentTransactionId = item.id, lineItemDescription = part?.description.orEmpty(), accountIds = ownAccounts(money)
-            ).with(Impact(listOf(posting) + money.map { it.copy(amountMinor = -posting.amountMinor) }))
+            ).with(impact(listOf(posting) + money.map { it.copy(amountMinor = -posting.amountMinor) }))
         }
     }
 
@@ -164,17 +178,21 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
             amountMinor = transfer.amountMinor, currencyCode = book.own(transfer.fromAccount).currency,
             note = transfer.note
         ), postings(RecordKind.TRANSFER, transfer.id)) { cash ->
-            if (cash < 0L) "Transfer from available cash" else if (cash > 0L) "Transfer into available cash" else "Internal transfer"
+            when {
+                cash == 0L -> "Internal transfer"
+                query.accountIds.isEmpty() -> if (cash < 0L) "Transfer from available cash" else "Transfer into available cash"
+                else -> if (cash < 0L) "Transfer to another account" else "Transfer from another account"
+            }
         }
     }
 
     /** The principal is one line, and the down payment of a financed purchase is another, because only that is spending. */
     private fun loans(): List<ReportLine> = state.loans.filter { it.startEpochDay in days }.flatMap { loan ->
         val (downPayment, principal) = postings(RecordKind.LOAN, loan.id).partition { it.account.key is AccountKey.DownPayment }
-        val impact = Impact(principal)
+        val start = impact(principal)
         val currency = book.loanAccount(loan).currency
         val party = "${state.accountName(loan.account)} • ${loan.counterparty}"
-        val start = ReportLine(
+        val line = ReportLine(
             id = "loan:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
             type = ReportLineType.LOAN_STARTED,
             category = if (loan.purpose == LoanPurpose.CASH) {
@@ -182,22 +200,22 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
             } else loan.purpose.label,
             accountOrPayer = party, amountMinor = loan.principalMinor, currencyCode = currency,
             cashFlowCategory = when {
-                impact.cash > 0L && loan.direction == LoanDirection.BORROWED -> "Loan proceeds"
-                impact.cash < 0L && loan.direction == LoanDirection.LENT -> "Principal lent"
-                impact.cash < 0L -> "${loan.purpose.label} initial payment"
+                start.cash > 0L && loan.direction == LoanDirection.BORROWED -> "Loan proceeds"
+                start.cash < 0L && loan.direction == LoanDirection.LENT -> "Principal lent"
+                start.cash < 0L -> "${loan.purpose.label} initial payment"
                 else -> "Loan setup"
             },
             note = if (loan.purpose == LoanPurpose.CASH) "Principal only; not income or spending. ${loan.note}".trim()
             else "Financed principal became debt and was not added as cash. ${loan.note}".trim(),
             accountIds = ownAccounts(principal)
-        ).with(impact)
-        listOf(start) + downPayment.map { posting ->
+        ).with(start)
+        listOf(line) + downPayment.map { posting ->
             ReportLine(
                 id = "loan-down-payment:${loan.id}", date = LocalDate.ofEpochDay(loan.startEpochDay), scope = "Loans",
                 type = ReportLineType.EXPENSE, category = "${loan.purpose.label} down payment",
                 accountOrPayer = party, amountMinor = posting.amountMinor, currencyCode = currency,
                 note = "Initial payment recorded when this financed purchase was added.", accountIds = ownAccounts(principal)
-            ).with(Impact(listOf(posting)))
+            ).with(impact(listOf(posting)))
         }
     }
 
@@ -236,7 +254,7 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
                 amountMinor = entry.postings.sumExact { it.amountMinor.coerceAtLeast(0L) }, currencyCode = book.loanAccount(loan).currency,
                 cashFlowCategory = category, note = if (account == null) "Added to the loan; no money left an account." else "",
                 accountIds = ownAccounts(entry.postings)
-            ).with(Impact(entry.postings))
+            ).with(impact(entry.postings))
         }
     }
 

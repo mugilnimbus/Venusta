@@ -139,4 +139,45 @@ class ReportEngineTest {
         assertEquals(1_000L to 0L, lines.getValue("EUR").let { it.spendingImpactMinor to it.cashOutImpactMinor })
         assertEquals(0L to 180_500L, lines.getValue("INR").let { it.spendingImpactMinor to it.cashOutImpactMinor })
     }
+
+    private val card = FinancialAccount("card", "Visa", FinancialAccountType.CREDIT_CARD)
+    private val threeAccounts = FinanceState(currencyCode = "EUR", financialAccounts = listOf(
+        FinancialAccount("bank", "Bank", FinancialAccountType.BANK), FinancialAccount("savings", "Savings", FinancialAccountType.SAVINGS), card
+    ))
+    private fun cashOf(state: FinanceState, vararg accounts: String) =
+        reportLines(PersonalBook(state), ReportQuery(january, january, measure = ReportMeasure.CASH_FLOW, accountIds = accounts.toSet()))
+            .let { lines -> lines.sumOf { it.cashInImpactMinor } to lines.sumOf { it.cashOutImpactMinor } }
+
+    @Test fun `a transfer is money out of a chosen account and nothing when both accounts are chosen`() {
+        val state = threeAccounts.copy(transfers = listOf(AccountTransfer("t", 10_000, "bank", "savings", january.toEpochDay())))
+        assertEquals(0L to 0L, cashOf(state))
+        assertEquals(0L to 10_000L, cashOf(state, "bank"))
+        assertEquals(10_000L to 0L, cashOf(state, "savings"))
+        assertEquals(0L to 0L, cashOf(state, "bank", "savings"))
+        assertEquals(emptyList<ReportLine>(), reportLines(PersonalBook(state), ReportQuery(january, january, accountIds = setOf("card"))))
+    }
+
+    @Test fun `a chosen credit card shows its purchases as money out and its payment as money in`() {
+        val state = threeAccounts.copy(
+            transactions = listOf(Transaction("t", 5_000, TransactionType.EXPENSE, "Food", "card", january.toEpochDay())),
+            transfers = listOf(AccountTransfer("pay", 3_000, "bank", "card", january.toEpochDay()))
+        )
+        assertEquals(3_000L to 5_000L, cashOf(state, "card"))
+        assertEquals("a purchase on the card is not bank money", 0L to 3_000L, cashOf(state, "bank"))
+    }
+
+    @Test fun `a chosen rupee account has only the rupee side of a transfer`() {
+        val state = abroad.copy(transfers = listOf(AccountTransfer("t", 100_000, "eur", "inr", january.toEpochDay(), receivedMinor = 9_025_000)))
+        val line = reportLines(PersonalBook(state), ReportQuery(january, january, accountIds = setOf("inr"))).single()
+        assertEquals(Triple("INR", 9_025_000L, 0L), Triple(line.currencyCode, line.cashInImpactMinor, line.cashOutImpactMinor))
+    }
+
+    @Test fun `a group report about chosen accounts has the user's part, and nothing that a friend paid`() {
+        val state = threeAccounts.copy(ownerName = "You", groups = listOf(FriendGroup("g", "Trip", listOf("You", "Friend"), expenses = listOf(
+            SharedExpense("mine", "Dinner", 2_000, "You", listOf("You", "Friend"), january.toEpochDay(), account = "bank"),
+            SharedExpense("theirs", "Taxi", 1_000, "Friend", listOf("You", "Friend"), january.toEpochDay(), account = "bank")
+        ))))
+        val line = reportLines(PersonalBook(state), ReportQuery(january, january, ReportScopeType.SHARED_GROUP, "g", accountIds = setOf("bank"))).single()
+        assertEquals(Triple("group:g:mine", 1_000L, 2_000L), Triple(line.id, line.expenseImpactMinor, line.cashOutImpactMinor))
+    }
 }

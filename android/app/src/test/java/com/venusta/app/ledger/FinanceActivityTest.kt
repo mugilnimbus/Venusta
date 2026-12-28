@@ -2,6 +2,8 @@ package com.venusta.app.ledger
 
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.FinanceState
+import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
@@ -50,5 +52,17 @@ class FinanceActivityTest {
         val row = financeActivity(PersonalBook(FinanceState(loans = listOf(loan)))).single()
         assertEquals(0L, row.signedAmountMinor)
         assertEquals(2_000_000L, row.movedAmountMinor)
+    }
+
+    @Test fun `an entry belongs to each account that it changes, also while its amount is missing`() {
+        val state = FinanceState(
+            currencyCode = "EUR",
+            financialAccounts = listOf(FinancialAccount("eur", "Irish bank", FinancialAccountType.BANK), FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR")),
+            transfers = listOf(AccountTransfer("waits", 5_000, "eur", "inr", 20_000)),
+            loans = listOf(Loan("financed", "Dealer", LoanDirection.BORROWED, 2_000_000, "eur", 20_000, initialCashImpactMinor = 0))
+        )
+        val accounts = financeActivity(PersonalBook(state)).associate { it.id to it.accountIds }
+        assertEquals(setOf("eur", "inr"), accounts["transfer:waits"])
+        assertEquals("financing moved no money of the account", emptySet<String>(), accounts["loan:financed"])
     }
 }

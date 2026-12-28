@@ -33,17 +33,27 @@ data class FinanceActivity(
     /** For display only: the size of a record that did not change the total, such as a transfer between own accounts or a financed car. */
     val movedAmountMinor: Long = 0L,
     /** The currency of both amounts. */
-    val currencyCode: String
+    val currencyCode: String,
+    /** The user's own accounts that the record changed, or will change when its amount is added. */
+    val accountIds: Set<String>
 )
 
 /** Every saved record as one line for the activity list, newest first. */
 fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
     val state = book.state
-    fun ownPosting(kind: RecordKind, id: String, groupId: String? = null): Posting? =
-        book.journal.entryOf(RecordRef(kind, id, groupId))?.postings?.firstOrNull { it.account.key is AccountKey.Own }
+    fun postings(kind: RecordKind, id: String, groupId: String? = null): List<Posting> =
+        book.journal.entryOf(RecordRef(kind, id, groupId))?.postings.orEmpty()
+    fun List<Posting>.own(): Posting? = firstOrNull { it.account.key is AccountKey.Own }
+    fun accountId(key: AccountKey): String? = when (key) {
+        is AccountKey.Own -> key.accountId
+        is AccountKey.AwaitingAmount -> key.accountId
+        else -> null
+    }
+    fun List<Posting>.accountIds(): Set<String> = mapNotNull { accountId(it.account.key) }.toSet()
 
     state.transactions.forEach { item ->
         val income = item.type == TransactionType.INCOME
+        val postings = postings(RecordKind.TRANSACTION, item.id)
         val setName = item.expenseSetId?.let { id -> state.expenseSets.firstOrNull { it.id == id }?.name }
         add(
             FinanceActivity(
@@ -52,8 +62,9 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                 kind = if (income) FinanceActivityKind.PERSONAL_INCOME else FinanceActivityKind.PERSONAL_EXPENSE,
                 title = item.note.ifBlank { item.category },
                 subtitle = listOfNotNull(setName, item.category, state.accountName(item.account), item.lineItems.takeIf { it.isNotEmpty() }?.let { "${it.size} items" }).joinToString(" • "),
-                signedAmountMinor = ownPosting(RecordKind.TRANSACTION, item.id)?.amountMinor ?: 0L,
+                signedAmountMinor = postings.own()?.amountMinor ?: 0L,
                 currencyCode = book.own(item.account).currency,
+                accountIds = postings.accountIds(),
                 searchableText = "${item.note} ${item.category} ${state.accountName(item.account)} ${setName.orEmpty()} ${item.attachments.joinToString { it.fileName }} ${item.lineItems.joinToString { "${it.description} ${it.category}" }}",
                 personalTransactionId = item.id
             )
@@ -70,6 +81,8 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                 signedAmountMinor = 0L,
                 movedAmountMinor = transfer.amountMinor,
                 currencyCode = book.own(transfer.fromAccount).currency,
+                // From the record: a transfer that waits for its amount has no postings yet.
+                accountIds = listOf(transfer.fromAccount, transfer.toAccount).mapNotNull { accountId(book.own(it).key) }.toSet(),
                 searchableText = "${state.accountName(transfer.fromAccount)} ${state.accountName(transfer.toAccount)} ${transfer.note} transfer withdrew deposited",
                 transferId = transfer.id
             )
@@ -77,14 +90,16 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
     }
     state.loans.forEach { loan ->
         val borrowed = loan.direction == LoanDirection.BORROWED
+        val postings = postings(RecordKind.LOAN, loan.id)
         add(
             FinanceActivity(
                 id = "loan:${loan.id}", epochDay = loan.startEpochDay, kind = FinanceActivityKind.LOAN_STARTED,
                 title = if (loan.purpose != LoanPurpose.CASH) "${loan.purpose.label} with ${loan.counterparty}" else if (borrowed) "Borrowed from ${loan.counterparty}" else "Lent to ${loan.counterparty}",
                 subtitle = listOfNotNull(loan.planType.label, state.accountName(loan.account), loan.purpose.label.takeIf { loan.purpose != LoanPurpose.CASH }).joinToString(" • "),
-                signedAmountMinor = ownPosting(RecordKind.LOAN, loan.id)?.amountMinor ?: 0L,
+                signedAmountMinor = postings.own()?.amountMinor ?: 0L,
                 movedAmountMinor = loan.principalMinor,
                 currencyCode = book.loanAccount(loan).currency,
+                accountIds = postings.accountIds(),
                 searchableText = "${loan.counterparty} ${loan.note} ${loan.planType.label} ${loan.purpose.label} loan borrowed lent ${state.accountName(loan.account)}",
                 loanId = loan.id
             )
@@ -93,7 +108,8 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
     state.loanPayments.forEach { payment ->
         val loan = state.loans.firstOrNull { it.id == payment.loanId } ?: return@forEach
         val borrowed = loan.direction == LoanDirection.BORROWED
-        val money = ownPosting(RecordKind.LOAN_PAYMENT, payment.id)
+        val postings = postings(RecordKind.LOAN_PAYMENT, payment.id)
+        val money = postings.own()
         add(
             FinanceActivity(
                 id = "loan-payment:${payment.id}", epochDay = payment.epochDay, kind = FinanceActivityKind.LOAN_PAYMENT,
@@ -104,6 +120,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                 subtitle = "${if (loan.planType == LoanPlanType.OPEN) "Running account" else "Principal + interest"} • ${state.accountName(payment.account)}${if (!payment.affectsCashBalance) " • historical, no cash effect" else ""}",
                 signedAmountMinor = money?.amountMinor ?: 0L,
                 currencyCode = money?.account?.currency ?: book.loanAccount(loan).currency,
+                accountIds = postings.accountIds(),
                 searchableText = "${loan.counterparty} ${payment.note} loan repayment principal interest ${state.accountName(payment.account)}",
                 loanId = loan.id, loanPaymentId = payment.id
             )
@@ -111,7 +128,8 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
     }
     state.investmentEntries.forEach { entry ->
         val investment = state.investments.firstOrNull { it.id == entry.investmentId } ?: return@forEach
-        val money = ownPosting(RecordKind.INVESTMENT_ENTRY, entry.id)
+        val postings = postings(RecordKind.INVESTMENT_ENTRY, entry.id)
+        val money = postings.own()
         add(
             FinanceActivity(
                 id = "investment:${entry.id}", epochDay = entry.epochDay, kind = FinanceActivityKind.INVESTMENT,
@@ -119,6 +137,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                 signedAmountMinor = money?.amountMinor ?: 0L,
                 movedAmountMinor = entry.amountMinor,
                 currencyCode = money?.account?.currency ?: book.home,
+                accountIds = postings.accountIds(),
                 searchableText = "${investment.name} ${entry.type.label} ${entry.category} ${entry.counterparty} ${entry.note}",
                 investmentId = investment.id, investmentEntryId = entry.id
             )
@@ -126,8 +145,8 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
     }
     state.groups.forEach { group ->
         group.expenses.forEach { entry ->
-            val share = book.journal.entryOf(RecordRef(RecordKind.GROUP_ENTRY, entry.id, group.id))
-                ?.postings.orEmpty().filter { it.account.key is AccountKey.Category }.sumExact { it.amountMinor }
+            val postings = postings(RecordKind.GROUP_ENTRY, entry.id, group.id)
+            val share = postings.filter { it.account.key is AccountKey.Category }.sumExact { it.amountMinor }
             add(
                 FinanceActivity(
                     id = "group-entry:${group.id}:${entry.id}",
@@ -137,6 +156,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                     subtitle = "${group.name} • ${entry.paidBy} ${if (entry.type == TransactionType.INCOME) "received" else "paid"} • your share",
                     signedAmountMinor = -share,
                     currencyCode = book.home,
+                    accountIds = postings.accountIds(),
                     searchableText = "${entry.title} ${entry.note} ${entry.category} ${entry.paidBy} ${group.name} ${entry.participants.joinToString()} ${entry.attachments.joinToString { it.fileName }}",
                     sharedGroupId = group.id,
                     sharedEntryId = entry.id
@@ -144,7 +164,8 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
             )
         }
         group.settlements.forEach { settlement ->
-            val money = ownPosting(RecordKind.SETTLEMENT, settlement.id, group.id)
+            val postings = postings(RecordKind.SETTLEMENT, settlement.id, group.id)
+            val money = postings.own()
             add(
                 FinanceActivity(
                     id = "group-settlement:${group.id}:${settlement.id}",
@@ -154,6 +175,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
                     subtitle = "${group.name} • settlement",
                     signedAmountMinor = money?.amountMinor ?: 0L,
                     currencyCode = money?.account?.currency ?: book.home,
+                    accountIds = postings.accountIds(),
                     searchableText = "${settlement.from} ${settlement.to} ${group.name} settlement",
                     sharedGroupId = group.id,
                     settlementId = settlement.id

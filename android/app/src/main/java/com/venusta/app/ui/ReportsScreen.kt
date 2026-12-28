@@ -64,6 +64,8 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     var measureName by rememberSaveable { mutableStateOf(ReportMeasure.CASH_FLOW.name) }
     val measure = ReportMeasure.valueOf(measureName)
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosenAccounts by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val accounts = chosenAccounts.filter { id -> state.financialAccounts.any { it.id == id } }
     var chooseScope by remember { mutableStateOf(false) }
     var chooseCategory by remember { mutableStateOf(false) }
     var editCustom by remember { mutableStateOf(false) }
@@ -82,8 +84,9 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     }
     val book = remember(state) { PersonalBook(state) }
     var selectedCurrency by rememberSaveable { mutableStateOf<String?>(null) }
-    val currency = selectedCurrency?.takeIf { it in book.currencies } ?: book.home
-    val unfilteredQuery = ReportQuery(start, end, scopeType, scopeId, measure = measure)
+    // Accounts that all hold one other currency open the report in that currency.
+    val currency = selectedCurrency?.takeIf { it in book.currencies } ?: accounts.map { book.own(it).currency }.distinct().singleOrNull() ?: book.home
+    val unfilteredQuery = ReportQuery(start, end, scopeType, scopeId, measure = measure, accountIds = accounts.toSet())
     val availableLines = remember(book, unfilteredQuery, currency) { reportLines(book, unfilteredQuery).filter { it.currencyCode == currency } }
     val availableCategories = remember(availableLines, measure) {
         availableLines.filter { it.outflowFor(measure) > 0L }.map { it.categoryFor(measure) }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
@@ -91,7 +94,7 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
     LaunchedEffect(availableCategories) {
         if (selectedCategory != null && availableCategories.none { it.equals(selectedCategory, ignoreCase = true) }) selectedCategory = null
     }
-    val query = ReportQuery(start, end, scopeType, scopeId, selectedCategory, measure)
+    val query = unfilteredQuery.copy(category = selectedCategory)
     val lines = remember(book, query, currency) { reportLines(book, query).filter { it.currencyCode == currency } }
     val buckets = remember(lines, query, mode) { makeRangeBuckets(lines, query, mode) }
     val income = lines.sumOf { it.inflowFor(measure) }
@@ -106,10 +109,12 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
         ReportScopeType.EXPENSE_SET -> state.expenseSets.firstOrNull { it.id == scopeId }?.name ?: "Expense set"
     }
     val categoryLabel = selectedCategory ?: "All categories"
+    val accountsLabel = accountFilterLabel(state.financialAccounts, accounts.toSet())
+    val countedAccounts = if (accounts.isEmpty()) "your liquid accounts" else "the chosen accounts"
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = FloatingNavigationContentPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            PageHeader("Reports", "Compare any period, group, or expense set", Icons.Default.Insights)
+            PageHeader("Reports", "Compare any period, account, group, or expense set", Icons.Default.Insights)
         }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -157,9 +162,10 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next interval") }
                 }
                 OutlinedButton(onClick = { chooseScope = true }, modifier = Modifier.fillMaxWidth()) { Text("Scope: $scopeLabel") }
+                AccountFilterButton(state.financialAccounts, accounts.toSet()) { chosenAccounts = it.toList(); selectedCurrency = null }
                 OutlinedButton(onClick = { chooseCategory = true }, modifier = Modifier.fillMaxWidth()) { Text("Category: $categoryLabel") }
                 Button(onClick = {
-                    val file = "venusta-${scopeLabel}-${categoryLabel}-${currency}-${start}-${end}.csv"
+                    val file = "venusta-${scopeLabel}-${accountsLabel}-${categoryLabel}-${currency}-${start}-${end}.csv"
                     shareCsv(context, file, reportCsv(lines))
                 }, modifier = Modifier.fillMaxWidth(), enabled = lines.isNotEmpty()) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Export this report as CSV") }
             }
@@ -168,14 +174,14 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", income, currency, IncomeGreen, Modifier.weight(1f)) {
                     metricDetail = if (measure == ReportMeasure.CASH_FLOW) {
-                        FinancialMetricDetail("Cash in", income, "Money that entered your liquid accounts in this report.", "Income receipts, loan proceeds, repayments received and other external inflows are added. Transfers between your own liquid accounts are excluded.", listOf(FinancialDetailLine("Matching cash-in lines", lines.count { it.cashInImpactMinor > 0L }.toString())))
+                        FinancialMetricDetail("Cash in", income, "Money that entered $countedAccounts in this report.", "Income receipts, loan proceeds, repayments received and other external inflows are added. Transfers between $countedAccounts are excluded.", listOf(FinancialDetailLine("Matching cash-in lines", lines.count { it.cashInImpactMinor > 0L }.toString())))
                     } else {
                         FinancialMetricDetail("Report income", income, "Earned income included by the selected dates, scope and category filter.", "The income impact of every matching report line is added. Borrowed principal, transfers and settlements have no income impact.", listOf(FinancialDetailLine("Matching income lines", lines.count { it.incomeImpactMinor > 0L }.toString())))
                     }
                 }
                 ReportStat(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", -expense, currency, ExpenseRed, Modifier.weight(1f)) {
                     metricDetail = if (measure == ReportMeasure.CASH_FLOW) {
-                        FinancialMetricDetail("Cash out", expense, "Money that actually left your liquid accounts in this report.", "The full cash movement is counted, including loan principal plus interest, payments, lending and external transfers. Internal transfers between your own liquid accounts are excluded.", listOf(FinancialDetailLine("Matching cash-out lines", lines.count { it.cashOutImpactMinor > 0L }.toString())), outgoing = true)
+                        FinancialMetricDetail("Cash out", expense, "Money that actually left $countedAccounts in this report.", "The full cash movement is counted, including loan principal plus interest, payments, lending and external transfers. Transfers between $countedAccounts are excluded.", listOf(FinancialDetailLine("Matching cash-out lines", lines.count { it.cashOutImpactMinor > 0L }.toString())), outgoing = true)
                     } else {
                         FinancialMetricDetail("Report expenses", expense, "Economic expenses included by the selected report filters.", "The expense impact of every matching line is added. Loan principal and transfers are excluded; loan interest is included.", listOf(FinancialDetailLine("Matching expense lines", lines.count { it.expenseImpactMinor > 0L }.toString())), outgoing = true)
                     }
@@ -187,8 +193,8 @@ fun ReportsScreen(state: FinanceState, modifier: Modifier = Modifier, requestedS
                 metricDetail = FinancialMetricDetail(
                     if (measure == ReportMeasure.CASH_FLOW) "Net cash flow" else "Net for this report",
                     net,
-                    if (measure == ReportMeasure.CASH_FLOW) "The change produced by external cash entering and leaving liquid accounts during the selected report." else "The economic result for the selected dates, scope and category.",
-                    if (measure == ReportMeasure.CASH_FLOW) "Cash in minus cash out. Loan principal is included because it changes available money; internal transfers between your own liquid accounts are excluded." else "Counted income minus counted expenses. In All finances, shared entries use your share; a specific shared-group scope uses the group's full entries.",
+                    if (measure == ReportMeasure.CASH_FLOW) "The change produced by external cash entering and leaving $countedAccounts during the selected report." else "The economic result for the selected dates, scope and category.",
+                    if (measure == ReportMeasure.CASH_FLOW) "Cash in minus cash out. Loan principal is included because it changes available money; transfers between $countedAccounts are excluded." else "Counted income minus counted expenses. In All finances, shared entries use your share; a specific shared-group scope uses the group's full entries, unless you choose accounts.",
                     listOf(
                         FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash in" else "Income", money(income, currency)),
                         FinancialDetailLine(if (measure == ReportMeasure.CASH_FLOW) "Cash out" else "Expenses", money(-expense, currency, signed = true))
