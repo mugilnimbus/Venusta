@@ -11,8 +11,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.venusta.app.assistant.FinanceAssistantInferenceLocation
-import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
+import com.venusta.app.ledger.PersonalBook
+import com.venusta.app.reports.ReportQuery
+import com.venusta.app.reports.reportLines
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
@@ -102,14 +104,18 @@ class AssistantJourneyTest {
         return answer
     }
 
-    private fun foodThisMonth(): Long = ledger.transactions
-        .filter { it.type == TransactionType.EXPENSE && it.category == "Food" && it.epochDay >= LocalDate.now().withDayOfMonth(1).toEpochDay() && it.epochDay <= LocalDate.now().toEpochDay() }
-        .sumOf { it.amountMinor }
+    /** Food of this month as Reports shows it, with the user's share of groups: one amount for each currency. */
+    private fun foodThisMonth(): List<Long> {
+        val today = LocalDate.now()
+        return reportLines(PersonalBook(ledger), ReportQuery(today.withDayOfMonth(1), today)).filter { it.category == "Food" }
+            .groupBy { it.currencyCode }.values.map { lines -> lines.sumOf { it.spendingImpactMinor } }.filter { it > 0L }
+    }
 
     private fun askForTheFoodTotal() {
-        val total = "%,d.%02d".format(foodThisMonth() / 100, foodThisMonth() % 100)
+        val totals = foodThisMonth().map { "%,d.%02d".format(it / 100, it % 100) }
+        assertTrue("the test ledger has no food entries this month", totals.isNotEmpty())
         val answer = ask("How much did I spend on food this month?")
-        assertTrue("expected $total in: $answer", total in answer || total.removeSuffix(".00") in answer)
+        totals.forEach { assertTrue("expected $it in: $answer", it in answer || it.removeSuffix(".00") in answer) }
     }
 
     // ---------- moving a long chat ----------
