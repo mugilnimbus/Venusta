@@ -192,6 +192,14 @@ class AssistantLookupToolsTest {
         assertEquals(1, run(state, "get_details", """{"area":"groups","name":"Goa trip expenses"}""").getJSONObject("data").getInt("count"))
     }
 
+    @Test fun `an exact name wins over names that contain it`() {
+        fun loansWith(name: String) = JSONObject(FinanceAssistantTools({ EvalLedger.state }).execute("get_details", JSONObject().put("area", "loans").put("name", name)).resultJson)
+        fun people(name: String) = loansWith(name).getJSONObject("data").getJSONArray("loans").let { loans -> (0 until loans.length()).map { loans.getJSONObject(it).getString("counterparty") } }
+        assertEquals(listOf("A"), people("a"))
+        assertEquals(listOf("Sam"), people("Sam"))
+        assertEquals("one letter is in almost every name", "NOT_FOUND", loansWith("m").getJSONObject("error").getString("code"))
+    }
+
     @Test fun `periods are worked out by finance and empty ranges say so`() {
         val fixedToday = LocalDate.of(2026, 12, 4)
         val tools = FinanceAssistantTools({ ledger() }, { fixedToday })

@@ -112,14 +112,17 @@ internal fun JSONObject.withoutNulls(): JSONObject = JSONObject().also { copy ->
 internal const val MAX_ENTRY_MINOR = 100_000_000_000L
 
 /**
- * A query matches when it contains a name or a name contains it, ignoring case, so
- * "Payment to Friend" finds the loan with Friend. An ID must match exactly.
+ * The items that [query] names, or all of them without a query. Case does not matter. An exact name or ID wins, so "A" finds
+ * the loan with A and not the one with Sam. Otherwise a part is enough in both directions, so "Payment to Friend" finds the
+ * loan with Friend. One letter is in almost every name, so it is no such part.
  */
-internal fun nameMatches(query: String?, id: String, vararg names: String): Boolean {
-    if (query == null) return true
-    val needle = query.trim().lowercase()
-    if (needle == id.lowercase()) return true
-    return names.map { it.trim().lowercase() }.filter { it.length >= 2 }.any { it in needle || needle in it }
+internal fun <T> List<T>.named(query: String?, id: (T) -> String, vararg names: (T) -> String): List<T> {
+    if (query == null) return this
+    val wanted = query.trim().lowercase()
+    fun namesOf(item: T) = names.map { it(item).trim().lowercase() }
+    return filter { wanted == id(it).lowercase() || wanted in namesOf(it) }.ifEmpty {
+        filter { item -> namesOf(item).any { (it.length >= 2 && it in wanted) || (wanted.length >= 2 && wanted in it) } }
+    }
 }
 
 /** An empty result for a named search is a correctable mistake, not a true "none". */

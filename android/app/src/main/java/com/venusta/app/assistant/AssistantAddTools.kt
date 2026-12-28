@@ -187,7 +187,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
             "MISSING_ARGUMENT", "name is required.", "Send the investment's name, such as name=\"${state.investments.firstOrNull()?.name ?: "Index fund"}\"."
         )
         val open = state.investments.filterNot { it.archived }
-        val matches = open.filter { it.name.equals(name, true) }.ifEmpty { open.filter { nameMatches(name, it.id, it.name) } }
+        val matches = open.named(name, { it.id }, { it.name })
         if (matches.size > 1) throw ToolContractException(
             "AMBIGUOUS_REFERENCE", "'$name' matches more than one investment: ${matches.take(8).joinToString { it.name }}.", "Retry with one exact investment name."
         )

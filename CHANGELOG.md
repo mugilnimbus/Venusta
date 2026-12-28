@@ -37,6 +37,7 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- When you ask about one person, bill, investment or group, the assistant gets the one with exactly that name. Before, a question about "A" could be answered with the loan of Sam.
 - Amounts in an account abroad were shown with your home currency, for example ₹500 as €500, and added to the totals one to one. Each amount now shows the currency of its account.
 - A shared expense that you paid only for others was missing in Reports. It now shows as money paid, not as spending.
 - **Account out** counted a settlement that you paid by card. It now counts only money that left your own accounts.

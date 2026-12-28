@@ -157,7 +157,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     private fun loans(name: String?): JSONObject {
-        val loans = state.loans.filter { loan -> nameMatches(name, loan.id, loan.counterparty) }
+        val loans = state.loans.named(name, { it.id }, { it.counterparty })
             .requireFound(name, "loan", state.loans.map { it.counterparty })
         val items = loans.take(20).map { loan ->
             val payments = state.loanPayments.filter { it.loanId == loan.id && it.epochDay <= today.toEpochDay() }.sortedByDescending { it.epochDay }
@@ -189,7 +189,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
 
     private fun cards(name: String?): JSONObject {
         val cards = state.financialAccounts.filter { it.active && it.type == FinancialAccountType.CREDIT_CARD }
-            .filter { nameMatches(name, it.id, it.name) }
+            .named(name, { it.id }, { it.name })
             .also { found ->
                 // The name can be an account of another kind, which has its balance under status.
                 if (name != null && found.isEmpty()) state.financialAccounts.firstOrNull { it.active && it.name.equals(name, ignoreCase = true) }?.let {
@@ -211,9 +211,8 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
 
     private fun schedules(name: String?): JSONObject {
         val until = today.plusYears(1)
-        val schedules = state.scheduledPayments.filter { payment ->
-            nameMatches(name, payment.id, payment.title, payment.category)
-        }.requireFound(name, "schedule", state.scheduledPayments.map { it.title })
+        val schedules = state.scheduledPayments.named(name, { it.id }, { it.title }, { it.category })
+            .requireFound(name, "schedule", state.scheduledPayments.map { it.title })
         val scheduleItems = schedules.take(50).map { payment ->
             val next = nextScheduledDue(payment)
             JSONObject().put("ref", "schedule:${payment.id}").put("title", payment.title).put("active", payment.active)
@@ -235,9 +234,8 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     private fun investments(name: String?): JSONObject {
-        val matches = investmentSummaries(book, today).filter { summary ->
-            nameMatches(name, summary.investment.id, summary.investment.name)
-        }.requireFound(name, "investment", state.investments.map { it.name })
+        val matches = investmentSummaries(book, today).named(name, { it.investment.id }, { it.investment.name })
+            .requireFound(name, "investment", state.investments.map { it.name })
         val items = matches.take(50).map { summary ->
             JSONObject().put("id", summary.investment.id).put("name", summary.investment.name)
                 .put("kind", summary.investment.kind.name).put("archived", summary.investment.archived)
@@ -256,7 +254,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
     }
 
     private fun groups(name: String?): JSONObject {
-        val matches = state.groups.filter { group -> nameMatches(name, group.id, group.name) }
+        val matches = state.groups.named(name, { it.id }, { it.name })
             .requireFound(name, "group", state.groups.map { it.name })
         val items = matches.take(50).map { group ->
             val balances = GroupBook(group, book.home).balances(today)
