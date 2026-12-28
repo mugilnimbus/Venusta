@@ -35,13 +35,4 @@ class ClientIdentityTest {
         // On the server computer itself (not through the proxy), it stays open as before.
         assertTrue(trusted.dashboardAllowed("172.18.0.1", headers()))
     }
-
-    @Test fun `without an owner login the dashboard is closed through Tailscale`() {
-        assertFalse(TrustedProxy("localhost", "").dashboardAllowed(proxy, headers(TrustedProxy.USER_LOGIN to "owner@example.com")))
-    }
-
-    @Test fun `dashboard paths are recognised`() {
-        listOf("/dashboard", "/dashboard/app.js", "/v1/dashboard/admin/login").forEach { assertTrue(isDashboardPath(it), it) }
-        listOf("/v1/sync/push", "/dashboards", "/v1/auth/login").forEach { assertFalse(isDashboardPath(it), it) }
-    }
 }

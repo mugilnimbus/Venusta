@@ -1,6 +1,8 @@
 package com.venusta.app.ledger
 
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.LoanPurpose
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
@@ -79,7 +81,7 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
             FinanceActivity(
                 id = "loan:${loan.id}", epochDay = loan.startEpochDay, kind = FinanceActivityKind.LOAN_STARTED,
                 title = if (loan.purpose != LoanPurpose.CASH) "${loan.purpose.label} with ${loan.counterparty}" else if (borrowed) "Borrowed from ${loan.counterparty}" else "Lent to ${loan.counterparty}",
-                subtitle = "${loan.planType.label} • ${state.accountName(loan.account)} • ${loan.purpose.label}",
+                subtitle = listOfNotNull(loan.planType.label, state.accountName(loan.account), loan.purpose.label.takeIf { loan.purpose != LoanPurpose.CASH }).joinToString(" • "),
                 signedAmountMinor = ownPosting(RecordKind.LOAN, loan.id)?.amountMinor ?: 0L,
                 currencyCode = book.loanAccount(loan).currency,
                 searchableText = "${loan.counterparty} ${loan.note} ${loan.planType.label} ${loan.purpose.label} loan borrowed lent ${state.accountName(loan.account)}",
@@ -94,8 +96,11 @@ fun financeActivity(book: PersonalBook): List<FinanceActivity> = buildList {
         add(
             FinanceActivity(
                 id = "loan-payment:${payment.id}", epochDay = payment.epochDay, kind = FinanceActivityKind.LOAN_PAYMENT,
-                title = if (borrowed) "Repaid ${loan.counterparty}" else "Payment from ${loan.counterparty}",
-                subtitle = "Principal + interest • ${state.accountName(payment.account)}${if (!payment.affectsCashBalance) " • historical, no cash effect" else ""}",
+                title = when {
+                    payment.kind == LoanEntryKind.ADVANCE -> if (borrowed) "Borrowed from ${loan.counterparty}" else "Lent to ${loan.counterparty}"
+                    else -> if (borrowed) "Repaid ${loan.counterparty}" else "Payment from ${loan.counterparty}"
+                },
+                subtitle = "${if (loan.planType == LoanPlanType.OPEN) "Running account" else "Principal + interest"} • ${state.accountName(payment.account)}${if (!payment.affectsCashBalance) " • historical, no cash effect" else ""}",
                 signedAmountMinor = money?.amountMinor ?: 0L,
                 currencyCode = money?.account?.currency ?: book.loanAccount(loan).currency,
                 searchableText = "${loan.counterparty} ${payment.note} loan repayment principal interest ${state.accountName(payment.account)}",

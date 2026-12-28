@@ -3,6 +3,7 @@ package com.venusta.app.assistant
 import com.venusta.app.data.Budget
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.ScheduleIntervalUnit
 import com.venusta.app.data.ScheduledPayment
 import com.venusta.app.data.Settlement
@@ -13,7 +14,8 @@ import com.venusta.app.data.incomeCategories
 import com.venusta.app.invoice.InvoiceCategories
 import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.availableExpenseCategories
-import com.venusta.app.ledger.loanBalanceWithAccruedInterest
+import com.venusta.app.ledger.loanPaymentAccount
+import com.venusta.app.ledger.loanStanding
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
@@ -90,10 +92,8 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         val date = entryDate(args, today)
         val due = args.optionalDate("due")
         val months = if (args.has("months") && !args.isNull("months")) args.optionalBoundedInt("months", 1, 1, 1_200) else null
-        val dueDate = due ?: months?.let { date.plusMonths(it.toLong()) } ?: throw ToolContractException(
-            "MISSING_ARGUMENT", "due or months is required.", "If the user said when it will be repaid, send months or due. Otherwise ask the user when the loan will be repaid.", retryable = false
-        )
-        if (!dueDate.isAfter(date)) throw ToolContractException("INVALID_ARGUMENT", "due $dueDate is not after the loan date $date.", "Send a repayment date after the loan date.")
+        val dueDate = due ?: months?.let { date.plusMonths(it.toLong()) }
+        if (dueDate != null && !dueDate.isAfter(date)) throw ToolContractException("INVALID_ARGUMENT", "due $dueDate is not after the loan date $date.", "Send a repayment date after the loan date.")
         val note = args.optionalReference("note")?.take(160).orEmpty()
         val warnings = listOfNotNull(accountWarning) + listOfNotNull(
             state.loans.firstOrNull { it.counterparty.equals(counterparty, true) && it.direction == direction && it.principalMinor == amount && it.startEpochDay == date.toEpochDay() }
@@ -107,7 +107,7 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         )
         return cardResult("add_loan", JSONObject().put("direction", direction.name).put("person", counterparty)
             .put("amount", toolMoney(amount, referenceCurrency(state, account.id))).put("account", account.name)
-            .put("date", date.toString()).put("due", dueDate.toString()).put("note", note), draft)
+            .put("date", date.toString()).put("due", dueDate?.toString() ?: "none: it goes on the running account with $counterparty").put("note", note), draft)
     }
 
     /** Money moved between two of the user's own accounts: neither income nor spending. */
@@ -156,26 +156,27 @@ internal class AssistantAddTools(private val state: FinanceState, private val to
         val loan = state.loans.first { it.id == loanId }
         val amount = requiredEntryAmount(args)
         val date = entryDate(args, today)
-        val outstanding = loanBalanceWithAccruedInterest(loan, state, date)
+        val standing = loanStanding(loan, state, date)
+        val outstanding = standing.owedMinor
         if (outstanding <= 0L) throw ToolContractException(
             "NOTHING_OWED", "The loan with ${loan.counterparty} is already paid off.", "Give a final answer saying so.", retryable = false
         )
-        if (amount > outstanding) throw ToolContractException(
+        if (amount > outstanding && loan.planType != LoanPlanType.OPEN) throw ToolContractException(
             "OUT_OF_RANGE", "${toolMoney(amount, referenceCurrency(state, loan.account))} is more than the ${toolMoney(outstanding, referenceCurrency(state, loan.account))} still owed.",
             "Ask the user to check the amount with a clarification.", retryable = false
         )
         val account = args.optionalReference("account")?.let { resolveAccount(state, it) }
-            ?: state.financialAccounts.firstOrNull { it.id == loan.account && it.active }
+            ?: state.financialAccounts.firstOrNull { it.id == loanPaymentAccount(loan, state.financialAccounts) && it.active }
             ?: entryAccount(args, state).first
         val draft = AssistantEntryDraft(
             source = AssistantEntrySource.CHAT,
-            type = if (loan.direction == LoanDirection.BORROWED) TransactionType.EXPENSE else TransactionType.INCOME,
+            type = if (standing.direction == LoanDirection.BORROWED) TransactionType.EXPENSE else TransactionType.INCOME,
             amountMinor = amount, category = "Loan", accountId = account.id, accountName = account.name, date = date,
             note = args.optionalReference("note")?.take(160).orEmpty(),
-            loanPayment = AssistantLoanPaymentTerms(loan.id, loan.counterparty, loan.direction)
+            loanPayment = AssistantLoanPaymentTerms(loan.id, loan.counterparty, standing.direction)
         )
         return cardResult("add_loan_payment", JSONObject().put("person", loan.counterparty)
-            .put("direction", if (loan.direction == LoanDirection.BORROWED) "you pay back" else "you are paid back")
+            .put("direction", if (standing.direction == LoanDirection.BORROWED) "you pay back" else "you are paid back")
             .put("amount", toolMoney(amount, referenceCurrency(state, loan.account))).put("account", account.name).put("date", date.toString())
             .put("stillOwedBefore", toolMoney(outstanding, referenceCurrency(state, loan.account))), draft)
     }

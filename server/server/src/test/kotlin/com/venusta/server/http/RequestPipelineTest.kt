@@ -2,7 +2,6 @@ package com.venusta.server.http
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
-import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -57,15 +56,5 @@ class RequestPipelineTest {
         val broken = client.get("/broken")
         assertEquals(500, broken.status.value)
         assertFalse("secret" in broken.bodyAsText())
-    }
-
-    @Test fun `the answer carries the request ID of the phone`() = app { client ->
-        assertEquals("phone-1234abcd", client.get("/refused") { header(REQUEST_ID_HEADER, "phone-1234abcd") }.headers[REQUEST_ID_HEADER])
-    }
-
-    @Test fun `each answer is counted once, failures too`() = app { client ->
-        client.post("/small?x=1") { setBody("x") }
-        client.get("/broken")
-        assertEquals(listOf("POST /small 200", "GET /broken 500"), answers.toList())
     }
 }

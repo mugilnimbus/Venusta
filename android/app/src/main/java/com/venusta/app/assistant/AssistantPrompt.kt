@@ -10,7 +10,7 @@ import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.availableExpenseCategories
 import com.venusta.app.ledger.investmentSummaries
-import com.venusta.app.ledger.loanBalanceWithAccruedInterest
+import com.venusta.app.ledger.loanStanding
 import com.venusta.app.ledger.moneyInEach
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.nextLoanDue
@@ -70,10 +70,10 @@ object AssistantPrompt {
             else "${account.name} (${account.type.label.lowercase()}) ${held(balance)}"
         }
         val loans = state.loans.mapNotNull { loan ->
-            val outstanding = loanBalanceWithAccruedInterest(loan, state, today)
-            if (outstanding <= 0L) null else buildString {
-                append(if (loan.direction == LoanDirection.BORROWED) "owe ${loan.counterparty} " else "${loan.counterparty} owes ")
-                append(toolMoney(outstanding, referenceCurrency(state, loan.account)))
+            val standing = loanStanding(loan, state, today)
+            if (standing.owedMinor <= 0L) null else buildString {
+                append(if (standing.direction == LoanDirection.BORROWED) "owe ${loan.counterparty} " else "${loan.counterparty} owes ")
+                append(toolMoney(standing.owedMinor, referenceCurrency(state, loan.account)))
                 nextLoanDue(loan, state)?.let { append(", due ").append(it) }
             }
         }.listed(20, "loans") { it }

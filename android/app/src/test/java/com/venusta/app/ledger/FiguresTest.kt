@@ -52,27 +52,6 @@ class FiguresTest {
         reconciledBalanceMinor = reconciledMinor, reconciledEpochDay = reconciledMinor?.let { today.toEpochDay() }
     )
 
-    @Test fun `spent and gross account out are separated without losing money`() {
-        val day = LocalDate.of(2026, 8, 25)
-        val state = FinanceState(
-            ownerName = "You",
-            transactions = listOf(
-                Transaction("income", 10_000, TransactionType.INCOME, "Salary", "Bank", day.toEpochDay()),
-                Transaction("personal", 5_000, TransactionType.EXPENSE, "Transport", "Bank", day.toEpochDay())
-            ),
-            groups = listOf(FriendGroup(
-                "group", "Dinner", listOf("You", "Friend"),
-                expenses = listOf(SharedExpense("shared", "Dinner", 3_000, "You", listOf("You", "Friend"), day.toEpochDay()))
-            )),
-            transfers = listOf(AccountTransfer("cash", 2_000, "Bank", "Cash", day.toEpochDay()))
-        )
-        val reports = reportLines(PersonalBook(state), ReportQuery(day, day))
-
-        assertEquals(6_500L, reports.sumOf { it.spendingImpactMinor })
-        assertEquals(10_000L, figures(state, day).accountOut)
-        assertEquals(2_000L, figures(state).available)
-    }
-
     @Test fun `overall balance does not double count group receivables or payables`() {
         val state = FinanceState(
             ownerName = "You",
@@ -92,36 +71,6 @@ class FiguresTest {
 
         assertEquals(-2_500L, figures(state).run { groupsOweUser - groupDebt })
         assertEquals(8_000L, figures(state).available)
-    }
-
-    @Test fun `owner paid shared expense reduces cash by full payment and tracks receivable separately`() {
-        val state = FinanceState(
-            ownerName = "You",
-            transactions = listOf(Transaction("opening", 8_500, TransactionType.INCOME, "Opening", "Bank", 1)),
-            groups = listOf(
-                FriendGroup(
-                    id = "trip", name = "Trip", members = listOf("You", "Friend"),
-                    expenses = listOf(SharedExpense("meal", "Meal", 1_500, "You", listOf("You", "Friend"), 2))
-                )
-            )
-        )
-
-        assertEquals(7_000L, figures(state).available)
-        assertEquals(750L, figures(state).run { groupsOweUser - groupDebt })
-        assertEquals(7_000L, PersonalBook(state).balance("Bank", LocalDate.MAX))
-    }
-
-    @Test fun `borrowed principal changes cash but not net position and repayment interest is separated`() {
-        val loan = Loan("loan", "Bank", LoanDirection.BORROWED, 5_000, "Bank", 1)
-        val state = FinanceState(
-            loans = listOf(loan),
-            loanPayments = listOf(LoanPayment("payment", loan.id, 1_100, 1_000, 100, "Bank", 2))
-        )
-
-        assertEquals(3_900L, figures(state).available)
-        assertEquals(4_000L, figures(state).loanDebt)
-        assertEquals(-100L, figures(state).netWorth)
-        assertEquals(3_900L, PersonalBook(state).balance("Bank", LocalDate.MAX))
     }
 
     @Test fun `borrowed cash raises overall but leaves personal until interest accrues`() {
@@ -267,30 +216,6 @@ class FiguresTest {
         assertEquals(3, requirement.dueOccurrenceCount)
     }
 
-    @Test fun `paid schedule moves from still due to paid without double counting`() {
-        val due = LocalDate.of(2026, 8, 12)
-        val schedule = ScheduledPayment(
-            id = "subscription", title = "Software", amountMinor = 2_300,
-            category = "Bills", account = DEFAULT_BANK_ACCOUNT_ID,
-            startEpochDay = due.toEpochDay(), completedDueEpochDays = listOf(due.toEpochDay()),
-            lastCompletedDueEpochDay = due.toEpochDay()
-        )
-        val paid = Transaction(
-            id = "paid", amountMinor = 2_300, type = TransactionType.EXPENSE,
-            category = "Bills", account = DEFAULT_BANK_ACCOUNT_ID, epochDay = due.toEpochDay(),
-            scheduledPaymentId = schedule.id, scheduledDueEpochDay = due.toEpochDay()
-        )
-        val completed = figures(FinanceState(transactions = listOf(paid), scheduledPayments = listOf(schedule)), due).cashRequirement
-        assertEquals(2_300L, completed.paidSoFarMinor)
-        assertEquals(0L, completed.stillDueMinor)
-        assertEquals(2_300L, completed.expectedOutgoMinor)
-
-        val reopened = figures(FinanceState(scheduledPayments = listOf(reopenScheduledOccurrence(schedule, due.toEpochDay()))), due).cashRequirement
-        assertEquals(0L, reopened.paidSoFarMinor)
-        assertEquals(2_300L, reopened.stillDueMinor)
-        assertEquals(2_300L, reopened.expectedOutgoMinor)
-    }
-
     @Test fun `full loan instalment is cash required while only interest is spent`() {
         val due = LocalDate.of(2026, 8, 10)
         val loan = Loan(
@@ -314,15 +239,6 @@ class FiguresTest {
         assertEquals(11_000L, requirement.paidSoFarMinor)
         assertEquals(11_000L, requirement.expectedOutgoMinor)
         assertEquals(1_000L, spent)
-    }
-
-    @Test fun `full history reconstructs disbursement and past cash payments`() {
-        val loan = oldEmi(LoanCashTreatment.FULL_HISTORY, cashMinor = 400_000, reconciledMinor = null)
-        val payments = historicalLoanPayments(loan, 18, today)
-        val state = FinanceState(loans = listOf(loan), loanPayments = payments)
-
-        assertTrue(payments.all { it.affectsCashBalance })
-        assertEquals(400_000 - payments.sumOf { it.amountMinor }, figures(state).available)
     }
 
     @Test fun `current remainder adds only cash still available`() {

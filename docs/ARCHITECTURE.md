@@ -96,19 +96,21 @@ The tests have the same packages. Each test class checks one component. The test
 
 ## Test strategy
 
-| Level | What it covers | How to run | Needs |
-|---|---|---|---|
-| Android unit tests | One class for each component of the app: money rules, edits, reports, invoices, assistant, storage, sync | `uv run scripts/check.py --android` | JDK, Android SDK, Nimbus AI contract |
-| Android lint | Android API use, resources, accessibility warnings | Same command | Same |
-| Android integration tests | An edit through the encrypted database, a restart, the sync queue and a second phone; a chat message from the tool call to the card, Save and Undo | Same command | Same |
-| App update test | A database of every earlier version opens and keeps its rows; a released schema never changes | `uv run scripts/check.py --android` | Same |
-| Server unit tests | One class for each component of the server: limits, configuration, sync order and checks, wire format, chats, engine requests, dashboard access | `uv run scripts/check.py --server` | JDK 17 or Docker |
-| Server integration tests | Accounts, sync, groups, the dashboard, server AI with a stand-in engine, and server updates: real HTTP and a throwaway PostgreSQL. The server must accept [every kind of record](protocol/README.md#the-upload-file) that the app uploads | `uv run scripts/check.py --server` | Docker |
-| Version numbers | The app, the server and the changelog name the same version | `uv run scripts/check.py --docs` | Python through uv |
-| Documentation links | Every relative link in the Markdown files | `uv run scripts/check.py --docs` | Python through uv |
-| Assistant evaluation | Real model answers against a fixed ledger | `./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*'` with `VENUSTA_EVAL_URL` set | A running model endpoint |
-| Device tests | UI, assistant, invoice pipeline and sync on a phone | [Three commands](DEVELOPMENT.md#device-tests) | A phone with Venusta Dev |
-| Backup restore drill | The latest server backup restores into a throwaway database | `uv run scripts/venusta.py restore-drill` | The running server |
+A test is kept when it proves one of these: money is right, records are not lost, private data stays private, the app and the server understand each other, or an acceptance criterion of the [requirements](REQUIREMENTS.md). A test that only checks a wording, or that repeats another test, is removed.
+
+| Level | What it proves | Where | How to run | Needs |
+|---|---|---|---|---|
+| Component | One component keeps its rules. One class for each unit, with everything around it made up | `android/app/src/test`, in the package of the component; `server/server/src/test` | `uv run scripts/check.py --android` or `--server` | JDK, Android SDK, Nimbus AI contract; for the server, JDK 17 or Docker |
+| Integration, app | An edit goes through the encrypted database, a restart, the sync queue and a second phone. A chat message becomes a card, an entry and an Undo | `integration/` in the app tests | `uv run scripts/check.py --android` | Same |
+| Integration, server | Accounts, sync, groups, the dashboard, server AI and server updates, over real HTTP with a throwaway PostgreSQL | `integration/` in the server tests | `uv run scripts/check.py --server` | Docker |
+| Contract | The server accepts [every kind of record](protocol/README.md#the-upload-file) that the app uploads, and both read the same example files | `LedgerUploadTest`, `SyncContractTest` on both sides | Both commands above | Same |
+| App update | A database of every earlier version opens and keeps its rows; a released schema never changes | `DatabaseUpdateTest` | `uv run scripts/check.py --android` | Same |
+| End to end | A person's whole way through the installed app: daily use, the life of an account, and the assistant with real models | `endtoend/` in the phone tests | [Three commands](DEVELOPMENT.md#device-tests) | A phone with Venusta Dev; a dev server for accounts and server AI |
+| Phone parts | What only a phone has: its database engine, its currency list and its text recognition | `phone/` in the phone tests | Same | A phone with Venusta Dev |
+| Assistant evaluation | Real model answers against a fixed ledger | `eval/` in the app tests | `./gradlew :app:testDebugUnitTest --tests '*AssistantEvalTest*'` with `VENUSTA_EVAL_URL` set | A running model endpoint |
+| Backup restore drill | The latest server backup restores into a throwaway database | `scripts/venusta.py` | `uv run scripts/venusta.py restore-drill` | The running server |
+
+`uv run scripts/check.py --docs` checks that the app, the server and the changelog name the same version, and that every relative link works. Android lint runs with `--android`.
 
 - Run device tests only in Venusta Dev, never in the released app: they can write test data.
 - A passing build, a mock test or a model reply is not proof that a feature works on a real phone.

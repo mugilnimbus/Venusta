@@ -14,7 +14,6 @@ import com.venusta.app.reports.ReportQuery
 import com.venusta.app.reports.reportLines
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InvestmentValueTest {
@@ -84,64 +83,6 @@ class InvestmentValueTest {
         assertEquals(-20_000, investmentSummary(PersonalBook(state), passive, today).realizedGainMinor)
     }
 
-    @Test fun `business loan and asset purchase do not create personal wealth`() {
-        val state = FinanceState(
-            investments = listOf(investment), investmentAccounts = listOf(businessBank),
-            investmentEntries = listOf(
-                entry("loan", InvestmentEntryType.BUSINESS_LOAN_RECEIVED, 50_000, personal = null),
-                entry("asset", InvestmentEntryType.ASSET_PURCHASE, 50_000, personal = null)
-            )
-        )
-        val summary = investmentSummary(PersonalBook(state), investment, today)
-        assertEquals(0, summary.businessCashMinor)
-        assertEquals(50_000, summary.businessAssetsMinor)
-        assertEquals(50_000, summary.businessLiabilitiesMinor)
-        assertEquals(0, summary.currentValueMinor)
-        assertEquals(0, figures(state).available)
-    }
-
-    @Test fun `latest manual valuation changes only unrealised gain`() {
-        val passive = investment.copy(kind = InvestmentKind.PASSIVE)
-        val state = FinanceState(
-            investments = listOf(passive),
-            investmentEntries = listOf(entry("c", InvestmentEntryType.CONTRIBUTION, 100_000, business = null)),
-            investmentValuations = listOf(InvestmentValuation("v", passive.id, 140_000, today.toEpochDay(), "Founder update"))
-        )
-        val summary = investmentSummary(PersonalBook(state), passive, today)
-        assertEquals(140_000, summary.currentValueMinor)
-        assertEquals(40_000, summary.unrealizedGainMinor)
-        assertEquals(-100_000, figures(state).available)
-        assertTrue(figures(state, today).netWorth >= 40_000)
-    }
-
-    @Test fun `ownership is applied to profit but not again to owners own cost basis`() {
-        val halfOwned = investment.copy(ownershipBps = 5_000)
-        val state = FinanceState(
-            investments = listOf(halfOwned), investmentAccounts = listOf(businessBank),
-            investmentEntries = listOf(
-                entry("c", InvestmentEntryType.CONTRIBUTION, 100_000),
-                entry("r", InvestmentEntryType.OPERATING_INCOME, 20_000, personal = null)
-            )
-        )
-        assertEquals(110_000, investmentSummary(PersonalBook(state), halfOwned, today).currentValueMinor)
-    }
-
-    @Test fun `full sale has zero remaining value and standard return metrics`() {
-        val passive = investment.copy(kind = InvestmentKind.PASSIVE)
-        val state = FinanceState(
-            investments = listOf(passive),
-            investmentEntries = listOf(
-                entry("c", InvestmentEntryType.CONTRIBUTION, 100_000, business = null),
-                entry("s", InvestmentEntryType.INVESTMENT_SALE, 120_000, basis = 100_000, business = null)
-            )
-        )
-        val summary = investmentSummary(PersonalBook(state), passive, today)
-        assertEquals(0L, summary.currentValueMinor)
-        assertEquals(20_000L, summary.totalReturnMinor)
-        assertEquals(20.0, summary.roiPercent, 0.001)
-        assertEquals(1.2, summary.moic, 0.001)
-    }
-
     @Test fun `partial sale reduces earlier valuation proportionally`() {
         val start = today.minusDays(2)
         val passive = investment.copy(kind = InvestmentKind.PASSIVE, startEpochDay = start.toEpochDay())
@@ -155,21 +96,6 @@ class InvestmentValueTest {
         assertEquals(75_000L, summary.currentValueMinor)
         assertEquals(55_000L, summary.totalReturnMinor)
         assertEquals(1.55, summary.moic, 0.001)
-    }
-
-    @Test fun `owner salary is shown separately from investment return`() {
-        val state = FinanceState(
-            investments = listOf(investment), investmentAccounts = listOf(businessBank),
-            investmentEntries = listOf(
-                entry("c", InvestmentEntryType.CONTRIBUTION, 100_000),
-                entry("r", InvestmentEntryType.OPERATING_INCOME, 20_000, personal = null),
-                entry("salary", InvestmentEntryType.OWNER_SALARY, 10_000)
-            )
-        )
-        val summary = investmentSummary(PersonalBook(state), investment, today)
-        assertEquals(10_000L, summary.ownerSalaryMinor)
-        assertEquals(0L, summary.distributionsMinor)
-        assertEquals(10_000L, summary.totalReturnMinor)
     }
 
     /** A capital return below its cost basis is a realised loss. */

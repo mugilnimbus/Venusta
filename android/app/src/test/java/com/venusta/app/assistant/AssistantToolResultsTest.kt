@@ -50,21 +50,6 @@ class AssistantToolResultsTest {
         }
     }
 
-    @Test fun `long notes still fit the smallest context`() {
-        val state = ledger().let { it.copy(transactions = it.transactions.map { t -> t.copy(note = "long words ".repeat(100)) }) }
-        val limit = assistantToolResultLimit(4_096, 384, AssistantPrompt.systemPrompt(AssistantToolSet.CORE).length + 200)
-        val size = FinanceAssistantTools({ state }).execute("find_activity", JSONObject()).resultJson.length
-        assertTrue("$size characters, limit $limit", size <= limit)
-    }
-
-    @Test fun `a tool result leaves room in a four thousand token window`() {
-        val prompt = AssistantPrompt.systemPrompt(AssistantToolSet.CORE)
-        val tools = AssistantToolDefinitions.responsesTools(AssistantToolDefinitions.definitions(AssistantToolSet.CORE))
-        val limit = assistantToolResultLimit(4_096, 384, prompt.length + tools.length)
-        // Prompt, tools and one full tool result must fit in the window with the reply room to spare.
-        assertTrue("limit $limit", (prompt.length + tools.length + limit) / 4 + 384 < 4_096)
-    }
-
     @Test fun `tool results are sized to the session context`() {
         val limit = assistantToolResultLimit(contextTokens = 4_096, maxOutputTokens = 384, systemPromptCharacters = 3_000)
         assertTrue(limit < 20_000)

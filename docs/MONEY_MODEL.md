@@ -165,6 +165,11 @@ The user never needs past history. Every account can start from its balance toda
 | B repays 50 | Bank +50 · Loan to B −50 |
 | Card interest charged 15 | Card −15 · Interest paid +15 |
 | Card annual fee 50 | Card −50 · Bank fees +50 |
+| Loan fee 50 added to the loan | Loan −50 · Loan fees +50 |
+| Loan fee 50 paid from Bank | Bank −50 · Loan fees +50 |
+| Unpaid interest 50 that the lender adds to the loan | Loan −50 · Interest paid +50 |
+| Card debt of 2,000 becomes a loan | Card +2,000 · Loan −2,000 |
+| Give 30 more to a friend who already owes you | Bank −30 · Friend +30 |
 | Loan in INR repaid from a EUR account | As section 7: EUR Bank → Exchange → INR Loan |
 
 ## 10. Groups and investments as postings
@@ -218,7 +223,8 @@ Each figure exists once for each currency, with the home currency first (M-12). 
 |---|---|
 | Corrections | Edit and delete in place, not reversal entries (Q-02); every earlier version is kept (M-08) |
 | Checked months | The user can lock a month (M-14) |
-| Loan interest owed but not yet paid | Calculated for display; posted when paid (cash basis for interest) |
+| Loan interest owed but not yet paid | Calculated for display; posted when paid (cash basis for interest). If the lender adds it to the loan, it is posted on the due date |
+| Loans and friends | Each loan is its own account. All money with one friend in one currency is one running account ([ADR 0019](adr/0019-a-loan-is-three-choices.md)) |
 | Totals of money in several currencies | One total for each currency, without conversion |
 | Exchange rates | Only on an entry between two currencies, from its two real amounts. The app keeps no list of rates |
 | Group money owed | One counterparty account for each person in each group |

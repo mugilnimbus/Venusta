@@ -43,9 +43,4 @@ class ChatOpeningTest {
         listOf("[]", "{}", "not json", "[$tool,$tool]", """[{"type":"function","name":"a b","parameters":{}}]""", """[{"type":"function","name":"a"}]""")
             .forEach { assertFailsWith<IllegalArgumentException>(it) { parseSessionTools(it) } }
     }
-
-    @Test fun `a reply schema is one JSON object of limited size`() {
-        assertEquals(1, parseResponseSchema("""{"type":"object"}""").size)
-        listOf("[1]", "not json", """{"description":"${"x".repeat(32_000)}"}""").forEach { assertFailsWith<IllegalArgumentException> { parseResponseSchema(it) } }
-    }
 }

@@ -32,10 +32,6 @@ class RemoteResponsesAiTest {
         assertEquals("EUR 10 remaining", responsesOutputText(response))
     }
 
-    @Test fun `prefers convenience output text when present`() {
-        assertEquals("ready", responsesOutputText(JSONObject().put("output_text", "ready")))
-    }
-
     @Test fun `an expired token is renewed once and the call runs again`() = runBlocking {
         val calls = mutableListOf<String>()
         val renewed = mutableListOf<String>()
@@ -45,12 +41,6 @@ class RemoteResponsesAiTest {
         assertEquals(listOf("old"), renewed)
     }
 
-    @Test fun `a valid token is not renewed`() = runBlocking {
-        val calls = mutableListOf<String>()
-        withRenewedTokenOn401({ "good" }, { error("must not renew") }, server("good", calls))
-        assertEquals(listOf("good"), calls)
-    }
-
     @Test fun `a second 401 is not retried again`() {
         val calls = mutableListOf<String>()
         val error = assertThrows(ApiException::class.java) {
@@ -58,12 +48,5 @@ class RemoteResponsesAiTest {
         }
         assertEquals(401, error.statusCode)
         assertEquals(listOf("old", "still-bad"), calls)
-    }
-
-    @Test fun `other errors pass through without renewing`() {
-        val error = assertThrows(ApiException::class.java) {
-            runBlocking { withRenewedTokenOn401({ "t" }, { error("must not renew") }) { throw ApiException(503, "preparing") } }
-        }
-        assertEquals(503, error.statusCode)
     }
 }

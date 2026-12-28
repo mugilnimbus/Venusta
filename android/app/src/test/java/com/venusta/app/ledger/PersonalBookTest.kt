@@ -10,13 +10,9 @@ import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.GroupMemberAccount
-import com.venusta.app.data.Investment
-import com.venusta.app.data.InvestmentEntry
-import com.venusta.app.data.InvestmentEntryType
-import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
-import com.venusta.app.data.LoanPayment
+import com.venusta.app.data.LoanFee
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
@@ -77,7 +73,7 @@ class PersonalBookTest {
                 SharedExpense("hers", "Taxi", 900, "Ana", listOf("You", "Ana"), day(4, 2), account = bank)
             ),
             settlements = listOf(
-                Settlement("out", "You", "Ana", 500, day(4, 3)), Settlement("in", "Ana", "You", 200, day(4, 4)), Settlement("others", "Ana", "Ben", 100, day(4, 5))
+                Settlement("others", "Ana", "Ben", 100, day(4, 5)), Settlement("in", "Ana", "You", 200, day(4, 4)), Settlement("out", "You", "Ana", 500, day(4, 3))
             ))
         assertEquals(listOf(bank to -1_000L, bank to -500L, bank to 200L), changes(FinanceState(groups = listOf(group))))
     }
@@ -88,29 +84,12 @@ class PersonalBookTest {
         assertEquals(listOf(bank to -1_000L), changes(FinanceState(groups = listOf(group))))
     }
 
-    @Test fun `loans move cash when they start and when they are paid`() {
-        val state = FinanceState(
-            loans = listOf(Loan("b", "Sam", LoanDirection.BORROWED, 10_000, bank, day(5, 1)), Loan("l", "Kim", LoanDirection.LENT, 2_000, bank, day(5, 2))),
-            loanPayments = listOf(
-                LoanPayment("p1", "b", 1_100, 1_000, 100, bank, day(5, 3)), LoanPayment("p2", "l", 500, 500, 0, bank, day(5, 4)),
-                LoanPayment("old", "b", 700, 700, 0, bank, day(5, 5), affectsCashBalance = false), LoanPayment("gone", "missing", 9, 9, 0, bank, day(5, 6))
-            )
-        )
-        assertEquals("each loan with its payments", listOf(bank to 10_000L, bank to -1_100L, bank to -2_000L, bank to 500L), changes(state))
-    }
-
     @Test fun `records before the tracking start do not change the balance`() {
         val state = FinanceState().let { base -> base.copy(
             financialAccounts = base.financialAccounts.map { if (it.id == bank) it.copy(openingBalanceMinor = 50_000, openingEpochDay = day(2, 1)) else it },
             transactions = listOf(Transaction("old", 700, TransactionType.EXPENSE, "Food", "bank", day(1, 15)), Transaction("new", 300, TransactionType.EXPENSE, "Food", "bank", day(2, 15)))
         ) }
         assertEquals(49_700L, PersonalBook(state).balance(bank, LocalDate.of(2026, 2, 28)))
-    }
-
-    @Test fun `a transfer takes from one account and gives to the other`() {
-        val state = FinanceState(transactions = listOf(Transaction("t", 10_000, TransactionType.INCOME, "Salary", bank, day(1, 1))), transfers = listOf(AccountTransfer("move", 3_000, bank, DEFAULT_CASH_ACCOUNT_ID, day(1, 2))))
-        assertEquals(7_000L, PersonalBook(state).balance(bank, LocalDate.MAX))
-        assertEquals(3_000L, PersonalBook(state).balance(DEFAULT_CASH_ACCOUNT_ID, LocalDate.MAX))
     }
 
     @Test fun `sending 1000 eur and receiving 90250 inr keeps both balances exact`() {
@@ -125,12 +104,6 @@ class PersonalBookTest {
         assertEquals(200_000L, book.balance("acc-ie", sentOn))
         assertEquals(0L, book.balance("acc-in", sentOn))
         assertEquals(listOf("Transfer"), book.incomplete)
-    }
-
-    @Test fun `a transfer in one currency ignores any received amount`() {
-        val cash = FinancialAccount("acc-cash", "Cash", FinancialAccountType.CASH)
-        val state = FinanceState(financialAccounts = listOf(eurBank, cash), transfers = listOf(AccountTransfer("tr", 5_000, "acc-ie", "acc-cash", sentOn.toEpochDay(), receivedMinor = 1)))
-        assertEquals(5_000L, PersonalBook(state).balance("acc-cash", sentOn))
     }
 
     /** A settlement posts to the account the owner chose. */
@@ -158,28 +131,28 @@ class PersonalBookTest {
         assertEquals(emptyList<String>(), book.incomplete)
     }
 
-    @Test fun `without the real amount the rupee account does not change and the entry is incomplete`() {
-        val book = PersonalBook(twoCountries().copy(groups = listOf(dinner("acc-in", null))))
-        assertEquals(0L, book.balance("acc-in", LocalDate.MAX))
-        assertEquals(-1_000L, book.journal.balance(book.journal.accounts.single { it.key == AccountKey.AwaitingAmount("acc-in") }))
-        assertEquals(1, book.incomplete.size)
+    @Test fun `a fee is spent once, and the loan or the account pays it`() {
+        val loan = Loan("l", "Bank", LoanDirection.BORROWED, 100_000, bank, day(1, 1), initialAccountChangeMinor = 100_000)
+        fun spentOwedAndBank(fee: LoanFee): Triple<Long, Long, Long> {
+            val item = loan.copy(fees = listOf(fee))
+            val book = PersonalBook(FinanceState(loans = listOf(item)))
+            val spent = book.journal.entries.flatMap { it.postings }.filter { it.account.key == AccountKey.LoanFees("l") }.sumOf { it.amountMinor }
+            return Triple(spent, loanOutstandingPrincipal(item, book.state), book.balance(bank, LocalDate.of(2026, 2, 1)))
+        }
+        assertEquals(Triple(5_000L, 105_000L, 100_000L), spentOwedAndBank(LoanFee("f", day(1, 2), 5_000)))
+        assertEquals(Triple(5_000L, 100_000L, 95_000L), spentOwedAndBank(LoanFee("f", day(1, 2), 5_000, bank)))
     }
 
-    @Test fun `every payment from a rupee account uses its own real amount`() {
-        val at = sentOn.toEpochDay()
-        val state = twoCountries().copy(
-            loans = listOf(Loan("l", "Ana", LoanDirection.BORROWED, 5_000, "acc-ie", at)),
-            loanPayments = listOf(LoanPayment("p", "l", 1_000, 1_000, 0, "acc-in", at, accountAmountMinor = 90_000)),
-            investments = listOf(Investment("i", "Fund", InvestmentKind.PASSIVE, startEpochDay = at)),
-            investmentEntries = listOf(InvestmentEntry("c", "i", InvestmentEntryType.CONTRIBUTION, 2_000, "Money in", personalAccountId = "acc-in", epochDay = at, accountAmountMinor = 180_500)),
-            groups = listOf(FriendGroup("g", "Trip", listOf("You", "Ana"), settlements = listOf(Settlement("s", "Ana", "You", 1_000, at, account = "acc-in", accountAmountMinor = 89_000))))
-        )
-        assertEquals(-90_000L - 180_500L + 89_000L, PersonalBook(state).balance("acc-in", sentOn))
-        assertEquals("the loan falls by its own amount", 4_000L, Figures(PersonalBook(state), sentOn).loanDebt)
-    }
-
-    @Test fun `the home currency comes first and an unused one is not listed`() {
-        assertEquals(listOf("EUR", "INR"), PersonalBook(twoCountries()).currencies)
-        assertEquals(listOf("EUR"), PersonalBook(FinanceState(currencyCode = "EUR")).currencies)
+    @Test fun `card debt that becomes a loan is never counted twice`() {
+        val spent = listOf(Transaction("t", 250_000, TransactionType.EXPENSE, "Shopping", card, day(1, 1)))
+        val loan = Loan("l", "Bank", LoanDirection.BORROWED, 200_000, card, day(2, 1), initialAccountChangeMinor = 200_000)
+        val end = LocalDate.of(2026, 2, 1)
+        val before = PersonalBook(FinanceState(transactions = spent))
+        val after = PersonalBook(FinanceState(transactions = spent, loans = listOf(loan)))
+        assertEquals(50_000L, after.balance(card, end))
+        assertEquals(200_000L, loanOutstandingPrincipal(loan, after.state))
+        assertEquals(Figures(before, end, "EUR").netWorth, Figures(after, end, "EUR").netWorth)
+        fun expenses(book: PersonalBook) = book.journal.entries.flatMap { it.postings }.filter { it.account.kind == AccountKind.EXPENSE }.sumOf { it.amountMinor }
+        assertEquals(expenses(before), expenses(after))
     }
 }

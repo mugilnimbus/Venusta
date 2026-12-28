@@ -122,16 +122,60 @@ Tap the microphone in the message bar. Your words appear in the bar as you speak
 
 Every card for a new or changed record has **Edit**: entries, transfers, loans, loan payments, scheduled payments, investment entries, shared expenses, settlements and budgets. It opens the record's normal editor with the values the assistant proposed. Save there to save your version instead; the card closes and the chat offers Undo. A delete card has only **Delete** and **Cancel**.
 
-## Borrowing, lending, and repayment
+## Loans and friends
 
-Choose **Borrow or lend money**, then select:
+Each loan is its own account, with a balance and a list of entries. Tap a loan on Home to open it. Borrowed money is never income, and lent money is never spending. Only interest and fees are.
 
-- **I borrowed** for money received from a friend, lender, or bank. The selected account rises and an equal liability is created. It is not income.
-- **I lent** for money sent to another person or organisation. The selected account falls and an equal receivable is created. It is not spending.
+### Kinds of loans
 
-Choose a one-time, custom, stable monthly, or EMI plan. Interest can be entered as a known rate, derived from principal + contractual monthly payment + term, or marked variable using the lender's current rate as an estimate. The derived path shows the implied nominal annual rate, total repayment, and finance cost before Save. EMI still keeps the lender's editable contractual payment authoritative. When recording each real payment, enter the exact total, principal part, and interest part from the statement.
+| Choose | Venusta fills in | You enter |
+|---|---|---|
+| Friend or family | One running account, no dates, no interest | Name, amount, and who gave the money |
+| Pay back once | One payment without interest | Name, amount, due date |
+| Personal loan | EMI, 36 months | Lender, amount, rate |
+| Car loan | EMI, 60 months; the money goes to the seller | Lender, financed amount, down payment, rate |
+| Mortgage | EMI, 300 months; rate changes | Lender, financed amount, down payment, rate |
+| Credit card debt | Fixed monthly payment; unpaid interest is added | Card, amount, rate, monthly payment |
+| Buy now, pay later | 3 equal parts without interest | Shop and amount |
+| Other | Nothing | Everything |
 
-Choose the first due date or add individual dates/amounts for a custom plan, then select a one- or three-day reminder. For a historical monthly/EMI loan, Venusta counts how many instalments were due by today and pre-fills that number, but the user must confirm or correct how many were actually paid. Due never means paid automatically.
+An EMI is an equal monthly payment that holds interest and principal, the part that pays the loan back. Take the rate and the months from your contract. You can change every choice.
+
+### One account for each friend
+
+- Money you give a friend, and money they give you, goes on one account. It shows who owes whom.
+- A friend can pay back more than they owe. Then you owe them the rest.
+- A loan with a due date or interest is a separate account, also with the same friend.
+- Shared expenses stay in **Groups**.
+
+### Repayment
+
+| Plan | What you pay |
+|---|---|
+| One-time repayment | Everything on one date |
+| Custom repayments | Your own dates and amounts |
+| Stable monthly repayment | A fixed amount until the loan is repaid |
+| EMI with interest | The same amount every month |
+| Equal principal each month | The same part of the loan every month, and less interest each time |
+| Interest only, loan at the end | Only interest, and the whole loan at the end |
+| EMI with a large last payment | A smaller EMI, and an agreed amount at the end |
+
+- Leave **Monthly payment** empty and Venusta calculates it, or enter the amount from your contract.
+- The form shows the number of payments, the last payment and the total interest before you save.
+- A payment pays the interest first, and then the loan. Correct the two parts if your statement differs.
+- For an older loan, Venusta counts the instalments that were due by today. Confirm or correct how many were really paid.
+
+### More options
+
+| Option | Use it when |
+|---|---|
+| Interest on the first amount (flat rate) | The lender charges the same interest every month, whatever you still owe |
+| Days | The contract names 365 days, 360 days, or equal months (30/360) |
+| Unpaid interest | The lender adds missed interest to the loan |
+| Rate change | The rate changes on a date. Enter the new payment, or let Venusta calculate it |
+| Fee | The lender charges a fee, on the loan or from an account |
+
+### Older loans and purchases
 
 Historical loan setup separates the liability from cash using three choices:
 

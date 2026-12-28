@@ -3,6 +3,8 @@ package com.venusta.app.assistant
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.accountName
 import com.venusta.app.ledger.CycleCashRequirement
 import com.venusta.app.ledger.Figures
@@ -13,8 +15,7 @@ import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.expectedLoanPayment
 import com.venusta.app.ledger.investmentSummaries
 import com.venusta.app.ledger.loanAccruedInterest
-import com.venusta.app.ledger.loanBalanceWithAccruedInterest
-import com.venusta.app.ledger.loanOutstandingPrincipal
+import com.venusta.app.ledger.loanStanding
 import com.venusta.app.ledger.moneyInEach
 import com.venusta.app.ledger.nextLoanDue
 import com.venusta.app.ledger.nextScheduledDue
@@ -164,17 +165,18 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
             val next = nextLoanDue(loan, state)
             val currency = referenceCurrency(state, loan.account)
             // Small models turn BORROWED around, so the direction is also a sentence that they can copy.
-            val owed = toolMoney(loanBalanceWithAccruedInterest(loan, state, today), currency)
-            val summary = (if (loan.direction == LoanDirection.BORROWED) "The user borrowed from ${loan.counterparty}. The user owes ${loan.counterparty} $owed."
+            val standing = loanStanding(loan, state, today)
+            val owed = toolMoney(standing.owedMinor, currency)
+            val summary = (if (standing.direction == LoanDirection.BORROWED) "The user borrowed from ${loan.counterparty}. The user owes ${loan.counterparty} $owed."
                 else "The user lent to ${loan.counterparty}. ${loan.counterparty} owes the user $owed.") +
                 next?.let { " ${if (loan.direction == LoanDirection.BORROWED) "The user" else loan.counterparty} pays next on $it." }.orEmpty()
-            JSONObject().put("ref", "loan:${loan.id}").put("summary", summary).put("counterparty", loan.counterparty).put("direction", loan.direction.name)
+            JSONObject().put("ref", "loan:${loan.id}").put("summary", summary).put("counterparty", loan.counterparty).put("direction", standing.direction.name)
                 .putNote(loan.note)
                 .put("purpose", loan.purpose.name).put("planType", loan.planType.name).put("account", state.accountName(loan.account))
                 .put("principal", toolMoney(loan.principalMinor, currency))
-                .put("outstandingPrincipal", toolMoney(loanOutstandingPrincipal(loan, state, today), currency))
+                .put("outstandingPrincipal", toolMoney(standing.owedMinor - loanAccruedInterest(loan, state, today), currency))
                 .put("accruedInterest", toolMoney(loanAccruedInterest(loan, state, today), currency))
-                .put("totalOutstanding", toolMoney(loanBalanceWithAccruedInterest(loan, state, today), currency))
+                .put("totalOutstanding", owed)
                 .put("annualInterestBps", loan.annualInterestBps).put("start", LocalDate.ofEpochDay(loan.startEpochDay).toString())
                 .put("nextDue", next?.toString()).put("nextExpectedAmount", next?.let { toolMoney(expectedLoanPayment(loan, state, it), currency) })
                 .put("payments", JSONArray(payments.take(10).map { payment ->
@@ -182,6 +184,7 @@ internal class AssistantLookupTools(private val state: FinanceState, private val
                         .put("total", toolMoney(payment.amountMinor, currency))
                         .put("principal", toolMoney(payment.principalMinor, currency))
                         .put("interest", toolMoney(payment.interestMinor, currency)).put("affectsCash", payment.affectsCashBalance)
+                        .also { if (loan.planType == LoanPlanType.OPEN) it.put("moneyWent", if ((payment.kind == LoanEntryKind.ADVANCE) == (loan.direction == LoanDirection.LENT)) "to ${loan.counterparty}" else "to the user") }
                 }))
         }
         return JSONObject().put("asOf", today.toString()).put("currency", state.currencyCode).put("count", loans.size).put("returnedCount", items.size).put("loans", JSONArray(items))

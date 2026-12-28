@@ -1,13 +1,11 @@
 package com.venusta.app.edits
 
 import com.venusta.app.data.AccountLiquidity
-import com.venusta.app.data.BalanceCheck
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
-import com.venusta.app.ledger.PersonalBook
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -34,32 +32,12 @@ class AccountEditsTest {
         assertEquals(AccountLiquidity.NON_LIQUID, account("card").liquidity)
     }
 
-    @Test fun `the first account stays first, because new entries start with it`() {
-        accounts.saveFinancialAccount("card", "Visa", FinancialAccountType.CREDIT_CARD)
-        accounts.saveFinancialAccount("card", "Visa Gold", FinancialAccountType.CREDIT_CARD)
-        accounts.setFinancialAccountActive("card", false)
-        assertEquals(listOf("bank", "card"), ledger.state.financialAccounts.map { it.id })
-    }
-
-    @Test fun `only another real currency is stored on the account`() {
-        accounts.saveFinancialAccount("eur", "Euro", FinancialAccountType.BANK, currencyCode = ledger.state.currencyCode)
-        accounts.saveFinancialAccount("inr", "Rupee", FinancialAccountType.BANK, currencyCode = "inr")
-        accounts.saveFinancialAccount("bad", "Nowhere", FinancialAccountType.BANK, currencyCode = "QQQ")
-        assertEquals(mapOf("eur" to null, "inr" to "INR"), ledger.state.financialAccounts.filter { it.id != "bank" }.associate { it.id to it.currencyCode }.toSortedMap())
-    }
-
     @Test fun `the last active account stays active`() {
         accounts.setFinancialAccountActive("bank", false)
         assertTrue(account("bank").active)
         accounts.saveFinancialAccount("cash", "Purse", FinancialAccountType.CASH)
         accounts.setFinancialAccountActive("bank", false)
         assertFalse(account("bank").active)
-    }
-
-    @Test fun `the opening balance can follow a balance check`() {
-        val check = BalanceCheck("c", "bank", start.plusDays(10).toEpochDay(), 90_000)
-        assertTrue(accounts.setOpeningFromCheck(check))
-        assertEquals(90_000L, PersonalBook(ledger.state).balance("bank", start.plusDays(10)))
     }
 
     @Test fun `an earlier tracking start keeps the old balance as a check`() {

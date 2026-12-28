@@ -74,6 +74,8 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("test-fixtures"))
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    // The form tests open real screens on the computer, with the texts of the app.
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 kotlin {
@@ -91,6 +93,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
+    testImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.0")
@@ -125,6 +128,9 @@ dependencies {
     testImplementation("com.nimbus.mobile:nimbus-ai-sdk-testing:2.0.0-beta.3")
     // Runs Room on the JVM in unit tests (in-memory SQLite); supports SDK 35 and 36.
     testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

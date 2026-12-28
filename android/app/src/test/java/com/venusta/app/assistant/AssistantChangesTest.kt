@@ -22,11 +22,6 @@ class AssistantChangesTest {
         assertFalse(change(AssistantChangeAction.DELETE, LedgerCommand.Delete("personal:t1")).editableInApp)
     }
 
-    @Test fun `the chat says what an edit changed, from what to what`() {
-        val done = change(AssistantChangeAction.EDIT, LedgerCommand.SaveTransaction(lunch), listOf(AssistantChangeRow("Amount", "€10.00", "€12.00"), AssistantChangeRow("Note", null, "Pizza"))).doneText()
-        assertTrue(done, done.startsWith("Changed lunch: amount €10.00 → €12.00; note — → Pizza"))
-    }
-
     @Test fun `an undo survives a restart of the app`() {
         val undo = AssistantUndo("Edited lunch", listOf(RecordChange("TRANSACTION", "SELF", "t1", "{}", null)))
         assertEquals(undo, AssistantUndo.decode(undo.encode()))

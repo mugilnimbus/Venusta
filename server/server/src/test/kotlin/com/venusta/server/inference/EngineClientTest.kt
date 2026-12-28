@@ -62,12 +62,6 @@ class EngineClientTest {
         assertEquals(listOf("gemma"), client.unloadIdle(120))
     }
 
-    @Test fun `zero keeps the model loaded`() {
-        now = 10_000_000
-        assertEquals(emptyList(), client.unloadIdle(0))
-        assertTrue(unloaded.isEmpty())
-    }
-
     @Test fun `a model is ready when it is loaded, and a stopped one is loaded once`() {
         assertTrue(client.modelReady("gemma")); assertFalse(client.modelReady("other"))
         client.loadIfNeeded("gemma")

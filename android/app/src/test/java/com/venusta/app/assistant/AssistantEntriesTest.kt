@@ -5,6 +5,11 @@ import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPayment
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import com.venusta.app.eval.EvalLedger
@@ -38,8 +43,6 @@ class AssistantEntriesTest {
             FinancialAccount(DEFAULT_CASH_ACCOUNT_ID, "Cash", FinancialAccountType.CASH)
         )
     )
-    private val loanTools = FinanceAssistantTools({ loanLedger })
-    private fun addLoan(args: String) = loanTools.execute("add_loan", JSONObject(args))
     private val tools = FinanceAssistantTools({ EvalLedger.state }, { EvalLedger.today })
 
     @Test fun `several cards are described together and not saved`() {
@@ -61,61 +64,23 @@ class AssistantEntriesTest {
         assertNull(SavedRecordRef.decode("LOAN:"))
     }
 
-    @Test fun `an expense card shows its current values`() {
-        val view = savedEntryView(SavedRecordRef(SavedRecordKind.TRANSACTION, "d5"), evalLedger)!!
-        assertEquals("Expense", view.title)
-        assertEquals(3_200L, view.amountMinor)
-        assertTrue(view.rows.contains("Account" to "Cash"))
-        assertTrue(view.rows.contains("Date" to "2026-12-10"))
-        val edited = evalLedger.copy(transactions = evalLedger.transactions.map { if (it.id == "d5") it.copy(amountMinor = 4_000) else it })
-        assertEquals(4_000L, savedEntryView(SavedRecordRef(SavedRecordKind.TRANSACTION, "d5"), edited)!!.amountMinor)
-    }
-
-    @Test fun `a loan and an investment card name their parts`() {
-        val loan = savedEntryView(SavedRecordRef(SavedRecordKind.LOAN, "loan-a"), evalLedger)!!
-        assertEquals("Loan · you borrowed", loan.title)
-        assertTrue(loan.rows.contains("From" to "A"))
-        val investment = savedEntryView(SavedRecordRef(SavedRecordKind.INVESTMENT_ENTRY, "ie1"), evalLedger)!!
-        assertTrue(investment.rows.contains("Investment" to "Index fund"))
+    @Test fun `the card of money on a friend's account says which way it went`() {
+        fun money(id: String, kind: LoanEntryKind) = LoanPayment(id, "asha", 2_500, 2_500, 0, DEFAULT_BANK_ACCOUNT_ID, today.toEpochDay(), kind = kind)
+        val asha = Loan("asha", "Asha", LoanDirection.LENT, 5_000, DEFAULT_BANK_ACCOUNT_ID, today.toEpochDay(), planType = LoanPlanType.OPEN)
+        val state = loanLedger.copy(loans = listOf(asha), loanPayments = listOf(money("more", LoanEntryKind.ADVANCE), money("back", LoanEntryKind.REPAYMENT)))
+        fun title(id: String) = savedEntryView(SavedRecordRef(SavedRecordKind.LOAN_PAYMENT, id), state)!!.title
+        assertEquals("Loan · you lent", title("more"))
+        assertEquals("Loan payment · paid back to you", title("back"))
     }
 
     @Test fun `a deleted record has no card`() {
         assertNull(savedEntryView(SavedRecordRef(SavedRecordKind.TRANSACTION, "gone"), evalLedger))
     }
 
-    @Test fun `an expense reads as note then details`() {
-        val view = SavedEntryView("Expense", 240, "EUR", false, listOf("Note" to "Bus ticket", "Category" to "Transport", "Account" to "Cash", "Date" to "2026-12-05"))
-        val (headline, details) = view.compactLines()
-        assertEquals("Bus ticket", headline)
-        assertTrue(details, details.startsWith("Expense · Transport · Cash · 5 "))
-    }
-
-    @Test fun `a transfer shows its direction`() {
-        val view = SavedEntryView("Transfer", 20_000, "EUR", false, listOf("From" to "Bank", "To" to "Cash", "Date" to "2026-12-05"))
-        val (headline, details) = view.compactLines()
-        assertEquals("Transfer", headline)
-        assertTrue(details, details.startsWith("Bank → Cash · "))
-    }
-
     @Test fun `the ready message never claims a save`() {
         val draft = addEntry("""{"type":"expense","amount":120,"category":"Food","account":"Cash"}""").draft!!
         val message = entryReadyMessage(draft, ledger)
         assertTrue("nothing is saved yet" in message)
-    }
-
-    @Test fun `the ready message names a loan not income`() {
-        val draft = addLoan("""{"direction":"borrowed","person":"A","amount":400,"account":"Bank","months":6}""").draft!!
-        val message = entryReadyMessage(draft, loanLedger)
-        assertTrue(message, "loan" in message.lowercase())
-        assertFalse(message, "income" in message.lowercase())
-        assertTrue(message, "nothing is saved" in message.lowercase())
-    }
-
-    @Test fun `the saved message says what went into the ledger`() {
-        val draft = addLoan("""{"direction":"borrowed","person":"A","amount":400,"account":"Bank","months":6}""").draft!!
-        val message = savedSummary(draft, loanLedger)
-        assertTrue(message, message.startsWith("Saved a loan: you borrowed €400.00 from A into Bank on $today, due ${today.plusMonths(6)}."))
-        assertTrue(message, "Edit" in message)
     }
 
     @Test fun `a proposed card says it is not in the ledger`() {

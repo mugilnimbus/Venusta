@@ -1,5 +1,7 @@
-package com.venusta.app
+package com.venusta.app.endtoend
 
+import com.venusta.app.FinanceViewModel
+import com.venusta.app.MainActivity
 import android.view.WindowManager
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -27,7 +29,7 @@ import org.junit.Test
  *
  * Arguments: `invite` is a dev server invite code for two new accounts; `username` and `password` sign in the usual test account at the end.
  */
-class AccountLifeDeviceTest {
+class AccountJourneyTest {
     @get:Rule val screen = ActivityScenarioRule(MainActivity::class.java)
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val arguments = InstrumentationRegistry.getArguments()

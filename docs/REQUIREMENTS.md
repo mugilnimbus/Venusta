@@ -45,7 +45,7 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | US-019 | As a phone user, I want to use a model on my own server, so that a small phone can use a larger model | R-04 | Could | 1.0.0 |
 | US-020 | As a user, I want to delete my account, with 90 days in Trash first, so that I can change my mind | R-61, S-10 | Must | 1.0.0 |
 | US-021 | As a friend with my own server or no server, I want to join a group on another person's server, so that we share expenses while my own records stay with me | R-104, R-07, ADR 0011 | Must | Unreleased |
-| US-022 | As a phone user, I want to add a loan the way my lender calculates it, so that the plan and the balance match my contract | R-105 to R-111, ADR 0019 | Must | Next |
+| US-022 | As a phone user, I want to add a loan the way my lender calculates it, so that the plan and the balance match my contract | R-105 to R-112, ADR 0019 | Must | Unreleased |
 
 ## Acceptance criteria
 
@@ -54,17 +54,17 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AC-001.1 | US-001 | Any amount | It is stored | It is a whole number of hundredths and sums never round (`ledger/MoneyTest.kt`: amounts are read and written exactly) |
 | AC-001.2 | US-001 | An amount with three decimals | The user types it | The field refuses it (`ledger/MoneyTest.kt`: entered amounts reject more than two decimals) |
 | AC-001.3 | US-001 | No network | The user saves an entry | It is saved on the phone and queued for sync (`FinanceRepository.kt` update; no test of the offline case) |
-| AC-002.1 | US-002 | Two accounts | Money moves between them | Both balances change and Overall does not (`ledger/FiguresTest.kt`: account transfer moves balances without changing overall balance; `ledger/FinanceSummaryTest.kt`: a transfer shows the moved amount but adds nothing) |
+| AC-002.1 | US-002 | Two accounts | Money moves between them | Both balances change and Overall does not (`ledger/FiguresTest.kt`: account transfer moves balances without changing overall balance) |
 | AC-002.2 | US-002 | An opening balance and a credit card | Totals are calculated | Cash and net worth stay separate (`ledger/FiguresTest.kt`: opening balances and credit cards produce cash and net worth separately) |
 | AC-003.1 | US-003 | A cycle that starts on day 25 | Today is the 10th | The cycle began on the 25th of last month (`ledger/PaymentScheduleTest.kt`: custom monthly cycle uses previous month before reset day) |
 | AC-004.1 | US-004 | Borrowed cash | It is spent | The debt counts once in Personal (`ledger/FiguresTest.kt`: spending borrowed cash counts the debt once) |
 | AC-004.2 | US-004 | Cash lent to a friend | Totals are calculated | Personal does not change (`ledger/FiguresTest.kt`: lending cash leaves personal unchanged) |
-| AC-004.3 | US-004 | A loan instalment | It is paid | The full instalment is cash out and only interest is Spent (`ledger/PaymentScheduleTest.kt`: full loan instalment is cash required while only interest is spent) |
+| AC-004.3 | US-004 | A loan instalment | It is paid | The full instalment is cash out and only interest is Spent (`ledger/FiguresTest.kt`: full loan instalment is cash required while only interest is spent) |
 | AC-005.1 | US-005 | A paid schedule | Its expense is deleted | The same occurrence is due again (`ledger/PaymentScheduleTest.kt`: reopening paid schedule returns exact occurrence) |
 | AC-005.2 | US-005 | A schedule with paid months | Its start date moves | Paid months stay paid (`ledger/PaymentScheduleTest.kt`: moving the start date keeps paid months paid) |
 | AC-006.1 | US-006 | A capital contribution | It is saved | Cash goes down and it is not spending or income (`ledger/InvestmentValueTest.kt`: contribution moves cash but is not spending or income) |
 | AC-006.2 | US-006 | A capital return below cost | It is saved | The loss shows (`ledger/InvestmentValueTest.kt`: capital return below basis reports the loss) |
-| AC-007.1 | US-007 | A filtered report | It is exported | The CSV has exactly the shown lines (`reports/ReportEngineTest.kt`: scoped csv contains only displayed group and escapes notes; category filter applies to displayed lines and csv source) |
+| AC-007.1 | US-007 | A filtered report | It is exported | The CSV has exactly the shown lines (`reports/ReportEngineTest.kt`: scoped csv contains only displayed group and escapes notes) |
 | AC-007.2 | US-007 | A loan payment | Both views are shown | Cash flow has the full payment and Economic only the interest (`reports/ReportEngineTest.kt`: cash flow includes full loan payment while economic report includes only interest) |
 | AC-008.1 | US-008 | A group of three | An expense is split equally | Debts add up and no cent is lost (`ledger/GroupBookTest.kt`: an equal split gives the payer what the others owe; cents that do not divide go to the first names in the alphabet) |
 | AC-008.2 | US-008 | A settlement | It is saved | It posts to the chosen account (`ledger/PersonalBookTest.kt`: settlement posts to the chosen owned account) |
@@ -99,21 +99,22 @@ A criterion cites the test that proves it. "No test" means the behavior is in th
 | AC-021.1 | US-021 | A group invitation from another server | The friend scans it | A group guest account is made there and joined to that group in one step; a wrong code leaves no account (`guest_scenario` real run; no automated test) |
 | AC-021.2 | US-021 | A group guest | It pushes a personal record, creates a group, invites a user, or opens server AI | Each is refused with GROUP_GUEST (`server:integration/GroupFlowTest.kt`: a guest from another server uses only the group; real run) |
 | AC-021.3 | US-021 | A phone with its own server and a group server | It syncs | Personal records and own groups go only to its own server; the other group goes only to the group server (`sync/GroupServersTest.kt`) |
-| AC-022.1 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, EMI | The plan is shown | Planned: The payment is 860.66 and the interest is 327.96 in total. The last payment is 860.70 and leaves 0.00 |
-| AC-022.2 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, equal principal | The plan is shown | Planned: The first payment is 883.33, the last one is 837.54, and the interest is 325.00 in total |
-| AC-022.3 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, interest-only | The plan is shown | Planned: 11 payments of 50.00, then 10,050.00 |
-| AC-022.4 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, a balloon of 4,000.00 | The plan is shown | Planned: The payment is 536.40. The last date also has the balloon, 4,536.39 together. The interest is 436.79 in total |
-| AC-022.5 | US-022 | 10,000.00 at a flat rate of 6 percent for 12 months | The plan is shown | Planned: The payment is 883.33 and the interest is 600.00 in total. The last payment takes the rounding, 883.37 |
-| AC-022.6 | US-022 | 10,000.00 at 6 percent from 1 January to 1 February | The interest is calculated | Planned: 50.00 with equal months, 50.96 with real days / 365, 51.67 with real days / 360 |
-| AC-022.7 | US-022 | The EMI loan above, and 9 percent from month 7 | The plan is shown | Planned: The payment is 868.15 from month 7, and the last date stays |
-| AC-022.8 | US-022 | 10,000.00 at 6 percent, no payment for two months | Unpaid interest is added to the loan | Planned: 10,100.25 is owed. When it is kept apart, 10,100.00 is owed |
-| AC-022.9 | US-022 | 10,000.00 and 50.00 interest owed | The user records 200.00, in the form or through the assistant | Planned: 50.00 is interest and 150.00 is principal, and 9,850.00 is owed |
-| AC-022.10 | US-022 | A fee of 50.00 | It is added to the loan, or paid from an account | Planned: The loan or the account changes by 50.00, and Spent grows by 50.00 once |
-| AC-022.11 | US-022 | Generated loans of every kind that exists today | The old and the new calculation run | Planned: Every balance, next payment, reminder and Home figure is the same |
-| AC-022.12 | US-022 | A loan with a new choice | It syncs to a second phone and is restored from a backup | Planned: Every choice, rate change and fee is the same |
-| AC-022.13 | US-022 | Each of the six presets | The user picks it and enters the amount, the rate and the lender | Planned: the loan can be saved without **More options**, with the choices of ADR 0019. Credit card debt also needs the monthly payment |
-| AC-022.14 | US-022 | A card that owes 2,500.00 | 2,000.00 of it becomes a loan | Planned: the card owes 500.00, the loan owes 2,000.00, and Personal and Spent do not change |
-| AC-022.15 | US-022 | A monthly payment that does not cover the interest | The user saves the loan | Planned: it is refused, with the smallest payment that works |
+| AC-022.1 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, EMI | The plan is shown | The payment is 860.66 and the interest is 327.96 in total. The last payment is 860.70 and leaves 0.00 (`ledger/LoanPlanTest.kt`: an EMI is the same every month and repays the whole loan) |
+| AC-022.2 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, equal principal | The plan is shown | The first payment is 883.33, the last one is 837.54, and the interest is 325.00 in total (`ledger/LoanPlanTest.kt`: equal principal starts higher and falls) |
+| AC-022.3 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, interest-only | The plan is shown | 11 payments of 50.00, then 10,050.00 (`ledger/LoanPlanTest.kt`: interest-only pays the loan back at the end) |
+| AC-022.4 | US-022 | 10,000.00 at 6 percent for 12 months, equal months, a balloon of 4,000.00 | The plan is shown | The payment is 536.40. The last date also has the balloon, 4,536.39 together. The interest is 436.79 in total (`ledger/LoanPlanTest.kt`: a balloon leaves the agreed amount for the last date) |
+| AC-022.5 | US-022 | 10,000.00 at a flat rate of 6 percent for 12 months | The plan is shown | The payment is 883.33 and the interest is 600.00 in total. The last payment takes the rounding, 883.37 (`ledger/LoanPlanTest.kt`: a flat rate counts interest on the first amount) |
+| AC-022.6 | US-022 | 10,000.00 at 6 percent from 1 January to 1 February | The interest is calculated | 50.00 with equal months, 50.96 with real days / 365, 51.67 with real days / 360 (`ledger/LoanBalanceTest.kt`: the day count decides the interest of a month) |
+| AC-022.7 | US-022 | The EMI loan above, and 9 percent from month 7 | The plan is shown | The payment is 868.15 from month 7, and the last date stays (`ledger/LoanPlanTest.kt`: a new rate changes the payment and keeps the last date) |
+| AC-022.8 | US-022 | 10,000.00 at 6 percent, no payment for two months | Unpaid interest is added to the loan | 10,100.25 is owed. When it is kept apart, 10,100.00 is owed (`ledger/LoanBalanceTest.kt`: unpaid interest is kept apart or becomes part of the loan) |
+| AC-022.9 | US-022 | 10,000.00 and 50.00 interest owed | The user records 200.00, in the form or through the assistant | 50.00 is interest and 150.00 is principal, and 9,850.00 is owed (`ledger/LoanPlanTest.kt`: a payment covers the interest first) |
+| AC-022.10 | US-022 | A fee of 50.00 | It is added to the loan, or paid from an account | The loan or the account changes by 50.00, and Spent grows by 50.00 once (`ledger/PersonalBookTest.kt`: a fee is spent once, and the loan or the account pays it) |
+| AC-022.11 | US-022 | Generated loans of every kind that exists today | The old and the new calculation run | Every balance, next payment, reminder and Home figure is the same (compared on 4,000 generated loans before the old rules were deleted; [ADR 0019](adr/0019-a-loan-is-three-choices.md) names the one difference) |
+| AC-022.12 | US-022 | A loan with a new choice | It syncs to a second phone and is restored from a backup | Every choice, rate change and fee is the same (`integration/LedgerFlowTest.kt`: another phone receives every kind of record; a backup restores the ledger on a new phone) |
+| AC-022.13 | US-022 | Each preset | The user picks it and enters the amount, the rate and the lender | The loan can be saved without **More options**, with the choices of ADR 0019. Credit card debt also needs the monthly payment (`ui/entry/LoanFormTest.kt`: each kind of loan needs only the amount, the lender and the rate) |
+| AC-022.14 | US-022 | A card that owes 2,500.00 | 2,000.00 of it becomes a loan | The card owes 500.00, the loan owes 2,000.00, and Personal and Spent do not change (`ledger/PersonalBookTest.kt`: card debt that becomes a loan is never counted twice) |
+| AC-022.15 | US-022 | A monthly payment that does not cover the interest | The user saves the loan | It is refused, with the smallest payment that works (`ledger/LoanChecksTest.kt`: a payment must cover the interest of a month) |
+| AC-022.16 | US-022 | 50.00 and then 30.00 given to a friend | The friend gives 60.00 back, and later 25.00 | The friend owes 20.00, and then the user owes 5.00. There is one account (`edits/LoanEditsTest.kt`: all money with one friend goes on one account) |
 | AC-020.1 | US-020 | A user deletes their account to Trash | 90 days pass | The account is purged (`server:integration/AccountFlowTest.kt`: an account whose time in the Trash is over is gone at the next start) |
 
 ## Non-functional requirements
@@ -347,13 +348,14 @@ The rules below are the full as-built behaviour that the stories above group. Ea
 - **R-103** Keep Nimbus AI reusable outside Finance through one application-neutral protocol: explicit caller-owned sessions, ordered streaming events, retained native conversation across user/tool turns, per-caller isolation, and explicit close. Do not add Finance task enums or application tool execution to Nimbus AI.
 
 - **R-104** Let a user share a group that lives on another person's Venusta server without moving their own records there. The phone keeps a group-only account on that server, sends only that group's changes to it, and can leave it at any time (ADR 0011).
-- **R-105** Planned: Let the user set for each loan how interest is counted: on what is still owed or as a flat rate, by real days / 365, real days / 360, or equal months, with unpaid interest kept apart or added to the loan.
-- **R-106** Planned: Offer one payment, own dates, fixed monthly, EMI, equal principal, interest-only and balloon as repayment plans, for money borrowed and lent.
-- **R-107** Planned: Let the user enter rate changes that start on a date, with the lender's new payment if it differs from the calculated one. A past payment keeps its saved split.
-- **R-108** Planned: Let the user add a loan fee, either added to the loan or paid from an account. It counts as spending once.
-- **R-109** Planned: Show the whole payment plan of a loan: date, payment, interest, principal and the amount left, with paid rows marked.
-- **R-110** Planned: Offer six presets that fill in the usual choices: car loan, personal loan, mortgage, credit card debt, friend or family (one payment, no interest), and buy now, pay later. **Other** starts empty. No preset fills in a rate. The user can change each choice under **More options**.
-- **R-111** Planned: Pay interest first and then principal for every repayment, in the form and through the assistant. The assistant names the amount and the loan; Venusta calculates the split.
+- **R-105** Let the user set for each loan how interest is counted: on what is still owed or as a flat rate, by real days / 365, real days / 360, or equal months, with unpaid interest kept apart or added to the loan.
+- **R-106** Offer one payment, own dates, fixed monthly, EMI, equal principal, interest-only and balloon as repayment plans, for money borrowed and lent.
+- **R-107** Let the user enter rate changes that start on a date, with the lender's new payment if it differs from the calculated one. A past payment keeps its saved split.
+- **R-108** Let the user add a loan fee, either added to the loan or paid from an account. It counts as spending once.
+- **R-109** Show the whole payment plan of a loan: date, payment, interest, principal and the amount left, with paid rows marked.
+- **R-110** Offer presets that fill in the usual choices: friend or family (running account), pay back once (no interest), personal loan, car loan, mortgage, credit card debt, and buy now, pay later. **Other** starts empty. No preset fills in a rate. The user can change each choice under **More options**.
+- **R-111** Pay interest first and then principal for every repayment, in the form and through the assistant. The assistant names the amount and the loan; Venusta calculates the split.
+- **R-112** Keep each loan as its own account with a balance and dated entries. Keep one running account for each friend and currency. Its balance can go either way, and money on it is never income or spending.
 
 ### Release boundary
 

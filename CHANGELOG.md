@@ -10,7 +10,16 @@ Each version lists what was added, changed, fixed and removed.
 
 - Charts in the chat. Ask for a bar, line or pie chart of your spending, income, balances, loans or investments, such as "Show my spending this month by category as a pie chart", or of numbers that you type. Venusta takes the values from your records. **Save to gallery** saves the chart as a picture in Pictures/Venusta (Android 10 or later).
 
+- More kinds of loans. Choose Friend or family, Pay back once, Personal loan, Car loan, Mortgage, Credit card debt, or Buy now, pay later, and Venusta fills in the usual terms. New repayment plans: equal principal, interest-only, and EMI with a large last payment.
+- **More options** for a loan: flat rate, how the lender counts days, unpaid interest that is added to the loan, rate changes, and fees.
+- Each loan is an account. Tap it on Home to see what is owed, every entry, and the whole payment plan.
+- One account for each friend. Money you give and get back goes on it, and it shows who owes whom. It is not spending or income.
+
 ### Changed
+
+- Update the server before the app, and update every phone. An older server refuses the new loan plans, and an older app cannot read them.
+- A loan payment that the assistant records now pays the interest first, and then the loan.
+- A monthly payment that does not cover the interest is refused, with the smallest payment that works.
 
 - Venusta connects to Nimbus AI through its SDK instead of a local network address. If you allowed Venusta in Nimbus AI before, it stays allowed.
 - On this phone, a message with several entries is answered faster, because the model no longer reads the whole chat again.
@@ -37,6 +46,9 @@ Each version lists what was added, changed, fixed and removed.
 
 ### Fixed
 
+- In the statement of an account, entries of the same day were in the reverse order.
+- Overdue loan payments under **This cycle** could add up to more than what is owed, when the balance from the lender was newer than an unpaid date.
+- Editing a payment that was made before you added the loan took the money from the account again.
 - For a loan without a due date left, the payment form suggested one month of interest. It now suggests the interest of the exact days, like the rest of the app. For a custom plan, it also fills in everything that is still owed.
 - For a custom repayment larger than what is owed, the payment form suggested a total that its parts did not add up to. It now suggests what is owed.
 - When you ask about one person, bill, investment or group, the assistant gets the one with exactly that name. Before, a question about "A" could be answered with the loan of Sam.

@@ -1,5 +1,6 @@
 package com.venusta.app.ledger
 
+import com.venusta.app.data.Loan
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -22,3 +23,16 @@ fun accountStatement(book: PersonalBook, accountId: String, month: YearMonth): A
         closingMinor = book.balance(accountId, month.atEndOfMonth())
     )
 }
+
+/** Every entry of one loan with what is owed after it, the oldest first. Positive is owed in the direction of the loan. */
+fun loanStatement(book: PersonalBook, loan: Loan): List<LoanStatementLine> {
+    val account = book.loanAccount(loan)
+    val sign = if (account.kind == AccountKind.LIABILITY) -1L else 1L
+    var owed = 0L
+    return Journal(book.loan(loan)).changes(account).filter { (_, change) -> change != 0L }.map { (entry, change) ->
+        owed += sign * change
+        LoanStatementLine(entry, sign * change, owed)
+    }
+}
+
+data class LoanStatementLine(val entry: JournalEntry, val changeMinor: Long, val owedMinor: Long)

@@ -171,8 +171,8 @@ internal fun EntryDraftCard(
             when (draft.kind) {
                 AssistantEntryKind.LOAN -> draft.loan?.let { loan ->
                     DetailRow(if (loan.direction == LoanDirection.BORROWED) "From" else "To", loan.counterparty)
-                    DetailRow("Repay by", loan.dueDate.toString())
-                    DetailRow("Plan", "One repayment, no interest")
+                    loan.dueDate?.let { DetailRow("Repay by", it.toString()) }
+                    DetailRow("Plan", if (loan.dueDate == null) "Running account, no due date" else "One repayment, no interest")
                 }
                 AssistantEntryKind.LOAN_PAYMENT -> draft.loanPayment?.let { DetailRow("Loan with", it.counterparty) }
                 AssistantEntryKind.INVESTMENT -> draft.investment?.let { DetailRow("Investment", it.name) }

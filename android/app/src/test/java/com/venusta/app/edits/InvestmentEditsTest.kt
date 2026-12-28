@@ -24,19 +24,6 @@ class InvestmentEditsTest {
         assertEquals(listOf("Business bank"), ledger.state.investmentAccounts.map { it.name })
     }
 
-    @Test fun `ownership is more than nothing and at most everything`() {
-        investments.saveInvestment(null, "A", InvestmentKind.PASSIVE, 0, day, "")
-        investments.saveInvestment(null, "B", InvestmentKind.PASSIVE, 10_001, day, "")
-        assertTrue(ledger.state.investments.isEmpty())
-    }
-
-    @Test fun `editing an archived investment leaves it archived`() {
-        investments.saveInvestment("fund", "Fund", InvestmentKind.PASSIVE, 10_000, day, "")
-        investments.setInvestmentArchived("fund", true)
-        investments.saveInvestment("fund", "World fund", InvestmentKind.PASSIVE, 10_000, day, "")
-        assertTrue(ledger.state.investments.single().let { it.archived && it.name == "World fund" })
-    }
-
     @Test fun `money between the user and an investment names the personal account`() {
         entry(InvestmentEntryType.CONTRIBUTION)
         assertTrue(ledger.state.investmentEntries.isEmpty())

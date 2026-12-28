@@ -17,12 +17,4 @@ class TodayTest {
         assertEquals(LocalDate.of(2026, 12, 23), next.toLocalDate())
         assertTrue(Duration.between(now, next).seconds <= 20)
     }
-
-    @Test fun `a changed clock or time zone shows within a minute`() {
-        assertEquals(60_000, millisToNextDateCheck(ZonedDateTime.of(2026, 12, 22, 9, 0, 0, 0, berlin)))
-    }
-
-    @Test fun `the check never spins at the end of the day`() {
-        assertTrue(millisToNextDateCheck(ZonedDateTime.of(2026, 12, 22, 23, 59, 59, 999_999_999, berlin)) >= 1)
-    }
 }

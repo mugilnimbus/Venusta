@@ -17,6 +17,7 @@ sealed interface AccountKey {
     data class Category(val name: String) : AccountKey
     data class DownPayment(val loanId: String) : AccountKey
     data class LoanInterest(val loanId: String) : AccountKey
+    data class LoanFees(val loanId: String) : AccountKey
     data class Dividends(val investmentId: String) : AccountKey
     data class OwnerSalary(val investmentId: String) : AccountKey
     data class InvestmentGain(val investmentId: String) : AccountKey
@@ -34,7 +35,7 @@ data class LedgerAccount(val key: AccountKey, val kind: AccountKind, val currenc
 /** One side of an entry. Money arriving in the account is positive. [detail] names the item of a split receipt. */
 data class Posting(val account: LedgerAccount, val amountMinor: Long, val detail: String = "")
 
-enum class RecordKind { OPENING, TRANSACTION, TRANSFER, GROUP_ENTRY, SETTLEMENT, LOAN, LOAN_RECONCILIATION, LOAN_PAYMENT, INVESTMENT_ENTRY }
+enum class RecordKind { OPENING, TRANSACTION, TRANSFER, GROUP_ENTRY, SETTLEMENT, LOAN, LOAN_RECONCILIATION, LOAN_PAYMENT, LOAN_FEE, LOAN_INTEREST_ADDED, INVESTMENT_ENTRY }
 
 /** The saved record behind an entry. */
 data class RecordRef(val kind: RecordKind, val id: String, val groupId: String? = null)

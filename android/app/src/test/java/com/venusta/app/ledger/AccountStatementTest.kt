@@ -5,6 +5,11 @@ import com.venusta.app.data.AccountNature
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.data.Loan
+import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPayment
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import java.time.LocalDate
@@ -31,6 +36,18 @@ class AccountStatementTest {
                 before = statement.closingMinor
             }
         }
+    }
+
+    /** The app keeps its lists newest first. */
+    @Test fun `entries of one day stay in the order they were entered`() {
+        val day = start.plusDays(4)
+        val entered = ledger.copy(transactions = listOf(spend("third", day, 300), spend("second", day, 200), spend("first", day, 100)))
+        assertEquals(listOf(-100L, -200L, -300L), accountStatement(PersonalBook(entered), "acc-b", YearMonth.from(day))!!.lines.map { it.changeMinor }.drop(1))
+
+        fun money(id: String, minor: Long, kind: LoanEntryKind) = LoanPayment(id, "asha", minor, minor, 0, "acc-b", day.toEpochDay(), kind = kind)
+        val asha = Loan("asha", "Asha", LoanDirection.LENT, 5_000, "acc-b", day.toEpochDay(), planType = LoanPlanType.OPEN)
+        val friend = ledger.copy(loans = listOf(asha), loanPayments = listOf(money("b", 6_000, LoanEntryKind.REPAYMENT), money("a", 3_000, LoanEntryKind.ADVANCE)))
+        assertEquals(listOf(5_000L, 8_000L, 2_000L), loanStatement(PersonalBook(friend), asha).map { it.owedMinor })
     }
 
     @Test fun `a statement goes from the balance before through the entries to the balance after`() {

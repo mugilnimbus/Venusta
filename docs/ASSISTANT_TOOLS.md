@@ -102,7 +102,7 @@ Two more checks return an error once, so the model corrects itself before a card
 | `add_expense` | `amount`, `category`, `account?`, `date?`, `note?` | Money spent |
 | `add_income` | `amount`, `category`, `account?`, `date?`, `note?` | Money earned. Never borrowed money. |
 | `add_transfer` | `amount`, `from`, `to`, `received?`, `date?`, `note?` | Money moved between the user's own accounts. `received` is what arrived, when the accounts hold different currencies |
-| `add_loan` | `direction`, `person`, `amount`, `account?`, `date?`, `months?`, `due?` | A loan. `BORROWED`: the user got money to repay. `LENT`: the user gave money to get back. |
+| `add_loan` | `direction`, `person`, `amount`, `account?`, `date?`, `months?`, `due?` | A loan. `BORROWED`: the user got money to repay. `LENT`: the user gave money to get back. Without `months` and `due`, it goes on the running account with that person |
 | `add_loan_payment` | `person`, `amount`, `account?`, `date?` | A payment on an existing loan, in either direction |
 | `add_investment` | `name`, `amount`, `account?`, `date?` | Money put into a new or existing investment |
 | `add_shared_expense` | `group`, `title`, `amount`, `paid_by?`, `split_between?`, `category?`, `date?` | An expense shared in a group. If `split_between` is not sent, all members share it. `"me"` is the user. |
@@ -116,8 +116,8 @@ Rules that Venusta checks:
 |---|---|
 | `add_expense`, `add_income` | The amount is missing, zero or too large. The category is missing. The date is in the future or more than 10 years ago. There is no active account. |
 | `add_transfer` | `from` or `to` is missing, both name the same account, or the accounts hold different currencies and `received` is missing |
-| `add_loan` | `direction`, `person`, or both `months` and `due` are missing. The due date is not after the loan date. |
-| `add_loan_payment` | The loan is already paid off, or the amount is more than the amount still owed |
+| `add_loan` | `direction` or `person` is missing. The due date is not after the loan date. |
+| `add_loan_payment` | The loan is already paid off, or the amount is more than the amount still owed. A friend with a running account can pay back more |
 | `add_investment` | The name matches more than one investment |
 | `add_shared_expense` | `group` or `title` is missing |
 | `add_settlement` | `from` and `to` are the same member |

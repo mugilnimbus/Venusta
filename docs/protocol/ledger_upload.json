@@ -174,7 +174,13 @@
         "reconciledEpochDay": null,
         "purpose": "VEHICLE",
         "downPaymentMinor": 0,
-        "initialAccountChangeMinor": 0
+        "initialAccountChangeMinor": 0,
+        "interestBasis": "REDUCING",
+        "dayCount": "ACTUAL_365",
+        "unpaidInterest": "SEPARATE",
+        "rateChanges": [],
+        "fees": [],
+        "balloonMinor": 0
       }
     },
     {
@@ -214,7 +220,146 @@
         "reconciledEpochDay": null,
         "purpose": "CASH",
         "downPaymentMinor": 0,
-        "initialAccountChangeMinor": -50000
+        "initialAccountChangeMinor": -50000,
+        "interestBasis": "REDUCING",
+        "dayCount": "ACTUAL_365",
+        "unpaidInterest": "SEPARATE",
+        "rateChanges": [],
+        "fees": [],
+        "balloonMinor": 0
+      }
+    },
+    {
+      "operationId": "101ab0e4-5df7-3786-a14e-ae508745270c",
+      "entityType": "LOAN",
+      "entityId": "3df2fe74-fa28-3096-9f2e-576c1ae911c5",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "3df2fe74-fa28-3096-9f2e-576c1ae911c5",
+        "counterparty": "House bank",
+        "direction": "BORROWED",
+        "principalMinor": 20000000,
+        "account": "00000000-0000-4000-8000-000000000001",
+        "startEpochDay": 20700,
+        "planType": "BALLOON",
+        "annualInterestBps": 350,
+        "interestMode": "KNOWN_RATE",
+        "termMonths": 300,
+        "dueDay": 1,
+        "monthlyPaymentMinor": 0,
+        "note": "",
+        "firstDueEpochDay": null,
+        "reminderDaysBefore": 1,
+        "customRepayments": [],
+        "cashTreatment": "LIABILITY_ONLY",
+        "initialCashImpactMinor": 0,
+        "reconciledBalanceMinor": null,
+        "reconciledEpochDay": null,
+        "purpose": "PROPERTY",
+        "downPaymentMinor": 0,
+        "initialAccountChangeMinor": 0,
+        "interestBasis": "REDUCING",
+        "dayCount": "EQUAL_MONTHS",
+        "unpaidInterest": "ADDED",
+        "rateChanges": [
+          {
+            "epochDay": 21100,
+            "annualInterestBps": 420,
+            "monthlyPaymentMinor": 110000
+          }
+        ],
+        "fees": [
+          {
+            "id": "ef0268d5-d480-323b-8d18-9d5cae9889d2",
+            "epochDay": 20700,
+            "amountMinor": 150000,
+            "account": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "balloonMinor": 5000000
+      }
+    },
+    {
+      "operationId": "14f2d6dc-4dd4-3606-bc46-9a551e1a159f",
+      "entityType": "LOAN",
+      "entityId": "edbf05ff-c83d-300d-9c3c-d5313b852380",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "edbf05ff-c83d-300d-9c3c-d5313b852380",
+        "counterparty": "Shop",
+        "direction": "BORROWED",
+        "principalMinor": 60000,
+        "account": "00000000-0000-4000-8000-000000000001",
+        "startEpochDay": 20780,
+        "planType": "EMI",
+        "annualInterestBps": 600,
+        "interestMode": "KNOWN_RATE",
+        "termMonths": 6,
+        "dueDay": 1,
+        "monthlyPaymentMinor": 0,
+        "note": "",
+        "firstDueEpochDay": null,
+        "reminderDaysBefore": 1,
+        "customRepayments": [],
+        "cashTreatment": "FULL_HISTORY",
+        "initialCashImpactMinor": 60000,
+        "reconciledBalanceMinor": null,
+        "reconciledEpochDay": null,
+        "purpose": "CASH",
+        "downPaymentMinor": 0,
+        "initialAccountChangeMinor": 60000,
+        "interestBasis": "FLAT",
+        "dayCount": "ACTUAL_365",
+        "unpaidInterest": "SEPARATE",
+        "rateChanges": [],
+        "fees": [],
+        "balloonMinor": 0
+      }
+    },
+    {
+      "operationId": "bd4284c8-62ea-3864-9843-ff861198edcd",
+      "entityType": "LOAN",
+      "entityId": "c1f68ade-9a52-3c19-97ad-34bd26706ca4",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "c1f68ade-9a52-3c19-97ad-34bd26706ca4",
+        "counterparty": "Noor",
+        "direction": "LENT",
+        "principalMinor": 5000,
+        "account": "00000000-0000-4000-8000-000000000002",
+        "startEpochDay": 20790,
+        "planType": "OPEN",
+        "annualInterestBps": 0,
+        "interestMode": "KNOWN_RATE",
+        "termMonths": 1,
+        "dueDay": 1,
+        "monthlyPaymentMinor": 0,
+        "note": "",
+        "firstDueEpochDay": null,
+        "reminderDaysBefore": 1,
+        "customRepayments": [],
+        "cashTreatment": "FULL_HISTORY",
+        "initialCashImpactMinor": 5000,
+        "reconciledBalanceMinor": null,
+        "reconciledEpochDay": null,
+        "purpose": "CASH",
+        "downPaymentMinor": 0,
+        "initialAccountChangeMinor": -5000,
+        "interestBasis": "REDUCING",
+        "dayCount": "ACTUAL_365",
+        "unpaidInterest": "SEPARATE",
+        "rateChanges": [],
+        "fees": [],
+        "balloonMinor": 0
       }
     },
     {
@@ -413,7 +558,32 @@
         "scheduledDueEpochDay": null,
         "affectsCashBalance": true,
         "origin": "MANUAL",
-        "accountAmountMinor": null
+        "accountAmountMinor": null,
+        "kind": "REPAYMENT"
+      }
+    },
+    {
+      "operationId": "69bed4be-6102-36c5-845e-c669331bfcc5",
+      "entityType": "LOAN_PAYMENT",
+      "entityId": "c2de08a2-60db-30f3-80cf-b3f5cb0bfce2",
+      "action": "UPSERT",
+      "scopeType": "PERSONAL",
+      "scopeId": "SELF",
+      "baseVersion": null,
+      "payload": {
+        "id": "c2de08a2-60db-30f3-80cf-b3f5cb0bfce2",
+        "loanId": "c1f68ade-9a52-3c19-97ad-34bd26706ca4",
+        "amountMinor": 3000,
+        "principalMinor": 3000,
+        "interestMinor": 0,
+        "account": "00000000-0000-4000-8000-000000000002",
+        "epochDay": 20796,
+        "note": "",
+        "scheduledDueEpochDay": null,
+        "affectsCashBalance": true,
+        "origin": "MANUAL",
+        "accountAmountMinor": null,
+        "kind": "ADVANCE"
       }
     },
     {
@@ -513,7 +683,7 @@
         "id": "13797cbe-2198-342c-997c-a86e81facc0e",
         "name": "Flat",
         "members": [
-          "You",
+          "Asha",
           "Meera"
         ],
         "memberAccounts": [],
@@ -533,9 +703,9 @@
         "id": "ad4674f7-6aa6-3665-80c6-9becfeb636bb",
         "title": "Electricity",
         "amountMinor": 3000,
-        "paidBy": "You",
+        "paidBy": "Asha",
         "participants": [
-          "You",
+          "Asha",
           "Meera"
         ],
         "epochDay": 20800,
@@ -560,7 +730,7 @@
       "payload": {
         "id": "0669f954-b7c7-30e6-8ac7-69e7d38cf45d",
         "from": "Meera",
-        "to": "You",
+        "to": "Asha",
         "amountMinor": 1000,
         "epochDay": 20799,
         "fromUserId": null,

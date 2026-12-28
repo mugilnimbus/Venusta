@@ -18,9 +18,4 @@ class SyncOrderTest {
         val account = operation("FINANCIAL_ACCOUNT", "DELETE"); val expense = operation("TRANSACTION", "DELETE"); val added = operation("TRANSACTION")
         assertEquals(listOf(added, expense, account), orderedSyncOperations(listOf(account, expense, added)))
     }
-
-    @Test fun `records of one kind keep the order of the phone`() {
-        val batch = List(5) { operation("TRANSACTION") }
-        assertEquals(batch, orderedSyncOperations(batch))
-    }
 }

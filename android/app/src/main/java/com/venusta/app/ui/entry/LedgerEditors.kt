@@ -36,21 +36,15 @@ internal fun LedgerEditors(open: OpenEditor, state: FinanceState, edits: LedgerE
         is EditorContent.Transfer -> TransferDialog(accounts = accounts, existing = content.item, currencyCode = currency, onDismiss = onClose) { amount, from, to, date, note, received ->
             save { edits.entries.saveTransfer(id, amount, from, to, date, note, received) }
         }
-        is EditorContent.LoanPlan -> LoanEditorSheet(currency, accounts, content.item, onDismiss = onClose) {
-            save {
-                edits.loans.saveLoan(
-                    id, it.counterparty, it.direction, it.principalMinor, it.account, it.startDate, it.planType, it.annualInterestBps, it.termMonths, it.dueDay,
-                    it.monthlyPaymentMinor, it.note, it.firstDueDate, it.reminderDaysBefore, it.customRepayments, it.paidInstallments, it.cashTreatment,
-                    it.currentlyAvailableCashMinor, it.reconciledBalanceMinor, it.purpose, it.downPaymentMinor, it.interestMode
-                )
-            }
+        is EditorContent.LoanPlan -> LoanEditorSheet(state, content.item, onDismiss = onClose) {
+            save { edits.loans.saveLoan(id, it.loan, it.paidInstallments, it.availableCashMinor) }
         }
         is EditorContent.Payment -> {
             val loan = content.loan
             val due = content.item?.scheduledDueEpochDay?.let(LocalDate::ofEpochDay) ?: nextLoanDue(loan, state)
             val proposed = proposedLoanPayment(loan, state, due ?: LocalDate.now())
             LoanPaymentEditorSheet(loan, loanOutstandingPrincipal(loan, state), proposed, currency, accounts, content.item, due, onDismiss = onClose) {
-                save { edits.loans.saveLoanPayment(loan.id, id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, it.date, it.note, it.scheduledDueEpochDay, it.accountAmountMinor) }
+                save { edits.loans.saveLoanPayment(loan.id, id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, it.date, it.note, it.scheduledDueEpochDay, it.accountAmountMinor, it.kind) }
             }
         }
         is EditorContent.Schedule -> ScheduledPaymentEditorSheet(homeCurrency = currency, customExpenseCategories = state.budgetedAndOwnCategories(), accounts = accounts, existing = content.item, onDismiss = onClose) {

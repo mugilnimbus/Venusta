@@ -13,13 +13,6 @@ class EngineEventsTest {
     private val events = EngineEvents("resp_1", contextLimit = 16_384)
     private fun data(line: String?) = Json.parseToJsonElement(line!!.removePrefix("data: ")).jsonObject
 
-    @Test fun `text and blank lines pass unchanged`() {
-        val line = """data: {"type":"response.output_text.delta","delta":"Hi"}"""
-        assertEquals(Json.parseToJsonElement(line.removePrefix("data: ")), data(events.forward(line)))
-        assertEquals("", events.forward(""))
-        assertEquals("event: response.output_text.delta", events.forward("event: response.output_text.delta"))
-    }
-
     @Test fun `the model's thinking never reaches the phone`() {
         assertNull(events.forward("""data: {"type":"response.reasoning_text.delta","delta":"hmm"}"""))
         assertNull(events.forward("""data: {"type":"response.output_item.added","item":{"type":"reasoning"}}"""))

@@ -70,7 +70,7 @@ internal fun validatePayload(type: RecordType, entityId: UUID, payload: JsonElem
         }
         RecordType.LOAN -> payload.read<LoanPayload>().also {
             require(it.id == entityId.toString() && it.counterparty.trim().length in 1..120 && it.principalMinor in 1..MAX_AMOUNT_MINOR) { "Loan is invalid" }
-            require(it.direction in setOf("BORROWED", "LENT") && it.planType in setOf("ONE_TIME", "CUSTOM", "MONTHLY", "EMI")) { "Loan direction or repayment plan is invalid" }
+            require(it.direction in setOf("BORROWED", "LENT") && it.planType in LOAN_PLANS) { "Loan direction or repayment plan is invalid" }
             require(it.interestMode in setOf("KNOWN_RATE", "DERIVED_FROM_PAYMENT", "VARIABLE_RATE")) { "Loan interest mode is invalid" }
             require(it.account.trim().length in 1..80 && it.annualInterestBps in 0..1_000_000 && it.termMonths in 1..1_200 && it.dueDay in 1..31) { "Loan schedule is invalid" }
             require(it.monthlyPaymentMinor in 0..MAX_AMOUNT_MINOR && it.note.length <= 2_000) { "Loan payment or note is invalid" }
@@ -83,6 +83,12 @@ internal fun validatePayload(type: RecordType, entityId: UUID, payload: JsonElem
             require(it.downPaymentMinor in 0..MAX_AMOUNT_MINOR && it.initialAccountChangeMinor in -MAX_AMOUNT_MINOR..MAX_AMOUNT_MINOR) { "Loan initial payment is invalid" }
             require(it.purpose == "CASH" || (it.direction == "BORROWED" && it.cashTreatment != "CURRENT_REMAINDER" && it.initialCashImpactMinor == 0L)) { "Financed purchase cash treatment is invalid" }
             require(it.purpose == "CASH" || it.initialAccountChangeMinor == 0L || it.initialAccountChangeMinor == -it.downPaymentMinor) { "Financed purchase cannot create borrowed cash" }
+            require(it.interestBasis in setOf("REDUCING", "FLAT") && it.dayCount in setOf("ACTUAL_365", "ACTUAL_360", "EQUAL_MONTHS") && it.unpaidInterest in setOf("SEPARATE", "ADDED")) { "Loan interest terms are invalid" }
+            require(it.balloonMinor in 0 until it.principalMinor && (it.planType != "BALLOON" || it.balloonMinor > 0)) { "Loan last payment is invalid" }
+            require(it.rateChanges.size <= 1_200 && it.rateChanges.distinctBy { change -> change.epochDay }.size == it.rateChanges.size) { "Loan rate changes are invalid" }
+            require(it.rateChanges.all { change -> change.epochDay >= it.startEpochDay && change.annualInterestBps in 0..1_000_000 && (change.monthlyPaymentMinor == null || change.monthlyPaymentMinor in 1..MAX_AMOUNT_MINOR) }) { "Loan rate change is invalid" }
+            require(it.fees.size <= 1_200 && it.fees.all { fee -> fee.id.asUuid("feeId").toString() == fee.id && fee.amountMinor in 1..MAX_AMOUNT_MINOR && fee.epochDay >= it.startEpochDay && (fee.account == null || fee.account.trim().length in 1..80) }) { "Loan fee is invalid" }
+            require(it.planType != "OPEN" || (it.annualInterestBps == 0 && it.rateChanges.isEmpty() && it.fees.isEmpty() && it.purpose == "CASH")) { "A running account has no interest and no fees" }
             require((it.reconciledBalanceMinor == null) == (it.reconciledEpochDay == null)) { "Loan reconciliation is incomplete" }
             require(it.reconciledBalanceMinor == null || it.reconciledBalanceMinor in 0..MAX_AMOUNT_MINOR) { "Loan reconciled balance is invalid" }
         }
@@ -92,6 +98,7 @@ internal fun validatePayload(type: RecordType, entityId: UUID, payload: JsonElem
             require(it.principalMinor in 0..it.amountMinor && it.interestMinor in 0..it.amountMinor && it.principalMinor + it.interestMinor == it.amountMinor) { "Loan payment split is invalid" }
             require(it.account.trim().length in 1..80 && it.note.length <= 2_000) { "Loan payment text is invalid" }
             require(it.origin in setOf("MANUAL", "HISTORICAL_RECONCILIATION")) { "Loan payment origin is invalid" }
+            require(it.kind == "REPAYMENT" || (it.kind == "ADVANCE" && it.interestMinor == 0L)) { "Loan payment kind is invalid" }
         }
         RecordType.SCHEDULED_PAYMENT -> payload.read<ScheduledPaymentPayload>().also {
             require(it.id == entityId.toString() && it.title.trim().length in 1..160 && it.amountMinor in 1..MAX_AMOUNT_MINOR) { "Scheduled payment is invalid" }
@@ -156,6 +163,7 @@ private const val MAX_AMOUNT_MINOR = 100_000_000_000_000L
 private const val MAX_ATTACHMENT_BYTES = 5L * 1024L * 1024L
 private const val MAX_ATTACHMENT_BASE64_CHARS = 7_000_000
 private val CURRENCY_CODE = Regex("[A-Z]{3}")
+private val LOAN_PLANS = setOf("ONE_TIME", "CUSTOM", "MONTHLY", "EMI", "EQUAL_PRINCIPAL", "INTEREST_ONLY", "BALLOON", "OPEN")
 private val INVESTMENT_ENTRY_TYPES = setOf(
     "CONTRIBUTION", "OPERATING_INCOME", "OPERATING_EXPENSE", "DIVIDEND", "OWNER_SALARY",
     "CAPITAL_RETURN", "INVESTMENT_SALE", "INVESTMENT_FEE", "ASSET_PURCHASE", "ASSET_SALE",

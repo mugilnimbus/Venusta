@@ -2,6 +2,7 @@ package com.venusta.app.reports
 
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
 import com.venusta.app.data.LoanPurpose
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
@@ -101,7 +102,7 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
         ReportScopeType.SHARED_GROUP -> state.groups.filter { it.id == query.scopeId }.flatMap(::wholeGroup)
     }
 
-    private fun personal() = transactions() + investments() + transfers() + loans() + loanPayments()
+    private fun personal() = transactions() + investments() + transfers() + loans() + loanPayments() + loanCosts()
 
     private fun postings(kind: RecordKind, id: String, groupId: String? = null): List<Posting> =
         book.journal.entryOf(RecordRef(kind, id, groupId))?.postings.orEmpty()
@@ -209,10 +210,34 @@ private class ReportBuilder(private val book: PersonalBook, private val query: R
             type = ReportLineType.LOAN_PAYMENT, category = if (borrowed) "Loan interest" else "Interest received",
             accountOrPayer = "${state.accountName(payment.account)} • ${loan.counterparty}",
             amountMinor = payment.amountMinor, currencyCode = book.loanAccount(loan).currency,
-            cashFlowCategory = if (borrowed) "Loan repayment" else "Loan repayment received",
+            cashFlowCategory = when {
+                payment.kind == LoanEntryKind.ADVANCE -> if (borrowed) "Loan proceeds" else "Principal lent"
+                else -> if (borrowed) "Loan repayment" else "Loan repayment received"
+            },
             note = parts + payment.note.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(),
             lineItemDescription = parts
         ), postings(RecordKind.LOAN_PAYMENT, payment.id))
+    }
+
+    /** The fees of a loan, and the unpaid interest that became part of it. */
+    private fun loanCosts(): List<ReportLine> = state.loans.flatMap { loan ->
+        val borrowed = loan.direction == LoanDirection.BORROWED
+        book.loan(loan).filter { it.epochDay in days && (it.record.kind == RecordKind.LOAN_FEE || it.record.kind == RecordKind.LOAN_INTEREST_ADDED) }.map { entry ->
+            val fee = entry.record.kind == RecordKind.LOAN_FEE
+            val account = ownAccounts(entry.postings).firstOrNull()?.let(state::accountName)
+            val category = when {
+                fee -> if (borrowed) "Loan fees" else "Loan fees received"
+                else -> if (borrowed) "Loan interest" else "Interest received"
+            }
+            ReportLine(
+                id = "loan-cost:${entry.record.id}", date = LocalDate.ofEpochDay(entry.epochDay), scope = "Loans",
+                type = if (borrowed) ReportLineType.EXPENSE else ReportLineType.INCOME, category = category,
+                accountOrPayer = listOfNotNull(account, loan.counterparty).joinToString(" • "),
+                amountMinor = entry.postings.sumExact { it.amountMinor.coerceAtLeast(0L) }, currencyCode = book.loanAccount(loan).currency,
+                cashFlowCategory = category, note = if (account == null) "Added to the loan; no money left an account." else "",
+                accountIds = ownAccounts(entry.postings)
+            ).with(Impact(entry.postings))
+        }
     }
 
     /** The user's own share of the group's entries, and the money the user moved for the group. An entry the user only paid for shows what was paid. */

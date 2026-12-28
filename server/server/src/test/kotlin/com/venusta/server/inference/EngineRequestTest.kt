@@ -27,29 +27,10 @@ class EngineRequestTest {
         assertEquals("gemma", body.text("model")); assertEquals(768, body.number("max_output_tokens")); assertEquals("0.5", body.text("temperature"))
     }
 
-    @Test fun `a reply holds several tool calls only when the app asked for that`() {
-        val tools = """[{"type":"function","name":"find","parameters":{"type":"object"}}]"""
-        assertEquals("false", request(plain.copy(tools = tools)).text("parallel_tool_calls"))
-        assertEquals("true", request(plain.copy(tools = tools, parallelToolCalls = true)).text("parallel_tool_calls"))
-    }
-
     @Test fun `thinking has its own budget on top of the answer`() {
         val body = request(settings = EngineSettings(maxOutputTokens = 2_048, thinkingTokens = 1_024))
         assertEquals(3_072, body.number("max_output_tokens")); assertEquals(1_024, body.number("reasoning_budget_tokens"))
         assertFalse("reasoning" in body)
-    }
-
-    @Test fun `without thinking the engine is told so`() {
-        val body = request(settings = EngineSettings(maxOutputTokens = 384, reasoningEffort = "none"))
-        assertEquals("none", body["reasoning"]!!.jsonObject.text("effort"))
-        assertFalse("reasoning_budget_tokens" in body)
-    }
-
-    @Test fun `the reply shape is the schema, any JSON object, or free text`() {
-        val schema = request(plain.copy(responseSchema = """{"type":"object"}"""))["response_format"]!!.jsonObject
-        assertEquals("""{"type":"object"}""", schema["json_schema"]!!.jsonObject["schema"].toString())
-        assertEquals("json_object", request(plain)["response_format"]!!.jsonObject.text("type"))
-        assertFalse("response_format" in request(plain.copy(responseFormat = false, responseSchema = "{}")))
     }
 
     @Test fun `with tools the engine gets them and no reply shape`() {

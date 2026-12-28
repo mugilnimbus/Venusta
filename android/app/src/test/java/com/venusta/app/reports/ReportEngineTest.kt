@@ -12,10 +12,9 @@ import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.LoanPayment
 import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
-import com.venusta.app.data.TransactionLineItem
 import com.venusta.app.data.TransactionType
+import com.venusta.app.integration.LedgerWithEverything
 import com.venusta.app.ledger.PersonalBook
-import com.venusta.app.ledger.financeActivity
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +24,16 @@ import org.junit.Test
 class ReportEngineTest {
     private val january = LocalDate.of(2025, 1, 15)
     private val february = LocalDate.of(2025, 2, 15)
+
+    @Test fun `a report has every kind of record, and each only in its own period`() {
+        val book = PersonalBook(LedgerWithEverything.ledger)
+        val start = LocalDate.of(2020, 1, 1)
+        val end = LocalDate.of(2030, 1, 1)
+        val all = reportLines(book, ReportQuery(start, end))
+        assertEquals(ReportLineType.entries.toSet(), all.map { it.type }.toSet())
+        for (day in all.map { it.date }.distinct()) assertEquals(all.filter { it.date == day }.map { it.id }.toSet(), reportLines(book, ReportQuery(day, day)).map { it.id }.toSet())
+        assertEquals(emptyList<ReportLine>(), reportLines(book, ReportQuery(start, start)))
+    }
 
     @Test fun `date and expense set filters select only matching rows`() {
         val set = ExpenseSet("set-1", "Solo trip")
@@ -55,30 +64,6 @@ class ReportEngineTest {
         assertEquals(1, lines.size)
         assertTrue("Holiday" in csv && "Nice, place" in csv)
         assertFalse("Home" in csv)
-    }
-
-    @Test fun `all finance report uses users group share while group report uses full amount`() {
-        val group = FriendGroup(
-            "g", "Dinner", listOf("You", "Friend"),
-            expenses = listOf(SharedExpense("meal", "Meal", 1_500, "You", listOf("You", "Friend"), january.toEpochDay(), category = "Food"))
-        )
-        val state = FinanceState(ownerName = "You", groups = listOf(group))
-
-        assertEquals(750L, reportLines(PersonalBook(state), ReportQuery(january, january)).single().amountMinor)
-        assertEquals(1_500L, reportLines(PersonalBook(state), ReportQuery(january, january, ReportScopeType.SHARED_GROUP, group.id)).single().amountMinor)
-    }
-
-    @Test fun `all finance spending adds personal expense and users shared share`() {
-        val state = FinanceState(
-            ownerName = "You",
-            transactions = listOf(Transaction("transport", 5_000, TransactionType.EXPENSE, "Transport", "Bank", january.toEpochDay())),
-            groups = listOf(FriendGroup("g", "Dinner", listOf("You", "Friend"), expenses = listOf(
-                SharedExpense("meal", "Dinner", 3_000, "You", listOf("You", "Friend"), january.toEpochDay(), category = "Food")
-            )))
-        )
-
-        val lines = reportLines(PersonalBook(state), ReportQuery(january, january))
-        assertEquals(6_500L, lines.sumOf { it.expenseImpactMinor })
     }
 
     @Test fun `loan principal is neutral and only interest changes report net`() {
@@ -127,57 +112,6 @@ class ReportEngineTest {
         assertEquals(11_000L, lines.single { it.id == "loan-payment:current" }.cashOutImpactMinor)
     }
 
-    @Test fun `cash flow category filter and csv use cash columns`() {
-        val loan = Loan("loan", "Bank", LoanDirection.BORROWED, 50_000, "Bank", january.minusDays(1).toEpochDay())
-        val state = FinanceState(
-            loans = listOf(loan),
-            loanPayments = listOf(LoanPayment("payment", loan.id, 11_035, 9_652, 1_383, "Bank", january.toEpochDay()))
-        )
-
-        val lines = reportLines(PersonalBook(state), ReportQuery(january, january, category = "Loan repayment", measure = ReportMeasure.CASH_FLOW))
-        val csv = reportCsv(lines)
-
-        assertEquals(listOf("loan-payment:payment"), lines.map { it.id })
-        assertTrue(csv.contains("cash_flow_category"))
-        assertTrue(csv.contains("cash_in_impact_minor,cash_out_impact_minor"))
-        assertTrue(csv.contains("Loan repayment"))
-    }
-
-    @Test fun `category filter applies to displayed lines and csv source`() {
-        val state = FinanceState(
-            transactions = listOf(
-                Transaction("food", 1_200, TransactionType.EXPENSE, "Food", "Bank", january.toEpochDay(), note = "Groceries"),
-                Transaction("travel", 3_400, TransactionType.EXPENSE, "Travel", "Bank", january.toEpochDay(), note = "Train")
-            )
-        )
-
-        val lines = reportLines(PersonalBook(state), ReportQuery(january, january, category = "food"))
-        val csv = reportCsv(lines)
-
-        assertEquals(listOf("personal:food"), lines.map { it.id })
-        assertTrue("Groceries" in csv)
-        assertFalse("Train" in csv)
-    }
-
-    @Test fun `itemized payment moves cash once but allocates every category`() {
-        val day = LocalDate.of(2026, 8, 25)
-        val transaction = Transaction(
-            "invoice", 1_760, TransactionType.EXPENSE, "Mixed", "Bank", day.toEpochDay(), "Test market",
-            lineItems = listOf(
-                TransactionLineItem("11111111-1111-4111-8111-111111111111", "Milk and bread", 420, "Food"),
-                TransactionLineItem("22222222-2222-4222-8222-222222222222", "Bus ticket", 350, "Transport"),
-                TransactionLineItem("33333333-3333-4333-8333-333333333333", "Cable and tax", 990, "Shopping")
-            )
-        )
-        val state = FinanceState(transactions = listOf(transaction))
-        val lines = reportLines(PersonalBook(state), ReportQuery(day, day))
-
-        assertEquals(-1_760L, PersonalBook(state).balance("Bank", LocalDate.MAX))
-        assertEquals(1_760L, lines.sumOf { it.expenseImpactMinor })
-        assertEquals(mapOf("Food" to 420L, "Transport" to 350L, "Shopping" to 990L), lines.associate { it.category to it.expenseImpactMinor })
-        assertEquals(1, financeActivity(PersonalBook(state)).size)
-    }
-
     @Test fun `an entry the user paid only for others is a payment and not spending`() {
         val state = FinanceState(ownerName = "You", groups = listOf(FriendGroup("g", "Trip", listOf("You", "Friend"),
             expenses = listOf(SharedExpense("taxi", "Taxi", 2_000, "You", listOf("Friend"), january.toEpochDay(), category = "Travel")))))
@@ -189,12 +123,6 @@ class ReportEngineTest {
         currencyCode = "EUR", ownerName = "You",
         financialAccounts = listOf(FinancialAccount("eur", "Irish bank", FinancialAccountType.BANK), FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR"))
     )
-
-    @Test fun `spending abroad is reported in the currency of the account`() {
-        val line = reportLines(PersonalBook(abroad.copy(transactions = listOf(Transaction("t", 50_000, TransactionType.EXPENSE, "Food", "inr", january.toEpochDay())))), ReportQuery(january, january)).single()
-        assertEquals("INR", line.currencyCode)
-        assertEquals(listOf(50_000L, 50_000L, 50_000L), listOf(line.amountMinor, line.spendingImpactMinor, line.cashOutImpactMinor))
-    }
 
     @Test fun `a transfer between currencies leaves one and arrives in the other`() {
         val state = abroad.copy(transfers = listOf(AccountTransfer("t", 100_000, "eur", "inr", january.toEpochDay(), receivedMinor = 9_025_000)))

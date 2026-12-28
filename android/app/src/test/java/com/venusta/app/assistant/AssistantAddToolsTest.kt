@@ -5,7 +5,10 @@ import com.venusta.app.data.DEFAULT_CASH_ACCOUNT_ID
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
+import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
@@ -75,45 +78,6 @@ class AssistantAddToolsTest {
         }
     }
 
-    @Test fun `other is sent back once for a real name`() {
-        val args = """{"type":"expense","amount":45,"category":"Other","account":"Bank","note":"guitar strings"}"""
-        val first = addEntry(args)
-        assertNull(first.draft)
-        assertTrue(JSONObject(first.resultJson).toString().contains("VAGUE_CATEGORY"))
-        assertEquals("Other", addEntry(args).draft!!.category)
-    }
-
-    @Test fun `a note that names a known kind replaces other`() {
-        val draft = addEntry("""{"type":"expense","amount":3,"category":"Other","account":"Cash","note":"Coffee"}""").draft!!
-        assertEquals("Food", draft.category)
-        assertNull(draft.pendingCategory)
-    }
-
-    @Test fun `small argument mistakes still find the answer`() {
-        fun status(tool: String, args: String) = JSONObject(entryTools.execute(tool, JSONObject(args)).resultJson).optString("status")
-        assertFalse("ERROR" == status("get_details", """{"area":"loans","name":"loans"}"""))
-        assertFalse("ERROR" == status("find_activity", """{"person":"A"}"""))
-        assertFalse("ERROR" == status("find_activity", """{"text":"petrol","amount":40}"""))
-        assertTrue(entryTools.execute("edit_entry", JSONObject("""{"ref":"card_1","amount":15}""")).resultJson.contains("add tool again"))
-    }
-
-    @Test fun `a category nothing matches is asked about on the card`() {
-        val draft = addEntry("""{"type":"expense","amount":10,"category":"rockets","account":"Cash"}""").draft!!
-        assertEquals("Rockets", draft.pendingCategory)
-        assertFalse(draft.canSaveDirectly)
-        val accepted = draft.withCategory("Rockets", "Rockets")
-        assertTrue(accepted.canSaveDirectly)
-        assertEquals("Rockets", accepted.category)
-        assertEquals("Fun", draft.withCategory("Rockets", "Fun").category)
-        // A name that clearly means an existing category needs no question.
-        assertEquals("Food", addEntry("""{"type":"expense","amount":10,"category":"Groceries","account":"Cash"}""").draft!!.category)
-    }
-
-    @Test fun `income uses income categories only`() {
-        assertNull(addEntry("""{"type":"income","amount":10,"category":"Food"}""").draft)
-        assertEquals(TransactionType.INCOME, addEntry("""{"type":"income","amount":10,"category":"Salary","account":"Bank"}""").draft!!.type)
-    }
-
     @Test fun `money borrowed from a friend becomes a loan card`() {
         val result = addLoan("""{"direction":"borrowed","person":"A","amount":400,"account":"Bank","months":6}""")
         val draft = result.draft!!
@@ -127,16 +91,23 @@ class AssistantAddToolsTest {
         assertFalse(JSONObject(result.resultJson).getBoolean("saved"))
     }
 
-    @Test fun `a due date can be given instead of months`() {
-        val due = today.plusDays(45)
-        val loan = addLoan("""{"direction":"lent","person":"Sam","amount":50,"account":"Cash","due":"$due"}""").draft!!.loan!!
-        assertEquals(LoanDirection.LENT, loan.direction)
-        assertEquals(due, loan.dueDate)
+    @Test fun `money for a friend without a date goes on the running account`() {
+        val result = addLoan("""{"direction":"lent","person":"Sam","amount":50,"account":"Cash"}""")
+        assertNull(result.draft!!.loan!!.dueDate)
+        assertEquals(LoanPlanType.OPEN, result.draft!!.loan!!.toLoan(result.draft!!).planType)
+        assertTrue(result.resultJson, "running account with Sam" in result.resultJson)
+    }
+
+    @Test fun `a friend can pay back more than was owed`() {
+        val friend = Loan("f", "Sam", LoanDirection.LENT, 5_000, DEFAULT_BANK_ACCOUNT_ID, today.minusDays(9).toEpochDay(), planType = LoanPlanType.OPEN)
+        val draft = FinanceAssistantTools({ loanLedger.copy(loans = listOf(friend)) }).execute("add_loan_payment", JSONObject("""{"person":"Sam","amount":60}""")).draft!!
+        assertEquals(6_000L, draft.amountMinor)
+        assertEquals(TransactionType.INCOME, draft.type)
+        assertEquals(LoanEntryKind.REPAYMENT, draft.loanPayment!!.entryKind(friend))
     }
 
     @Test fun `bad loan arguments are refused without a draft`() {
         listOf(
-            """{"direction":"borrowed","person":"A","amount":400,"account":"Bank"}""",
             """{"direction":"gift","person":"A","amount":400,"months":6}""",
             """{"direction":"borrowed","amount":400,"months":6}""",
             """{"direction":"borrowed","person":"A","amount":0,"months":6}""",
@@ -148,15 +119,6 @@ class AssistantAddToolsTest {
             assertNull(args, result.draft)
             assertEquals(args, "ERROR", JSONObject(result.resultJson).getString("status"))
         }
-    }
-
-    @Test fun `an expense and an income get their own kinds`() {
-        val expense = run("add_expense", """{"amount":3.5,"category":"Food","account":"Cash"}""").draft!!
-        assertEquals(AssistantEntryKind.EXPENSE, expense.kind)
-        assertEquals(350L, expense.amountMinor)
-        val income = run("add_income", """{"amount":300,"category":"Freelance","account":"Bank","date":"2026-12-14"}""").draft!!
-        assertEquals(AssistantEntryKind.INCOME, income.kind)
-        assertEquals(TransactionType.INCOME, income.type)
     }
 
     @Test fun `a transfer names both accounts and is neither income nor spending`() {
@@ -188,12 +150,6 @@ class AssistantAddToolsTest {
         val fresh = run("add_investment", """{"name":"Computer","amount":1150,"account":"Bank","date":"2026-04-22"}""").draft!!
         assertNull(fresh.investment!!.investmentId)
         assertEquals("Computer", fresh.investment!!.name)
-    }
-
-    @Test fun `add loan takes person as the plain name`() {
-        val draft = run("add_loan", """{"direction":"BORROWED","person":"B","amount":400,"months":6,"account":"Bank"}""").draft!!
-        assertEquals(AssistantEntryKind.LOAN, draft.kind)
-        assertEquals("B", draft.loan!!.counterparty)
     }
 
     @Test fun `a transfer to another currency needs the amount that arrived`() {

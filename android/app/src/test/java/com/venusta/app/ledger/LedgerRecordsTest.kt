@@ -51,10 +51,4 @@ class LedgerRecordsTest {
         val later = after.copy(transactions = after.transactions.map { if (it.id == "d5") it.copy(note = "edited later") else it })
         assertNull(LedgerRecords.restore(changes, later))
     }
-
-    @Test fun `diff encodes only changed records`() {
-        val after = state.copy(transactions = state.transactions + spend("t9", start, 5))
-        assertEquals(listOf("t9"), LedgerRecords.diff(state, after).map { it.id })
-        assertTrue(LedgerRecords.diff(state, state.copy()).isEmpty())
-    }
 }

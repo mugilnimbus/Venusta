@@ -35,6 +35,11 @@ class PayloadChecksTest {
         "amountMinor" to "0", "amountMinor" to "-5", "type" to "\"GIFT\""
     )
 
+    @Test fun `the lines of a receipt add up to its amount`() {
+        fun lines(amount: Int) = """[{"id":"$id","description":"Milk","amountMinor":$amount,"category":"Food"}]"""
+        check(RecordType.TRANSACTION, """{"id":"$id","amountMinor":1200,"type":"EXPENSE","category":"Food","account":"a","epochDay":20800,"lineItems":${lines(1200)}}""", "lineItems" to lines(1100))
+    }
+
     @Test fun `a transfer needs positive amounts on both sides`() = check(
         RecordType.TRANSFER, """{"id":"$id","amountMinor":100000,"fromAccount":"a","toAccount":"b","epochDay":20500,"receivedMinor":9025000}""",
         "amountMinor" to "0", "receivedMinor" to "0", "toAccount" to "\"a\""
@@ -58,4 +63,31 @@ class PayloadChecksTest {
         RecordType.PROFILE, """{"ownerName":"Asha","currencyCode":"EUR","monthStartDay":1}""",
         "ownerName" to "\"\"", "currencyCode" to "\"euro\"", "monthStartDay" to "0", "monthStartDay" to "32", ownId = false
     )
+
+    @Test fun `a loan needs terms that the app can calculate`() {
+        val good = """{"id":"$id","counterparty":"Bank","direction":"BORROWED","principalMinor":1000000,"account":"a","startEpochDay":20500,"planType":"BALLOON","annualInterestBps":600,"termMonths":12,
+            "interestBasis":"REDUCING","dayCount":"EQUAL_MONTHS","unpaidInterest":"ADDED","balloonMinor":400000,
+            "rateChanges":[{"epochDay":20700,"annualInterestBps":900,"monthlyPaymentMinor":90000}],"fees":[{"id":"$id","epochDay":20500,"amountMinor":5000}]}"""
+        check(
+            RecordType.LOAN, good,
+            "principalMinor" to "0", "planType" to "\"LEASE\"", "interestBasis" to "\"COMPOUND\"", "dayCount" to "\"ACTUAL_366\"", "unpaidInterest" to "\"FORGIVEN\"",
+            "balloonMinor" to "0", "balloonMinor" to "1000000", "rateChanges" to """[{"epochDay":20499,"annualInterestBps":900}]""",
+            "rateChanges" to """[{"epochDay":20700,"annualInterestBps":900},{"epochDay":20700,"annualInterestBps":800}]""",
+            "fees" to """[{"id":"$id","epochDay":20500,"amountMinor":0}]""", "fees" to """[{"id":"x","epochDay":20500,"amountMinor":5}]""", "planType" to "\"OPEN\""
+        )
+        listOf("EQUAL_PRINCIPAL", "INTEREST_ONLY", "EMI", "MONTHLY", "CUSTOM", "ONE_TIME").forEach { plan ->
+            validatePayload(RecordType.LOAN, id, JsonObject(Json.parseToJsonElement(good).jsonObject + ("planType" to Json.parseToJsonElement("\"$plan\""))))
+        }
+    }
+
+    @Test fun `a running account has no interest and no fees`() = check(
+        RecordType.LOAN, """{"id":"$id","counterparty":"Asha","direction":"LENT","principalMinor":5000,"account":"a","startEpochDay":20500,"planType":"OPEN"}""",
+        "annualInterestBps" to "100", "fees" to """[{"id":"$id","epochDay":20500,"amountMinor":5}]"""
+    )
+
+    @Test fun `only a payment back can hold interest`() {
+        val record = """{"id":"$id","loanId":"$id","amountMinor":5000,"principalMinor":4000,"interestMinor":1000,"account":"a","epochDay":20600}"""
+        check(RecordType.LOAN_PAYMENT, record, "kind" to "\"ADVANCE\"", "kind" to "\"GIFT\"", "principalMinor" to "5000")
+        check(RecordType.LOAN_PAYMENT, record.replace("4000", "5000").replace("1000", "0").replace("}", ""","kind":"ADVANCE"}"""))
+    }
 }

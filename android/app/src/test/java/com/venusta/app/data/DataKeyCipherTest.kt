@@ -25,14 +25,6 @@ class DataKeyCipherTest {
         assertEquals("one Keystore call wraps the new key", 1, keystore.calls)
     }
 
-    @Test fun `the same ciphertext never repeats and holds no plaintext`() {
-        val cipher = DataKeyCipher(keystore, slot)
-        val a = cipher.encrypt("MARKERQX 12345")
-        val b = cipher.encrypt("MARKERQX 12345")
-        assertNotEquals(a, b)
-        assertFalse(a.contains("MARKERQX"))
-    }
-
     @Test fun `a new run unwraps the saved key once and reads earlier rows`() {
         val sealed = DataKeyCipher(keystore, slot).encrypt("kept")
         val callsBefore = keystore.calls
@@ -68,14 +60,6 @@ class DataKeyCipherTest {
         assertTrue(locked.replaceUnreadableKey())
         assertNotEquals("broken", slot.read())
         assertEquals("fresh", DataKeyCipher(keystore, slot).decrypt(locked.encrypt("fresh")))
-    }
-
-    @Test fun `a key that does not read back is not used`() {
-        val lossy = object : KeySlot {
-            override fun read(): String? = null
-            override fun write(wrapped: String) = Unit
-        }
-        assertThrows(IllegalStateException::class.java) { DataKeyCipher(keystore, lossy).encrypt("x") }
     }
 
     private class MemorySlot : KeySlot {

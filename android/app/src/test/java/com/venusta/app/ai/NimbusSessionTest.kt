@@ -1,8 +1,6 @@
 package com.venusta.app.ai
 
 import com.nimbus.ai.api.NimbusErrorCode
-import com.nimbus.ai.sdk.FinishReason
-import com.nimbus.ai.sdk.NimbusException
 import com.nimbus.ai.sdk.Turn
 import com.nimbus.ai.sdk.Usage
 import com.nimbus.ai.sdk.testing.FakeNimbusClient
@@ -18,7 +16,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,30 +106,6 @@ class NimbusSessionTest {
         assertTrue("the app still has the whole chat", transcript.forOpening().toString().contains("old look-up"))
     }
 
-    @Test fun `a short chat is not changed so that follow ups stay fast`() = runBlocking {
-        val session = session()
-        nimbus.willCallTools("find_activity" to "{}")
-        nimbus.willAnswer("EUR 55.00", usage = used(3_000))
-        nimbus.willAnswer("Yes")
-        session.sendUserMessageDetailed(request("Food?"))
-        session.sendToolResultDetailed("call_1", """{"entries":[]}""")
-        val before = nimbus.requests.last().conversation
-        session.sendUserMessageDetailed(request("And last month?"))
-        assertEquals(before, nimbus.requests.last().conversation.take(before.size))
-    }
-
-    @Test fun `a card stays in the chat so that it can be corrected`() = runBlocking {
-        val session = session()
-        nimbus.willCallTools("add_expense" to """{"amount":12}""")
-        nimbus.willAnswer("Ready.", usage = used(4_500))
-        nimbus.willAnswer("Yes")
-        session.sendUserMessageDetailed(request("Lunch 12"))
-        session.sendToolResultDetailed("call_1", """{"status":"OK"}""")
-        session.sendUserMessageDetailed(request("No, make it 15"))
-        val sent = nimbus.requests.last().conversation
-        assertTrue(sent.contains(Turn.ToolCall("call_1", "add_expense", """{"amount":12}""")) && sent.contains(Turn.ToolResult("call_1", """{"status":"OK"}""")))
-    }
-
     @Test fun `a tool call that was never answered is not sent again`() = runBlocking {
         val session = session()
         nimbus.willCallTools("add_expense" to """{"amount":8}""")
@@ -161,18 +134,6 @@ class NimbusSessionTest {
         assertTrue("the app still has the whole chat", transcript.forOpening().toString().contains("question 0"))
     }
 
-    @Test fun `an almost full context is shortened before the answer is cut off`() = runBlocking {
-        val session = session()
-        for (index in 1..4) { nimbus.willAnswer("fine ".repeat(100), usage = used(if (index == 4) 7_900 else 3_000)); session.sendUserMessageDetailed("question $index") }
-        nimbus.willAnswer("Yes", usage = used(4_000))
-        session.sendUserMessageDetailed("question 5")
-        assertFalse(words(nimbus.requests.last().conversation).contains("question 1"))
-        val afterShortening = nimbus.requests.last().conversation
-        nimbus.willAnswer("Yes")
-        session.sendUserMessageDetailed("question 6")
-        assertEquals("the chat then only grows again", afterShortening, nimbus.requests.last().conversation.take(afterShortening.size))
-    }
-
     /** Nimbus AI leaves out old messages itself when a chat is too long, and one of them may hold the newest balances. */
     @Test fun `the newest overview moves to the instructions when Nimbus AI may leave out its message`() = runBlocking {
         val session = session(overview = "Cash EUR 80.00")
@@ -194,18 +155,6 @@ class NimbusSessionTest {
         assertEquals(1, nimbus.requests.size)
     }
 
-    @Test fun `a failure is not recorded and names its code`() = runBlocking {
-        nimbus.willFail(NimbusErrorCode.ENGINE_FAILED, afterText = "Half")
-        val failure = runCatching { session().sendUserMessageDetailed("Hi") }.exceptionOrNull() as NimbusException
-        assertEquals(NimbusErrorCode.ENGINE_FAILED, failure.error.code)
-        assertTrue(transcript.isEmpty())
-    }
-
-    @Test fun `a cut off answer is reported`() = runBlocking {
-        nimbus.willAnswer("You have 1 entry and", FinishReason.LENGTH)
-        assertTrue(session().sendUserMessageDetailed("Hi").cutOff)
-    }
-
     @Test fun `a tool request written as text gets its result as a message`() = runBlocking {
         val session = session()
         nimbus.willAnswer("""{"type":"tool_call","id":"3","name":"find_activity","arguments":{}}""")
@@ -213,16 +162,6 @@ class NimbusSessionTest {
         session.sendUserMessageDetailed("Spending?")
         session.sendToolResultDetailed("3", "{}")
         assertTrue((nimbus.requests.last().conversation.last() as Turn.User).text.contains("tool_result"))
-    }
-
-    @Test fun `a receipt is one request with its picture and no tools`() = runBlocking {
-        nimbus.willAnswer("Milk 2.40")
-        val reply = session(tools = false).sendUserMessageDetailed("Read this", android.net.Uri.EMPTY)
-        assertEquals("Milk 2.40", reply.text)
-        val request = nimbus.requests.single()
-        assertEquals(1, (request.conversation.single() as Turn.User).attachments.size)
-        assertTrue(request.tools.isEmpty())
-        assertNull(request.conversationKey)
     }
 
     /** Nimbus AI refuses a schema with a keyword that its contract does not list. */

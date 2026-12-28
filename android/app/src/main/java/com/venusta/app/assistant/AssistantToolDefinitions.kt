@@ -35,7 +35,7 @@ object AssistantToolDefinitions {
             "amount" to AMOUNT, "category" to CATEGORY, "account" to TEXT, "date" to DATE, "note" to TEXT)),
         tool("add_transfer", "Money moved between the user's own accounts. received: what arrived, only when the accounts hold different currencies.", arguments(listOf("amount", "from", "to"),
             "amount" to AMOUNT, "from" to TEXT, "to" to TEXT, "received" to AMOUNT, "date" to DATE, "note" to TEXT)),
-        tool("add_loan", "A loan. BORROWED: the user got money from the person and must repay. LENT: the user gave money and is owed. Needs months or due; if both are unknown, ask.",
+        tool("add_loan", "A loan. BORROWED: the user got money from the person and must repay. LENT: the user gave money and is owed. months or due only when the user said when it is repaid; without them it goes on the running account with that person.",
             arguments(listOf("direction", "person", "amount"),
                 "direction" to oneOf("BORROWED", "LENT"), "person" to TEXT, "amount" to AMOUNT, "account" to TEXT, "date" to DATE,
                 "months" to """{"type":"integer"}""", "due" to DATE, "note" to TEXT)),

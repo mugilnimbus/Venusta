@@ -1,17 +1,11 @@
 package com.venusta.app.ledger
 
 import com.venusta.app.data.FinanceState
-import com.venusta.app.data.Loan
-import com.venusta.app.data.LoanCashTreatment
 import com.venusta.app.data.LoanDirection
-import com.venusta.app.data.LoanPayment
-import com.venusta.app.data.LoanPaymentOrigin
-import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.ScheduleIntervalUnit
 import com.venusta.app.data.ScheduledPayment
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.UUID
 
 data class MonthlyCycle(val start: LocalDate, val endInclusive: LocalDate)
 
@@ -56,21 +50,6 @@ fun monthlyCycle(today: LocalDate, requestedStartDay: Int): MonthlyCycle {
     val start = if (today.isBefore(candidate)) startOf(thisMonth.minusMonths(1)) else candidate
     val end = startOf(YearMonth.from(start).plusMonths(1)).minusDays(1)
     return MonthlyCycle(start, end)
-}
-
-fun loanScheduleDates(loan: Loan): List<LocalDate> = when (loan.planType) {
-    LoanPlanType.ONE_TIME -> listOf(
-        loan.firstDueEpochDay?.let(LocalDate::ofEpochDay)
-            ?: LocalDate.ofEpochDay(loan.startEpochDay).plusMonths(loan.termMonths.toLong())
-    )
-    LoanPlanType.CUSTOM -> loan.customRepayments.map { LocalDate.ofEpochDay(it.dueEpochDay) }.sorted()
-    LoanPlanType.MONTHLY, LoanPlanType.EMI -> {
-        val start = loan.firstDueEpochDay?.let(LocalDate::ofEpochDay) ?: run {
-            val month = YearMonth.from(LocalDate.ofEpochDay(loan.startEpochDay)).plusMonths(1)
-            month.atDay(loan.dueDay.coerceIn(1, month.lengthOfMonth()))
-        }
-        (0 until loan.termMonths).map { start.plusMonths(it.toLong()) }
-    }
 }
 
 fun nextScheduledDue(payment: ScheduledPayment): LocalDate? {
@@ -150,56 +129,13 @@ internal fun scheduledOccurrencesThrough(payment: ScheduledPayment, endInclusive
     }
 }
 
-private fun unpaidLoanScheduleDates(loan: Loan, state: FinanceState): List<LocalDate> {
-    if (loanOutstandingPrincipal(loan, state) <= 0) return emptyList()
-    val payments = state.loanPayments.filter { it.loanId == loan.id }
-    val explicitlyCompleted = payments.mapNotNull { it.scheduledDueEpochDay }.toSet()
-    var unmatchedLegacy = payments.count { it.scheduledDueEpochDay == null }
-    return loanScheduleDates(loan).filter { due ->
-        when {
-            due.toEpochDay() in explicitlyCompleted -> false
-            unmatchedLegacy > 0 -> { unmatchedLegacy--; false }
-            else -> true
-        }
-    }
-}
-
-fun nextLoanDue(loan: Loan, state: FinanceState): LocalDate? {
-    return unpaidLoanScheduleDates(loan, state).firstOrNull()
-}
-
-fun expectedLoanPayment(loan: Loan, state: FinanceState, due: LocalDate): Long {
-    val principal = loanOutstandingPrincipal(loan, state)
-    val interest = loanAccruedInterest(loan, state, due)
-    return when (loan.planType) {
-        LoanPlanType.ONE_TIME -> principal + interest
-        LoanPlanType.CUSTOM -> loan.customRepayments.firstOrNull { it.dueEpochDay == due.toEpochDay() }?.amountMinor ?: principal + interest
-        LoanPlanType.MONTHLY -> loan.monthlyPaymentMinor.coerceAtLeast(1L).coerceAtMost(principal + interest)
-        LoanPlanType.EMI -> loan.monthlyPaymentMinor.takeIf { it > 0 }
-            ?.coerceAtMost(principal + interest)
-            ?: calculateEmiPaymentMinor(loan.principalMinor, loan.annualInterestBps, loan.termMonths).coerceAtMost(principal + interest)
-    }
-}
-
-/** A payment of a loan, split into what pays the loan down and what is interest. */
-data class ProposedLoanPayment(val principalMinor: Long, val interestMinor: Long) {
-    val amountMinor: Long get() = principalMinor + interestMinor
-}
-
-/** The payment to make when the interest runs up to [on]: the due date, or today when the loan has no due date left. */
-fun proposedLoanPayment(loan: Loan, state: FinanceState, on: LocalDate): ProposedLoanPayment {
-    val expected = expectedLoanPayment(loan, state, on)
-    val interest = loanAccruedInterest(loan, state, on).coerceAtMost(expected)
-    return ProposedLoanPayment((expected - interest).coerceIn(0L, loanOutstandingPrincipal(loan, state)), interest)
-}
-
 fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): List<UpcomingPayment> = buildList {
     state.loans.forEach { loan ->
         nextLoanDue(loan, state)?.let { due ->
             add(UpcomingPayment(
                 key = "loan:${loan.id}:${due.toEpochDay()}",
                 title = if (loan.direction == LoanDirection.BORROWED) "Payment to ${loan.counterparty}" else "Payment from ${loan.counterparty}",
-                amountMinor = expectedLoanPayment(loan, state, due), account = loan.account, dueDate = due,
+                amountMinor = expectedLoanPayment(loan, state, due), account = loanPaymentAccount(loan, state.financialAccounts), dueDate = due,
                 reminderDaysBefore = loan.reminderDaysBefore, kind = UpcomingPaymentKind.LOAN,
                 referenceId = loan.id, incoming = loan.direction == LoanDirection.LENT,
                 currencyCode = referenceCurrency(state, loan.account)
@@ -217,48 +153,6 @@ fun upcomingPayments(state: FinanceState, today: LocalDate = LocalDate.now()): L
         }
     }
 }.sortedWith(compareBy<UpcomingPayment> { it.dueDate }.thenBy { it.title.lowercase() })
-
-/** The instalments of a loan that are due by [end] and not paid yet, late ones included, each as the payment that would settle it. */
-fun plannedLoanPayments(loan: Loan, state: FinanceState, end: LocalDate): List<LoanPayment> {
-    val planned = mutableListOf<LoanPayment>()
-    unpaidLoanScheduleDates(loan, state).filter { !it.isAfter(end) }.forEach { due ->
-        val payment = proposedLoanPayment(loan, state.copy(loanPayments = state.loanPayments + planned), due)
-        if (payment.amountMinor > 0L) planned += LoanPayment(
-            id = "plan:${loan.id}:${due.toEpochDay()}", loanId = loan.id,
-            amountMinor = payment.amountMinor, principalMinor = payment.principalMinor, interestMinor = payment.interestMinor,
-            account = loan.account, epochDay = due.toEpochDay(), scheduledDueEpochDay = due.toEpochDay(), affectsCashBalance = false
-        )
-    }
-    return planned
-}
-
-/** Creates only instalments the user explicitly confirms were already paid. */
-fun historicalLoanPayments(loan: Loan, paidInstallments: Int, today: LocalDate = LocalDate.now()): List<LoanPayment> {
-    if (paidInstallments <= 0) return emptyList()
-    val generated = mutableListOf<LoanPayment>()
-    val calculationLoan = loan.copy(reconciledBalanceMinor = null, reconciledEpochDay = null)
-    var scratch = FinanceState(loans = listOf(calculationLoan))
-    loanScheduleDates(calculationLoan).filter { !it.isAfter(today) }.take(paidInstallments).forEachIndexed { index, due ->
-        val outstanding = loanOutstandingPrincipal(calculationLoan, scratch)
-        if (outstanding <= 0) return@forEachIndexed
-        val interest = loanAccruedInterest(calculationLoan, scratch, due)
-        val total = expectedLoanPayment(calculationLoan, scratch, due).coerceAtLeast(interest + 1L)
-        val principal = (total - interest).coerceIn(0L, outstanding)
-        val actualTotal = principal + interest
-        val payment = LoanPayment(
-            id = UUID.nameUUIDFromBytes("loan:${loan.id}:paid:${due.toEpochDay()}".toByteArray()).toString(),
-            loanId = loan.id, amountMinor = actualTotal, principalMinor = principal, interestMinor = interest,
-            account = loan.account, epochDay = due.toEpochDay(),
-            note = "Historical instalment ${index + 1} confirmed paid during loan setup",
-            scheduledDueEpochDay = due.toEpochDay(),
-            affectsCashBalance = loan.cashTreatment == LoanCashTreatment.FULL_HISTORY,
-            origin = LoanPaymentOrigin.HISTORICAL_RECONCILIATION
-        )
-        generated += payment
-        scratch = scratch.copy(loanPayments = generated.toList())
-    }
-    return generated
-}
 
 /** What the user has to pay tomorrow in one currency. */
 fun tomorrowOutgoing(payments: List<UpcomingPayment>, currency: String, today: LocalDate): Long =

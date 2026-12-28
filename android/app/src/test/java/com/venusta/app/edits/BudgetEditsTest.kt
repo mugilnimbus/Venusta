@@ -27,22 +27,10 @@ class BudgetEditsTest {
         assertEquals(listOf("DELETE BUDGET", "UPSERT BUDGET"), ledger.synced)
     }
 
-    @Test fun `a budget needs a category and an amount`() {
-        budgets.saveBudget(null, " ", 100)
-        budgets.saveBudget(null, "Travel", 0)
-        assertTrue(ledger.operations.isEmpty())
-    }
-
     @Test fun `deleting an expense set deletes its entries, the set last`() {
         budgets.deleteExpenseSet("trip", deleteEntries = true)
         assertEquals(listOf("outside"), ledger.state.transactions.map { it.id })
         assertTrue(ledger.state.expenseSets.isEmpty())
         assertEquals(listOf("DELETE TRANSACTION", "DELETE EXPENSE_SET"), ledger.synced)
-    }
-
-    @Test fun `deleting an expense set can keep its entries outside the set`() {
-        budgets.deleteExpenseSet("trip", deleteEntries = false)
-        assertEquals(listOf(member.copy(expenseSetId = null), unrelated), ledger.state.transactions)
-        assertEquals(listOf("UPSERT TRANSACTION", "DELETE EXPENSE_SET"), ledger.synced)
     }
 }

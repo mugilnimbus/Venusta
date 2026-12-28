@@ -52,15 +52,21 @@ import kotlinx.serialization.Serializable
     val cashTreatment: String = "FULL_HISTORY", val initialCashImpactMinor: Long = principalMinor,
     val reconciledBalanceMinor: Long? = null, val reconciledEpochDay: Long? = null,
     val purpose: String = "CASH", val downPaymentMinor: Long = 0,
-    val initialAccountChangeMinor: Long = if (direction == "BORROWED") initialCashImpactMinor else -initialCashImpactMinor
+    val initialAccountChangeMinor: Long = if (direction == "BORROWED") initialCashImpactMinor else -initialCashImpactMinor,
+    val interestBasis: String = "REDUCING", val dayCount: String = "ACTUAL_365", val unpaidInterest: String = "SEPARATE",
+    val rateChanges: List<LoanRateChangePayload> = emptyList(), val fees: List<LoanFeePayload> = emptyList(), val balloonMinor: Long = 0
 )
+
+@Serializable internal data class LoanRateChangePayload(val epochDay: Long, val annualInterestBps: Int, val monthlyPaymentMinor: Long? = null)
+
+@Serializable internal data class LoanFeePayload(val id: String, val epochDay: Long, val amountMinor: Long, val account: String? = null)
 
 @Serializable internal data class PlannedLoanPaymentPayload(val id: String, val dueEpochDay: Long, val amountMinor: Long)
 
 @Serializable internal data class LoanPaymentPayload(
     val id: String, val loanId: String, val amountMinor: Long, val principalMinor: Long, val interestMinor: Long,
     val account: String, val epochDay: Long, val note: String = "", val scheduledDueEpochDay: Long? = null,
-    val affectsCashBalance: Boolean = true, val origin: String = "MANUAL"
+    val affectsCashBalance: Boolean = true, val origin: String = "MANUAL", val kind: String = "REPAYMENT"
 )
 
 @Serializable internal data class ScheduledPaymentPayload(

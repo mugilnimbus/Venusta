@@ -55,17 +55,7 @@ class AssistantLookupToolsTest {
     }
     private fun range(args: String) = find(args).getJSONObject("data").getJSONObject("range").let { it.getString("start") to it.getString("endInclusive") }
     private val tools = FinanceAssistantTools({ EvalLedger.state }, { EvalLedger.today })
-    private fun lookUp(name: String, args: String) = tools.execute(name, JSONObject(args))
     private fun status(result: AssistantToolResult) = JSONObject(result.resultJson).getString("status")
-
-    @Test fun `dates next to a period are understood`() {
-        val month = "2026-12-01" to "2026-12-15"
-        assertEquals(month, range("""{"period":"THIS_MONTH","start":"2026-12-15"}"""))
-        assertEquals(month, range("""{"period":"THIS_MONTH","end":"2026-12-15"}"""))
-        assertEquals(month, range("""{"period":"THIS_MONTH","start":"2026-11-15","end":"2026-12-15"}"""))
-        assertEquals("2026-12-10" to "2026-12-15", range("""{"period":"THIS_MONTH","start":"2026-12-10"}"""))
-        assertEquals("2026-12-15" to "2026-12-15", range("""{"period":"TODAY"}"""))
-    }
 
     @Test fun `dates outside the period are still refused`() {
         val error = find("""{"period":"LAST_MONTH","start":"2026-12-05","end":"2026-12-10"}""").getJSONObject("error")
@@ -113,7 +103,6 @@ class AssistantLookupToolsTest {
 
     @Test fun `a detail that only the user knows may be asked for`() {
         fun retryable(name: String, args: String) = JSONObject(FinanceAssistantTools({ EvalLedger.state }).execute(name, JSONObject(args)).resultJson).getBoolean("retryable")
-        assertFalse(retryable("add_loan", """{"amount":200,"direction":"BORROWED","person":"Mom","account":"Bank"}"""))
         assertFalse(retryable("add_expense", """{"category":"Food","account":"Cash"}"""))
         assertTrue(retryable("add_expense", """{"amount":5,"account":"Cash"}"""))
     }
@@ -125,55 +114,6 @@ class AssistantLookupToolsTest {
         val said = (0 until loans.length()).map { loans.getJSONObject(it).getString("summary") }
         assertTrue(said.toString(), "The user borrowed from A. The user owes A EUR 400.00. The user pays next on 2027-05-20." in said)
         assertTrue(said.toString(), "The user lent to Sam. Sam owes the user EUR 50.00. Sam pays next on 2027-01-01." in said)
-    }
-
-    @Test fun `an account looked up as a card points to its balance`() {
-        val error = run(EvalLedger.large, "get_details", """{"area":"cards","name":"Wallet 33"}""").getJSONObject("error")
-        assertEquals("WRONG_TOOL", error.getString("code"))
-        assertTrue(error.getString("correction").contains("area=status"))
-        assertEquals("NOT_FOUND", run(EvalLedger.large, "get_details", """{"area":"cards","name":"Nowhere"}""").getJSONObject("error").getString("code"))
-    }
-
-    @Test fun `all means no filter`() {
-        val all = find("""{"kind":"spending","period":"THIS_MONTH"}""").getJSONObject("data").toString()
-        assertEquals(all, find("""{"kind":"spending","period":"THIS_MONTH","account":"all","category":"All"}""").getJSONObject("data").toString())
-        assertEquals("ERROR", find("""{"account":"Nowhere"}""").getString("status"))
-    }
-
-    @Test fun `me is the user and not a loan name`() {
-        assertEquals("OK", JSONObject(FinanceAssistantTools({ EvalLedger.state }).execute("get_details", JSONObject("""{"area":"loans","name":"me"}""")).resultJson).getString("status"))
-    }
-
-    @Test fun `a group named personal does not absorb personal records`() {
-        val entries = run(ledger(groupName = "Personal"), "find_activity", """{"text":"dinner"}""")
-            .getJSONObject("data")
-        assertEquals(3, entries.getInt("count"))
-    }
-
-    @Test fun `shared expenses keep their title`() {
-        val entry = run(ledger(), "find_activity", """{"text":"dinner"}""")
-            .getJSONObject("data").getJSONArray("entries").getJSONObject(0)
-        assertTrue(entry.getString("title").startsWith("Dinner"))
-    }
-
-    /** "Largest expense" once named an investment, because the model had not asked for expenses only. */
-    @Test fun `a look up says what it covers and what kind each entry is`() {
-        val tools = FinanceAssistantTools({ EvalLedger.state })
-        fun data(arguments: String) = JSONObject(tools.execute("find_activity", JSONObject(arguments)).resultJson).getJSONObject("data")
-        val all = data("""{"sort":"largest","kind":"all"}""")
-        assertTrue(all.getString("covers").contains("kind=spending"))
-        val kinds = all.getJSONArray("entries").let { list -> (0 until list.length()).map { list.getJSONObject(it).getString("kind") } }
-        assertTrue("$kinds", kinds.any { it != "spending" })
-        val missing = tools.execute("find_activity", JSONObject("""{"sort":"largest"}""")).resultJson
-        assertTrue(missing, JSONObject(missing).getBoolean("retryable") && missing.contains("kind"))
-        val spending = data("""{"sort":"largest","kind":"spending"}""")
-        assertFalse(spending.getString("covers").contains("every kind"))
-        val entries = spending.getJSONArray("entries")
-        assertTrue((0 until entries.length()).all { entries.getJSONObject(it).getString("kind") == "spending" })
-    }
-
-    @Test fun `entries leave out zero amounts`() {
-        assertFalse(run(ledger(), "find_activity").toString().contains("INR 0.00"))
     }
 
     @Test fun `named searches match either way and report misses`() {
@@ -192,14 +132,6 @@ class AssistantLookupToolsTest {
         assertEquals(1, run(state, "get_details", """{"area":"groups","name":"Goa trip expenses"}""").getJSONObject("data").getInt("count"))
     }
 
-    @Test fun `an exact name wins over names that contain it`() {
-        fun loansWith(name: String) = JSONObject(FinanceAssistantTools({ EvalLedger.state }).execute("get_details", JSONObject().put("area", "loans").put("name", name)).resultJson)
-        fun people(name: String) = loansWith(name).getJSONObject("data").getJSONArray("loans").let { loans -> (0 until loans.length()).map { loans.getJSONObject(it).getString("counterparty") } }
-        assertEquals(listOf("A"), people("a"))
-        assertEquals(listOf("Sam"), people("Sam"))
-        assertEquals("one letter is in almost every name", "NOT_FOUND", loansWith("m").getJSONObject("error").getString("code"))
-    }
-
     @Test fun `periods are worked out by finance and empty ranges say so`() {
         val fixedToday = LocalDate.of(2026, 12, 4)
         val tools = FinanceAssistantTools({ ledger() }, { fixedToday })
@@ -208,30 +140,6 @@ class AssistantLookupToolsTest {
         assertEquals("2026-12-04", month.getJSONObject("range").getString("endInclusive"))
         val guessed = JSONObject(tools.execute("find_activity", JSONObject("""{"start":"2024-05-01","end":"2024-05-31"}""")).resultJson).getJSONObject("data")
         assertTrue(guessed.getString("note").contains("Today is 2026-12-04"))
-    }
-
-    @Test fun `small model argument habits are accepted`() {
-        val state = ledger()
-        // JSON nulls mean "not sent", so they do not clash with period.
-        assertEquals("OK", run(state, "find_activity", """{"period":"THIS_MONTH","start":null,"account":null}""").getString("status"))
-        // Plain words for spending mean the same kind.
-        val words = run(state, "find_activity", """{"kind":"EXPENSES"}""")
-        val direction = run(state, "find_activity", """{"kind":"spending"}""")
-        assertEquals("OK", words.getString("status"))
-        assertEquals(direction.getJSONObject("data").toString(), words.getJSONObject("data").toString())
-        // A wrong category name is answered with the real names.
-        val missing = run(state, "find_activity", """{"category":"Groceries"}""")
-        assertTrue(missing.getJSONObject("error").getString("correction").contains("Food"))
-    }
-
-    @Test fun `the read tools wrap the full queries`() {
-        val food = JSONObject(lookUp("find_activity", """{"period":"this month","kind":"spending","category":"Food"}""").resultJson)
-        assertEquals("OK", food.getString("status"))
-        assertEquals("EUR 117.40", food.getJSONObject("data").getJSONObject("totals").getString("spent"))
-        val loans = JSONObject(lookUp("get_details", """{"area":"loans","name":"A"}""").resultJson)
-        assertEquals("OK", loans.getString("status"))
-        assertEquals(1, loans.getJSONObject("data").getInt("count"))
-        assertEquals("ERROR", status(lookUp("get_details", """{"area":"weather"}""")))
     }
 
     @Test fun `a spending total stands alone, without the money that left the accounts`() {

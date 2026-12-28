@@ -11,29 +11,33 @@ import com.venusta.app.data.InvestmentEntry
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanFee
 import com.venusta.app.data.LoanPayment
 import com.venusta.app.data.LoanPurpose
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
+import com.venusta.app.data.UnpaidInterest
 import java.time.LocalDate
 import kotlin.math.abs
 
 /**
  * The user's own book: one posting rule for each kind of record (docs/MONEY_MODEL.md sections 6 to 10).
- * Money that changes currency passes through the currency exchange accounts (M-03).
+ * Money that changes currency passes through the currency exchange accounts (M-03). Unpaid interest is added to a loan on the
+ * due dates before [today].
  */
-class PersonalBook(val state: FinanceState) {
+class PersonalBook(val state: FinanceState, private val today: LocalDate = LocalDate.now()) {
     val home = homeCurrency(state)
     private val ownAccounts = hashMapOf<String, LedgerAccount>()
-    private val paymentsByLoan by lazy { state.loanPayments.groupBy { it.loanId } }
+    private val paymentsByLoan by lazy { state.loanPayments.asReversed().groupBy { it.loanId } }
     private val investmentIds by lazy { state.investments.mapTo(hashSetOf()) { it.id } }
 
     val journal: Journal by lazy {
-        val records = state.transactions.map(::transaction) + state.transfers.mapNotNull(::transfer) +
-            state.groups.flatMap { group -> group.expenses.mapNotNull { groupEntry(group, it) } + group.settlements.mapNotNull { settlement(group, it) } } +
-            state.loans.flatMap(::loan) + state.investmentEntries.mapNotNull(::investmentEntry)
+        val records = state.transactions.asReversed().map(::transaction) + state.transfers.asReversed().mapNotNull(::transfer) +
+            state.groups.flatMap { group -> group.expenses.asReversed().mapNotNull { groupEntry(group, it) } + group.settlements.asReversed().mapNotNull { settlement(group, it) } } +
+            state.loans.flatMap(::loan) + state.investmentEntries.asReversed().mapNotNull(::investmentEntry)
         Journal(openings(Journal(records)) + records)
     }
 
@@ -130,11 +134,20 @@ class PersonalBook(val state: FinanceState) {
         return cash(account, moneyIn, home, item.accountAmountMinor)
     }
 
-    /** A loan's start, its payments, and the lender's balance when the user entered one. */
+    /** A loan's start, its fees and payments, the lender's balance, and the unpaid interest that became part of it. */
     fun loan(loan: Loan): List<JournalEntry> {
-        val payments = paymentsByLoan[loan.id].orEmpty().map { loanPayment(loan, it) }
-        val history = listOf(loanStart(loan)) + payments
-        return history + listOfNotNull(reconciliation(loan, history))
+        val history = listOf(loanStart(loan)) + loan.fees.map { loanFee(loan, it) } + paymentsByLoan[loan.id].orEmpty().map { loanPayment(loan, it) }
+        val dueDays = if (loan.unpaidInterest == UnpaidInterest.ADDED) loanScheduleDates(loan).map { it.toEpochDay() }.filter { it < today.toEpochDay() } else emptyList()
+        val (before, after) = dueDays.partition { due -> loan.reconciledEpochDay?.let { due <= it } == true }
+        val told = withUnpaidInterest(loan, history, before).let { it + listOfNotNull(reconciliation(loan, it)) }
+        return withUnpaidInterest(loan, told, after)
+    }
+
+    /** Adds the interest that is still unpaid on each of [dueDays] to the loan. */
+    private fun withUnpaidInterest(loan: Loan, entries: List<JournalEntry>, dueDays: List<Long>): List<JournalEntry> {
+        if (dueDays.isEmpty()) return entries
+        val postings = LoanPostings(loan, entries)
+        return entries + dueDays.mapNotNull { due -> postings.unpaidInterest(due).takeIf { it > 0L }?.let { interestAdded(loan, due, it) }?.also(postings::add) }
     }
 
     fun loanAccount(loan: Loan) = LedgerAccount(
@@ -161,15 +174,35 @@ class PersonalBook(val state: FinanceState) {
     /** A payment from before the user tracked the account takes no money from it. */
     private fun loanPayment(loan: Loan, item: LoanPayment): JournalEntry {
         val account = loanAccount(loan)
-        val sign = if (loan.direction == LoanDirection.BORROWED) 1L else -1L
-        val interest = LedgerAccount(AccountKey.LoanInterest(loan.id), if (sign > 0) AccountKind.EXPENSE else AccountKind.INCOME, account.currency)
+        val sign = if ((loan.direction == LoanDirection.BORROWED) == (item.kind == LoanEntryKind.REPAYMENT)) 1L else -1L
         val money = if (item.affectsCashBalance) cash(item.account, -sign * item.amountMinor, account.currency, item.accountAmountMinor)
         else listOf(startingPosition(account.currency, -sign * item.amountMinor))
         return JournalEntry(
-            RecordRef(RecordKind.LOAN_PAYMENT, item.id), item.epochDay, "Payment: ${loanName(loan)}",
-            (money + Posting(account, sign * item.principalMinor) + Posting(interest, sign * (item.amountMinor - item.principalMinor))).filter { it.amountMinor != 0L }
+            RecordRef(RecordKind.LOAN_PAYMENT, item.id), item.epochDay, (if (item.kind == LoanEntryKind.ADVANCE) "" else "Payment: ") + loanName(loan),
+            (money + Posting(account, sign * item.principalMinor) + Posting(loanInterest(loan), sign * (item.amountMinor - item.principalMinor))).filter { it.amountMinor != 0L }
         )
     }
+
+    /** A fee costs the borrower. Without an account it makes the loan larger. */
+    private fun loanFee(loan: Loan, item: LoanFee): JournalEntry {
+        val account = loanAccount(loan)
+        val cost = if (loan.direction == LoanDirection.BORROWED) item.amountMinor else -item.amountMinor
+        val fees = LedgerAccount(AccountKey.LoanFees(loan.id), if (cost > 0) AccountKind.EXPENSE else AccountKind.INCOME, account.currency)
+        val money = item.account?.let { cash(it, -cost, account.currency, null) } ?: listOf(Posting(account, -cost))
+        return JournalEntry(RecordRef(RecordKind.LOAN_FEE, item.id), item.epochDay, "Fee: ${loanName(loan)}", money + Posting(fees, cost))
+    }
+
+    private fun interestAdded(loan: Loan, day: Long, amountMinor: Long): JournalEntry {
+        val cost = if (loan.direction == LoanDirection.BORROWED) amountMinor else -amountMinor
+        return JournalEntry(
+            RecordRef(RecordKind.LOAN_INTEREST_ADDED, "${loan.id}:$day"), day, "Unpaid interest: ${loanName(loan)}",
+            listOf(Posting(loanAccount(loan), -cost), Posting(loanInterest(loan), cost))
+        )
+    }
+
+    private fun loanInterest(loan: Loan) = LedgerAccount(
+        AccountKey.LoanInterest(loan.id), if (loan.direction == LoanDirection.BORROWED) AccountKind.EXPENSE else AccountKind.INCOME, loanAccount(loan).currency
+    )
 
     /** Brings the loan to the balance the lender gave on that day; later payments count from there. */
     private fun reconciliation(loan: Loan, history: List<JournalEntry>): JournalEntry? {

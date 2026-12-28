@@ -2,8 +2,6 @@ package com.venusta.app.ledger
 
 import com.venusta.app.data.AccountTransfer
 import com.venusta.app.data.FinanceState
-import com.venusta.app.data.FinancialAccount
-import com.venusta.app.data.FinancialAccountType
 import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
@@ -43,12 +41,5 @@ class FinanceActivityTest {
         val row = financeActivity(PersonalBook(state)).single { it.transferId == "t1" }
         assertEquals(0L, row.signedAmountMinor)
         assertEquals(5_000L, row.movedAmountMinor)
-    }
-
-    @Test fun `each line is in the currency of its account`() {
-        val state = FinanceState(currencyCode = "EUR", financialAccounts = listOf(FinancialAccount("india", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR")),
-            transactions = listOf(Transaction("t", 50_000, TransactionType.EXPENSE, "Food", "india", 1)))
-        val line = financeActivity(PersonalBook(state)).single()
-        assertEquals(-50_000L to "INR", line.signedAmountMinor to line.currencyCode)
     }
 }

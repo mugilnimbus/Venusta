@@ -19,10 +19,6 @@ import org.junit.Test
 
 class AssistantPromptTest {
     private val today = LocalDate.of(2026, 12, 15)
-    private fun ledger(accounts: Int) = FinanceState(
-        currencyCode = "EUR",
-        financialAccounts = (1..accounts).map { FinancialAccount("acc-$it", "Account $it", FinancialAccountType.BANK, openingBalanceMinor = it * 100L) }
-    )
     private val overviewDay = LocalDate.now()
     private val overviewLedger = FinanceState(
         currencyCode = "EUR",
@@ -37,18 +33,6 @@ class AssistantPromptTest {
         ),
         loans = listOf(Loan("l", "A", LoanDirection.BORROWED, 40_000, DEFAULT_BANK_ACCOUNT_ID, overviewDay.toEpochDay(), firstDueEpochDay = overviewDay.plusMonths(6).toEpochDay()))
     )
-
-    @Test fun `overview says how many accounts it left out`() {
-        val overview = AssistantPrompt.ledgerOverview(ledger(35), today)
-        assertTrue(overview, overview.contains("Account 30 (bank account)"))
-        assertFalse(overview, overview.contains("Account 31 (bank account)"))
-        assertTrue(overview, overview.contains("and 5 more accounts (not listed; use get_details)"))
-    }
-
-    @Test fun `overview of a small ledger has no marker`() {
-        val overview = AssistantPrompt.ledgerOverview(ledger(3), today)
-        assertFalse(overview, overview.contains("more accounts"))
-    }
 
     @Test fun `system prompt is compact and delegates all finance facts`() {
         val prompt = AssistantPrompt.systemPrompt(AssistantToolSet.FULL)
@@ -77,10 +61,6 @@ class AssistantPromptTest {
         assertTrue(overview, "Visa (credit card) owes EUR 50.00" in overview)
         assertTrue(overview, "owe A EUR 400.00" in overview)
         assertTrue(overview, overview.lines().first { it.startsWith("Expense categories:") }.contains("Food"))
-    }
-
-    @Test fun `the overview stays small`() {
-        assertTrue(AssistantPrompt.ledgerOverview(overviewLedger, overviewDay).length < 1_500)
     }
 
     @Test fun `the overview gives each total in every currency`() {

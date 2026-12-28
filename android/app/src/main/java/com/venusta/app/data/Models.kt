@@ -170,84 +170,6 @@ data class MonthLock(
 )
 
 @Serializable
-enum class LoanDirection(val label: String) {
-    BORROWED("I borrowed"),
-    LENT("I lent")
-}
-
-@Serializable
-enum class LoanPlanType(val label: String) {
-    ONE_TIME("One-time repayment"),
-    CUSTOM("Custom repayments"),
-    MONTHLY("Stable monthly repayment"),
-    EMI("EMI with interest")
-}
-
-@Serializable
-enum class LoanCashTreatment(val label: String) {
-    FULL_HISTORY("Import full cash history"),
-    LIABILITY_ONLY("Track remaining debt only"),
-    CURRENT_REMAINDER("Add only cash still available")
-}
-
-@Serializable
-enum class LoanPurpose(val label: String) {
-    CASH("Cash loan"),
-    VEHICLE("Vehicle finance"),
-    PROPERTY("Property / mortgage"),
-    PRODUCT("Product EMI"),
-    EDUCATION("Education loan"),
-    OTHER("Other financed purchase")
-}
-
-@Serializable
-enum class LoanInterestMode(val label: String) {
-    KNOWN_RATE("I know the rate"),
-    DERIVED_FROM_PAYMENT("Calculate from payment"),
-    VARIABLE_RATE("Variable or changing rate")
-}
-
-@Serializable
-data class PlannedLoanPayment(
-    val id: String,
-    val dueEpochDay: Long,
-    val amountMinor: Long
-)
-
-/**
- * A loan principal is a liability or receivable, never income or spending.
- * Cash moves when the loan starts and when a repayment is recorded. Only the
- * interest part of a repayment contributes to income/expense reports.
- */
-@Serializable
-data class Loan(
-    val id: String,
-    val counterparty: String,
-    val direction: LoanDirection,
-    val principalMinor: Long,
-    val account: String,
-    val startEpochDay: Long,
-    val planType: LoanPlanType = LoanPlanType.ONE_TIME,
-    val annualInterestBps: Int = 0,
-    val interestMode: LoanInterestMode = LoanInterestMode.KNOWN_RATE,
-    val termMonths: Int = 1,
-    val dueDay: Int = 1,
-    val monthlyPaymentMinor: Long = 0,
-    val note: String = "",
-    val firstDueEpochDay: Long? = null,
-    val reminderDaysBefore: Int = 1,
-    val customRepayments: List<PlannedLoanPayment> = emptyList(),
-    val cashTreatment: LoanCashTreatment = LoanCashTreatment.FULL_HISTORY,
-    val initialCashImpactMinor: Long = principalMinor,
-    val reconciledBalanceMinor: Long? = null,
-    val reconciledEpochDay: Long? = null,
-    val purpose: LoanPurpose = LoanPurpose.CASH,
-    val downPaymentMinor: Long = 0,
-    /** Signed change to the selected account. Positive adds usable cash; negative removes it. */
-    val initialAccountChangeMinor: Long = if (direction == LoanDirection.BORROWED) initialCashImpactMinor else -initialCashImpactMinor
-)
-
-@Serializable
 enum class InvoiceScanMode(val label: String) {
     ENHANCED_OCR("Enhanced on-device OCR"),
     LOCAL_VISION_AI("Send image to local vision AI")
@@ -276,32 +198,12 @@ data class PrivacyPreferences(
     init { require(relockAfterSeconds in 0..300) }
 }
 
-@Serializable
-enum class LoanPaymentOrigin { MANUAL, HISTORICAL_RECONCILIATION }
-
-@Serializable
-data class LoanPayment(
-    val id: String,
-    val loanId: String,
-    val amountMinor: Long,
-    val principalMinor: Long,
-    val interestMinor: Long,
-    val account: String,
-    val epochDay: Long,
-    val note: String = "",
-    val scheduledDueEpochDay: Long? = null,
-    val affectsCashBalance: Boolean = true,
-    val origin: LoanPaymentOrigin = LoanPaymentOrigin.MANUAL,
-    /** What [account] really paid or received, in its currency. Only when it holds another currency than the entry. */
-    val accountAmountMinor: Long? = null
-)
-
+/** A reminder plan. It changes cash only after the user records it as paid. */
 @Serializable
 enum class ScheduleIntervalUnit(val label: String) {
     DAYS("Days"), WEEKS("Weeks"), MONTHS("Months"), YEARS("Years")
 }
 
-/** A reminder plan. It changes cash only after the user records it as paid. */
 @Serializable
 data class ScheduledPayment(
     val id: String,

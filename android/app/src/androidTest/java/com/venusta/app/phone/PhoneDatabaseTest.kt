@@ -1,4 +1,4 @@
-package com.venusta.app
+package com.venusta.app.phone
 
 import android.content.Context
 import android.content.ContextWrapper
@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** The phone's database refuses work on the screen's thread, so only a phone test shows that. Uses its own empty ledger. */
-class EraseAndHistoryDeviceTest {
+class PhoneDatabaseTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext
     private val separate = object : ContextWrapper(app) {

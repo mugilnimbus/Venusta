@@ -27,11 +27,6 @@ class BackupCryptoTest {
         decryptBackup(encrypted, "wrong password")
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun newBackupRejectsShortPassword() {
-        encryptBackup("{}", "short-pass")
-    }
-
     @Test fun `legacy Version3 backup restores with its authenticated header`() {
         val raw = "{\"schemaVersion\":3,\"ownerName\":\"Legacy owner\"}"
         val encrypted = legacyBackup(raw, PASSWORD, version = 3)

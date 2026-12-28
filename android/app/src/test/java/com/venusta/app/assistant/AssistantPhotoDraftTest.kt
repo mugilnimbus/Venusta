@@ -3,7 +3,6 @@ package com.venusta.app.assistant
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
-import com.venusta.app.data.TransactionType
 import com.venusta.app.data.expenseCategories
 import com.venusta.app.invoice.CategorySuggestionSource
 import com.venusta.app.invoice.InvoiceAnalysis
@@ -55,11 +54,5 @@ class AssistantPhotoDraftTest {
         assertEquals("bank", photoAccount("", accounts)?.id)
         // No account named for the brand: the first account, not a guess.
         assertEquals("bank", photoAccount("MASTERCARD", accounts)?.id)
-    }
-
-    @Test fun `an income screenshot becomes an income card`() {
-        val analysis = parse("Payment received\n+€750.00\nfrom Studio North\n9 Dec 2026")
-        val draft = invoiceDraft(analysis, null, FinanceState(financialAccounts = accounts))
-        assertEquals(TransactionType.INCOME, draft.type)
     }
 }

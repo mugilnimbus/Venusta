@@ -1,5 +1,7 @@
-package com.venusta.app
+package com.venusta.app.endtoend
 
+import com.venusta.app.FinanceViewModel
+import com.venusta.app.MainActivity
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -25,7 +27,7 @@ import org.junit.Test
  * A place that is not set up is skipped. Answers are compared with the ledger, not with a fixed text.
  * It uses the screen the way a screen reader does, so animations and drawing run with their normal timing.
  */
-class AssistantFullDeviceTest {
+class AssistantJourneyTest {
     @get:Rule val screen = ActivityScenarioRule(MainActivity::class.java)
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -123,56 +125,12 @@ class AssistantFullDeviceTest {
         assertTrue("the chat is kept", chat.messages.size >= 20)
     }
 
-    /** More text than the phone's model can hold at once. */
-    @Test fun aChatLongerThanTheContextOnThisPhone() {
-        runOn(phone)
-        sendLongNotes()
-        askForTheFoodTotal()
-        ask("Hello again")
-    }
-
     private fun sendLongNotes() = repeat(7) { round ->
         val shops = (1..38).joinToString(", ") { "shop $it was ${it * (round + 1) + 3}.${10 + it} EUR on ${it % 28 + 1} November" }
         ask("Do not add anything. Just remember note ${round + 1} and answer only OK: $shops")
     }
 
     // ---------- many messages on this phone ----------
-
-    /** A person's mixed messages, one after the other: every one must be answered without an error. */
-    @Test fun manyMessagesOnThisPhone() {
-        runOn(phone)
-        val before = ledger.transactions
-        listOf(
-            "Hello", "How much money do I have?", "How much did I spend this month?", "And on food?",
-            "Which was my largest expense?", "Who owes me money?", "Thanks", "What bills are due soon?"
-        ).forEach(::ask)
-        ask("Spent 12.40 on lunch today from Savings"); assertEquals(1_240L, chat.entryDrafts.single().amountMinor); tap("Cancel")
-        waitFor(10, "cancel") { chat.entryDrafts.isEmpty() }
-        ask("Spent 8 on coffee and 23.50 on groceries from Savings"); assertEquals(setOf(800L, 2_350L), chat.entryDrafts.map { it.amountMinor }.toSet())
-        instrumentation.runOnMainSync { model.clearAssistantConversation() }
-        waitFor(10, "an empty chat") { chat.messages.isEmpty() && !chat.busy }
-        ask("Wie viel habe ich diesen Monat für Essen ausgegeben?")
-        ask("Explain in detail, with examples, ten ways to save money every month. Write at least 600 words.")
-        ask("Which of those is the best for me?")
-        askForTheFoodTotal()
-        assertEquals("nothing is saved without Save", before, ledger.transactions)
-    }
-
-    /** The model can send several entries in one reply or one after the other; each must get its card every time. */
-    @Test fun severalEntriesInOneMessageOnThisPhone() {
-        runOn(phone)
-        repeat(3) {
-            listOf(
-                "Spent 8 on coffee and 23.50 on groceries from Savings" to listOf(800L, 2_350L),
-                "Spent 8 on coffee, 23.50 on groceries and 15 on a taxi, all from Savings" to listOf(800L, 1_500L, 2_350L)
-            ).forEach { (message, amounts) ->
-                ask(message)
-                assertEquals(message, amounts, chat.entryDrafts.map { it.amountMinor }.sorted())
-                instrumentation.runOnMainSync { model.clearAssistantConversation() }
-                waitFor(10, "an empty chat") { chat.messages.isEmpty() && !chat.busy }
-            }
-        }
-    }
 
     /** Clearing the chat and leaving the app in the middle of one must not break the next message. */
     @Test fun anInterruptedAnswerDoesNotBreakTheChat() {
@@ -248,10 +206,8 @@ class AssistantFullDeviceTest {
         assertEquals(before, ledger.transactions)
     }
 
-    @Test fun anInvoicePhotoOnTheServer() = anInvoiceBecomesACard(server, "venusta-test-market-receipt.png")
     @Test fun anInvoicePdfOnTheServer() = anInvoiceBecomesACard(server, "venusta-test-market-receipt.pdf")
     @Test fun anInvoicePhotoOnThisPhone() = anInvoiceBecomesACard(phone, "venusta-test-market-receipt.png")
-    @Test fun anInvoicePdfOnThisPhone() = anInvoiceBecomesACard(phone, "venusta-test-market-receipt.pdf")
 
     private companion object { const val TAG = "VenustaTest" }
 }

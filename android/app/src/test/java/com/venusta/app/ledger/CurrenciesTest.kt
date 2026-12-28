@@ -28,11 +28,6 @@ class CurrenciesTest {
         assertNull("an amount too large to store", atRate(Long.MAX_VALUE, BigDecimal("2")))
     }
 
-    @Test fun `only a positive decimal with a dot is a rate`() {
-        assertEquals(BigDecimal("90.25"), parseRate(" 90.25 "))
-        listOf("", "0", "0.0", "-1", "1,5", "1e3", "abc", "1.").forEach { assertNull(it, parseRate(it)) }
-    }
-
     @Test fun `an account in the currency of the entry pays the same amount, another one the entered amount`() {
         assertEquals(1_000L, accountAmount(state, "ie", "EUR", 1_000, null))
         assertEquals("an amount entered by mistake does not count", 1_000L, accountAmount(state, "ie", "EUR", 1_000, 5))

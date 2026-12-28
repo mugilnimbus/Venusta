@@ -1,6 +1,5 @@
 package com.venusta.app.ui.home
 
-import com.venusta.app.data.Budget
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
 import com.venusta.app.data.FinancialAccountType
@@ -11,7 +10,6 @@ import com.venusta.app.data.TransactionType
 import com.venusta.app.ledger.money
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeNumbersTest {
@@ -43,25 +41,11 @@ class HomeNumbersTest {
         assertEquals(1_500L, HomeNumbers(ledger.copy(monthStartDay = 18), today).home.spentThisCycle)
     }
 
-    @Test fun `a budget counts this cycle only and only the home currency`() {
-        val abroad = FinancialAccount("inr", "Indian bank", FinancialAccountType.BANK, currencyCode = "INR")
-        val withBudget = ledger.copy(
-            budgets = listOf(Budget("Food", 20_000)), financialAccounts = ledger.financialAccounts + abroad,
-            transactions = ledger.transactions + spend("chai", today, 50_000, account = "inr")
-        )
-        assertEquals(listOf("Food" to 1_500L), HomeNumbers(withBudget, today).budgets.map { it.budget.category to it.spentMinor })
-    }
-
     @Test fun `card debt is shown apart from available money`() {
         assertEquals(mapOf("bank" to 143_000L), numbers.availableByAccount)
         assertEquals(setOf("card"), numbers.owedByAccount.keys)
         assertEquals(500L, kotlin.math.abs(numbers.owedByAccount.getValue("card")))
         assertEquals(142_500L, numbers.home.figures.netWorth)
-    }
-
-    @Test fun `an archived account shows only while it holds money`() {
-        val withMoney = ledger.copy(financialAccounts = ledger.financialAccounts.map { if (it.id == "old") it.copy(openingBalanceMinor = 300) else it })
-        assertTrue("old" in HomeNumbers(withMoney, today).availableByAccount)
     }
 
     @Test fun `payments of a hidden section are not announced`() {

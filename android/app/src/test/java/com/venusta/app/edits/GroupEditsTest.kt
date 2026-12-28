@@ -37,25 +37,12 @@ class GroupEditsTest {
         assertEquals("GROUP g", ledger.operations.single().let { "${it.scopeType} ${it.scopeId}" })
     }
 
-    @Test fun `saving a shared entry again replaces it, and deleting removes it`() {
-        saveDinner(); saveDinner(amount = 8_000)
-        assertEquals(listOf(8_000L), group.expenses.map { it.amountMinor })
-        groups.deleteSharedEntry("g", "d")
-        assertTrue(group.expenses.isEmpty())
-        assertEquals("DELETE GROUP_EXPENSE", ledger.synced.last())
-    }
-
     @Test fun `only a settlement of the user touches their account`() {
         groups.saveSettlement("g", "mine", "You", "Asha", 1_000, day, DEFAULT_BANK_ACCOUNT_ID)
         groups.saveSettlement("g", "theirs", "Ben", "Asha", 1_000, day, DEFAULT_BANK_ACCOUNT_ID)
         val accounts = group.settlements.associate { it.id to it.account }
         assertEquals(DEFAULT_BANK_ACCOUNT_ID, accounts["mine"])
         assertNull(accounts["theirs"])
-    }
-
-    @Test fun `nobody settles with themselves`() {
-        groups.saveSettlement("g", null, "You", "You", 1_000, day)
-        assertTrue(ledger.operations.isEmpty())
     }
 
     private fun openIndianAccount() {

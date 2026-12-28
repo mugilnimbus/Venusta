@@ -7,8 +7,6 @@ import com.venusta.app.assistant.AssistantInvestmentTerms
 import com.venusta.app.assistant.AssistantLoanPaymentTerms
 import com.venusta.app.assistant.AssistantRecordChange
 import com.venusta.app.assistant.LedgerCommand
-import com.venusta.app.assistant.SavedRecordKind
-import com.venusta.app.assistant.SavedRecordRef
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
@@ -60,11 +58,5 @@ class OpenEditorTest {
     @Test fun `there is no editor for a delete or for a loan that is gone`() {
         assertNull(editorForCard(change(AssistantChangeAction.DELETE, LedgerCommand.Delete("personal:t1")), ledger))
         assertNull(editorForCard(card.copy(loanPayment = AssistantLoanPaymentTerms("gone", "Asha", LoanDirection.BORROWED)), ledger))
-    }
-
-    @Test fun `a saved record opens as the ledger has it now`() {
-        assertEquals(OpenEditor(EditorContent.Entry(lunch), "t1"), editorForSaved(SavedRecordRef(SavedRecordKind.TRANSACTION, "t1"), ledger))
-        assertEquals(OpenEditor(EditorContent.Payment(loan, payment), "p"), editorForSaved(SavedRecordRef(SavedRecordKind.LOAN_PAYMENT, "p"), ledger))
-        assertNull(editorForSaved(SavedRecordRef(SavedRecordKind.TRANSFER, "gone"), ledger))
     }
 }

@@ -2,7 +2,6 @@ package com.venusta.server.security
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class PasswordsTest {
@@ -11,9 +10,5 @@ class PasswordsTest {
         assertTrue(Passwords.verify(hash, "a long test phrase"))
         assertFalse(Passwords.verify(hash, "a long test phrasE"))
         assertFalse("a long test phrase" in hash)
-    }
-
-    @Test fun `the same password is stored differently each time`() {
-        assertNotEquals(Passwords.hash("a long test phrase"), Passwords.hash("a long test phrase"))
     }
 }

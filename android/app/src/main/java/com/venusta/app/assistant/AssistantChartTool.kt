@@ -6,7 +6,7 @@ import com.venusta.app.data.LoanDirection
 import com.venusta.app.ledger.PersonalBook
 import com.venusta.app.ledger.accountCurrency
 import com.venusta.app.ledger.investmentSummaries
-import com.venusta.app.ledger.loanBalanceWithAccruedInterest
+import com.venusta.app.ledger.loanStanding
 import com.venusta.app.ledger.parseMinor
 import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ledger.totalsByCategory
@@ -106,7 +106,8 @@ internal class AssistantChartTool(private val state: FinanceState, private val t
 
     private fun loans(): List<Series> = state.loans.groupBy { referenceCurrency(state, it.account) }.toSortedMap(homeFirst).map { (currency, loans) ->
         Series(currency, loans.map { loan ->
-            ChartPoint(if (loan.direction == LoanDirection.BORROWED) "You owe ${loan.counterparty}" else "${loan.counterparty} owes you", loanBalanceWithAccruedInterest(loan, state, today))
+            val standing = loanStanding(loan, state, today)
+            ChartPoint(if (standing.direction == LoanDirection.BORROWED) "You owe ${loan.counterparty}" else "${loan.counterparty} owes you", standing.owedMinor)
         }.filter { it.valueMinor > 0 })
     }
 

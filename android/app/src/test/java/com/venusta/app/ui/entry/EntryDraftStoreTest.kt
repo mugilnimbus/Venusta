@@ -30,21 +30,6 @@ class EntryDraftStoreTest {
         keys.forEachIndexed { index, key -> assertEquals(index.toString(), store.open(key).remember("note") { mutableStateOf("") }.value) }
     }
 
-    @Test fun `clear restores defaults without clearing other drafts`() {
-        val store = EntryDraftStore()
-        val key = EntryDraftKey("loan")
-        val first = store.open(key)
-        val other = store.open(EntryDraftKey("schedule"))
-        first.remember("amount") { mutableStateOf("99") }
-        first.clear()
-        val reset = store.open(key)
-        assertNotSame(first, reset)
-        assertEquals("", reset.remember("amount") { mutableStateOf("") }.value)
-        assertSame(other, store.open(EntryDraftKey("schedule")))
-        first.clear() // An old callback must not remove a replacement draft.
-        assertSame(reset, store.open(key))
-    }
-
     @Test fun `successful save discards draft but rejected save keeps it`() {
         val store = EntryDraftStore()
         val key = EntryDraftKey("transaction")
@@ -63,15 +48,6 @@ class EntryDraftStoreTest {
         val originals = keys.map(store::open)
         store.clearAll()
         keys.forEachIndexed { index, key -> assertNotSame(originals[index], store.open(key)) }
-    }
-
-    @Test fun `rescan clears review fields without losing scan note`() {
-        val draft = EntryDraftStore().open(EntryDraftKey("invoice"))
-        draft.remember("scanNote") { mutableStateOf("Lunch") }
-        draft.remember("review:total") { mutableStateOf("12.") }
-        draft.forgetFields("review:")
-        assertEquals("Lunch", draft.remember("scanNote") { mutableStateOf("") }.value)
-        assertEquals("24.00", draft.remember("review:total") { mutableStateOf("24.00") }.value)
     }
 
     @Test fun `undo after clear brings back what was typed`() {

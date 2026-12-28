@@ -3,12 +3,16 @@ package com.venusta.app.assistant
 import android.net.Uri
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.FinancialAccount
+import com.venusta.app.data.Loan
 import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanEntryKind
+import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
 import com.venusta.app.invoice.InvoiceAnalysis
 import com.venusta.app.invoice.InvoiceCategories
 import com.venusta.app.invoice.InvoiceLineCandidate
+import com.venusta.app.ledger.runningEntryKind
 import com.venusta.app.ledger.currencyOf
 import com.venusta.app.ledger.homeCurrency
 import com.venusta.app.ledger.money
@@ -24,7 +28,10 @@ enum class AssistantEntrySource { CHAT, PHOTO }
 enum class AssistantEntryKind { EXPENSE, INCOME, TRANSFER, LOAN, LOAN_PAYMENT, INVESTMENT, CHANGE, SETTING }
 
 /** A payment on an existing loan: paying back money borrowed, or receiving back money lent. */
-data class AssistantLoanPaymentTerms(val loanId: String, val counterparty: String, val direction: LoanDirection)
+data class AssistantLoanPaymentTerms(val loanId: String, val counterparty: String, val direction: LoanDirection) {
+    fun entryKind(loan: Loan): LoanEntryKind =
+        if (loan.planType == LoanPlanType.OPEN) runningEntryKind(loan, moneyOut = direction == LoanDirection.BORROWED) else LoanEntryKind.REPAYMENT
+}
 
 /** Money put into an investment. A null [investmentId] creates a new investment named [name]. */
 data class AssistantInvestmentTerms(val investmentId: String?, val name: String)
@@ -33,9 +40,16 @@ data class AssistantInvestmentTerms(val investmentId: String?, val name: String)
 data class AssistantLoanTerms(
     val direction: LoanDirection,
     val counterparty: String,
-    /** The single repayment date; the user can change the plan later under Loans. */
-    val dueDate: LocalDate
-)
+    /** The single repayment date. Without one, the money goes on the running account with that person. */
+    val dueDate: LocalDate?
+) {
+    /** The loan that the card saves. */
+    fun toLoan(draft: AssistantEntryDraft) = Loan(
+        id = draft.id, counterparty = counterparty, direction = direction, principalMinor = draft.amountMinor, account = draft.accountId,
+        startEpochDay = draft.date.toEpochDay(), planType = if (dueDate == null) LoanPlanType.OPEN else LoanPlanType.ONE_TIME,
+        dueDay = dueDate?.dayOfMonth ?: 1, note = draft.note, firstDueEpochDay = dueDate?.toEpochDay()
+    )
+}
 
 /**
  * A ledger entry the assistant prepared. Nothing is saved until the user taps Save on the card.
@@ -116,8 +130,8 @@ internal fun entryDescription(draft: AssistantEntryDraft, state: FinanceState): 
     val amount = money(draft.amountMinor, draft.currency(state.financialAccounts, state.currencyCode))
     return when (draft.kind) {
         AssistantEntryKind.LOAN -> draft.loan!!.let { loan ->
-            if (loan.direction == LoanDirection.BORROWED) "a loan: you borrowed $amount from ${loan.counterparty} into ${draft.accountName} on ${draft.date}, due ${loan.dueDate}"
-            else "a loan: you lent $amount to ${loan.counterparty} from ${draft.accountName} on ${draft.date}, due ${loan.dueDate}"
+            if (loan.direction == LoanDirection.BORROWED) "a loan: you borrowed $amount from ${loan.counterparty} into ${draft.accountName} on ${draft.date}${loan.dueDate?.let { ", due $it" }.orEmpty()}"
+            else "a loan: you lent $amount to ${loan.counterparty} from ${draft.accountName} on ${draft.date}${loan.dueDate?.let { ", due $it" }.orEmpty()}"
         }
         AssistantEntryKind.LOAN_PAYMENT -> draft.loanPayment!!.let { payment ->
             if (payment.direction == LoanDirection.BORROWED) "a loan payment: you paid $amount back to ${payment.counterparty} from ${draft.accountName}"
@@ -191,8 +205,12 @@ fun savedEntryView(ref: SavedRecordRef, state: FinanceState): SavedEntryView? {
         }
         SavedRecordKind.LOAN_PAYMENT -> state.loanPayments.firstOrNull { it.id == ref.id }?.let { payment ->
             val loan = state.loans.firstOrNull { it.id == payment.loanId }
-            val paidBack = loan?.direction == LoanDirection.LENT
-            SavedEntryView(if (paidBack) "Loan payment · paid back to you" else "Loan payment", payment.amountMinor, referenceCurrency(state, loan?.account ?: payment.account), false, listOfNotNull(
+            val lent = loan?.direction == LoanDirection.LENT
+            val title = when (payment.kind) {
+                LoanEntryKind.ADVANCE -> if (lent) "Loan · you lent" else "Loan · you borrowed"
+                LoanEntryKind.REPAYMENT -> if (lent) "Loan payment · paid back to you" else "Loan payment"
+            }
+            SavedEntryView(title, payment.amountMinor, referenceCurrency(state, loan?.account ?: payment.account), false, listOfNotNull(
                 loan?.let { "Loan with" to it.counterparty }, "Account" to state.accountName(payment.account), "Date" to day(payment.epochDay)
             ))
         }

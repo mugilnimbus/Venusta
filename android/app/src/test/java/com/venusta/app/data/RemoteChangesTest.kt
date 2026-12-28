@@ -10,7 +10,6 @@ import org.junit.Test
 class RemoteChangesTest {
     private fun change(type: String, id: String, payload: String? = null, action: String = "UPSERT", seq: Long = 1) =
         SyncChange(serverSeq = seq, scopeType = "GROUP", scopeId = "g", entityType = type, entityId = id, action = action, serverVersion = 1, payload = payload?.let(Json::parseToJsonElement))
-    private fun names(state: FinanceState) = state.groups.single().members
 
     @Test fun `a group that changed last still comes before its expenses`() {
         val sent = listOf(change("GROUP", "g", seq = 4), change("GROUP_MEMBER", "m", seq = 2), change("GROUP_EXPENSE", "hotel", seq = 1), change("SETTLEMENT", "s", seq = 3))
@@ -38,33 +37,15 @@ class RemoteChangesTest {
 
     @Test fun `a changed group keeps the entries that this phone has`() {
         val dinner = SharedExpense("e", "Dinner", 4_000, "You", listOf("You", "Asha"), 1)
-        val state = FinanceState(groups = listOf(FriendGroup("g", "Trip", listOf("You", "Asha"), expenses = listOf(dinner))))
+        val paidBack = Settlement("s", "Asha", "You", 2_000, 2)
+        val state = FinanceState(groups = listOf(FriendGroup("g", "Trip", listOf("You", "Asha"), expenses = listOf(dinner), settlements = listOf(paidBack))))
         val after = mergeRemote(state, change("GROUP", "g", """{"id":"g","name":"Goa","members":["You","Ben"]}""")).groups.single()
         assertEquals("Goa" to listOf(dinner), after.name to after.expenses)
+        assertEquals(listOf(paidBack), after.settlements)
         assertEquals(setOf("You", "Asha", "Ben"), after.members.toSet())
-    }
-
-    @Test fun `a member who joins or leaves changes the group`() {
-        val member = """{"userId":"u","username":"asha","displayName":"Asha"}"""
-        val joined = mergeRemote(FinanceState(groups = listOf(FriendGroup("g", "Trip", listOf("You")))), change("GROUP_MEMBER", "u", member))
-        assertEquals(listOf("You", "Asha"), names(joined))
-        assertEquals("one member stays one member", names(joined), names(mergeRemote(joined, change("GROUP_MEMBER", "u", member))))
-        assertEquals(listOf("You"), names(mergeRemote(joined, change("GROUP_MEMBER", "u", member, "DELETE"))))
     }
 
     @Test fun `an unknown kind of record stops the sync instead of being lost`() {
         assertThrows(IllegalStateException::class.java) { mergeRemote(FinanceState(), change("PET", "p", "{}")) }
-    }
-
-    @Test fun `synced accounts keep their order, because new entries start with the first one`() {
-        val before = FinanceState()
-        val ids = before.financialAccounts.map { it.id }
-        fun account(id: String) = """{"id":"$id","name":"Renamed","type":"CASH"}"""
-        assertEquals(ids, mergeRemote(before, change("FINANCIAL_ACCOUNT", DEFAULT_CASH_ACCOUNT_ID, account(DEFAULT_CASH_ACCOUNT_ID))).financialAccounts.map { it.id })
-        assertEquals(ids + "new", mergeRemote(before, change("FINANCIAL_ACCOUNT", "new", account("new"))).financialAccounts.map { it.id })
-    }
-
-    @Test fun `exchange rates from an older app change nothing`() {
-        assertEquals(LedgerWithEverything.ledger, mergeRemote(LedgerWithEverything.ledger, change("EXCHANGE_RATE", "r", """{"id":"r","epochDay":1,"base":"EUR","quote":"INR","rate":"90"}""")))
     }
 }

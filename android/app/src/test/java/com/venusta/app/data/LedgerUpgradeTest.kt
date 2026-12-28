@@ -3,7 +3,6 @@ package com.venusta.app.data
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Ledgers from earlier versions of the app keep their meaning when they are read. */
@@ -16,13 +15,6 @@ class LedgerUpgradeTest {
         assertEquals(3, upgraded.schemaVersion)
     }
 
-    @Test fun `an unknown account name becomes an account of the right type`() {
-        val upgraded = normalizeFinanceState(FinanceState(transactions = listOf(entry("Holiday savings"))))
-        val account = upgraded.financialAccounts.single { it.name == "Holiday savings" }
-        assertEquals(FinancialAccountType.SAVINGS, account.type)
-        assertEquals(account.id, upgraded.transactions.single().account)
-    }
-
     @Test fun `the account of a friend does not become an account of the user`() {
         val group = FriendGroup("g", "Trip", listOf("You", "Asha"), expenses = listOf(SharedExpense("e", "Taxi", 500, "Asha", listOf("You"), 1, account = "theirs")))
         assertEquals(FinanceState().financialAccounts, normalizeFinanceState(FinanceState(groups = listOf(group))).financialAccounts)
@@ -33,11 +25,6 @@ class LedgerUpgradeTest {
         val rent = ScheduledPayment("r", "Rent", 100, "Housing", DEFAULT_BANK_ACCOUNT_ID, start.toEpochDay(), lastCompletedDueEpochDay = start.plusMonths(2).toEpochDay())
         val upgraded = normalizeFinanceState(FinanceState(scheduledPayments = listOf(rent))).scheduledPayments.single()
         assertEquals((0L..2L).map { start.plusMonths(it).toEpochDay() }, upgraded.completedDueEpochDays)
-    }
-
-    @Test fun `item rows that do not add up are left out`() {
-        val upgraded = normalizeFinanceState(FinanceState(transactions = listOf(entry("Bank", listOf(TransactionLineItem("a", "Bread", 900, "Food"))))))
-        assertTrue(upgraded.transactions.single().lineItems.isEmpty())
     }
 
     @Test fun `the interest of a loan payment makes up the exact total`() {

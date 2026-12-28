@@ -2,8 +2,6 @@
 # Each line: size, rule, place. Written by scripts/structure.py.
 623 long-file android/app/src/main/java/com/venusta/app/assistant/FinanceAssistantController.kt
 569 long-file android/app/src/main/java/com/venusta/app/data/LedgerStore.kt
-528 long-file android/app/src/main/java/com/venusta/app/data/Models.kt
-540 long-file android/app/src/main/java/com/venusta/app/ledger/ActivityExplanation.kt
 505 long-file server/server/src/main/resources/dashboard/app.js
 1 not-allowed edits->assistant android/app/src/main/java/com/venusta/app/edits/AssistantCardEdits.kt
 1 not-allowed edits->invoice android/app/src/main/java/com/venusta/app/edits/EntryEdits.kt

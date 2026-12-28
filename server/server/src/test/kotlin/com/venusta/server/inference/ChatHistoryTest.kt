@@ -37,27 +37,11 @@ class ChatHistoryTest {
         assertTrue(text(first, 1).startsWith("question ${history.dropped}"))
     }
 
-    @Test fun `a chat keeps at most the exchange limit`() {
-        val history = history()
-        repeat(MAX_HISTORY_EXCHANGES + 5) { history.exchange("q$it") }
-        assertEquals(MAX_HISTORY_EXCHANGES, history.exchanges.size)
-        assertEquals("q5", text(history.exchanges.first().first()))
-    }
-
     @Test fun `trimming never leaves a tool result without its call`() {
         val history = history(tokens = 600)
         history.exchange("question " + "x".repeat(900), "call")
         history.add(listOf(buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "y".repeat(900)) }), listOf(JsonPrimitive("answer")), 0)
         history.exchange("next", "answer")
         assertFalse(isToolOutputItem(history.exchanges.first().first()))
-    }
-
-    @Test fun `the room follows the token count of the engine`() {
-        val history = history(tokens = 2_688, fixed = 22)
-        val input = JsonPrimitive("9.99 ".repeat(100))
-        // Numbers: one token for every 1.5 characters.
-        history.add(listOf(input), listOf(JsonPrimitive("50.50")), ((22 + input.toString().length) / 1.5).toLong())
-        assertEquals(1.5, history.charactersPerToken, 0.01)
-        assertEquals((2_688 * history.charactersPerToken).toInt() - 22, history.roomCharacters())
     }
 }

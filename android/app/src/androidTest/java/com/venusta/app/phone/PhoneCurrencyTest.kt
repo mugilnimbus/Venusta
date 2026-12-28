@@ -1,4 +1,4 @@
-package com.venusta.app
+package com.venusta.app.phone
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.venusta.app.ledger.ledgerCurrencyCodeOrNull
@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
  * ISO 4217 check must be proven on a device as well as in JVM unit tests.
  */
 @RunWith(AndroidJUnit4::class)
-class LedgerCurrencyDeviceTest {
+class PhoneCurrencyTest {
     @Test
     fun androidRejectsCodesThatAreNotIso4217Money() {
         assertNull(ledgerCurrencyCodeOrNull("ABC"))

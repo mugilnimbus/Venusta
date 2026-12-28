@@ -18,11 +18,10 @@ import com.venusta.app.data.HomePanelPreferences
 import com.venusta.app.data.InvestmentEntryType
 import com.venusta.app.data.InvestmentKind
 import com.venusta.app.data.InvoiceScanMode
-import com.venusta.app.data.LoanPlanType
 import com.venusta.app.data.accountName
 import com.venusta.app.ledger.LedgerRecords
 import com.venusta.app.ledger.homeCurrency
-import com.venusta.app.ledger.loanOutstandingPrincipal
+import com.venusta.app.ledger.splitLoanPayment
 import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
 import java.util.UUID
@@ -48,16 +47,13 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
 
     private fun isActive(accountId: String) = ledger.state.financialAccounts.any { it.id == accountId && it.active }
 
-    /** One repayment and no interest; the user can change the plan later under Loans. */
+    /** A loan with one repayment, or money on the running account of a friend. */
     private fun saveLoan(draft: AssistantEntryDraft, loan: AssistantLoanTerms): CardOutcome {
-        val known = ledger.state.loans.map { it.id }.toSet()
-        edits.loans.saveLoan(
-            counterparty = loan.counterparty, direction = loan.direction, principalMinor = draft.amountMinor,
-            account = draft.accountId, startDate = draft.date, planType = LoanPlanType.ONE_TIME, annualInterestBps = 0,
-            termMonths = 1, dueDay = loan.dueDate.dayOfMonth, monthlyPaymentMinor = 0, note = draft.note,
-            firstDueDate = loan.dueDate, reminderDaysBefore = 1, customRepayments = emptyList()
-        )
-        return outcome(SavedRecordKind.LOAN, ledger.state.loans.firstOrNull { it.id !in known }?.id)
+        val loans = ledger.state.loans.map { it.id }.toSet()
+        val payments = ledger.state.loanPayments.map { it.id }.toSet()
+        edits.loans.saveLoan(terms = loan.toLoan(draft))
+        val added = ledger.state.loanPayments.firstOrNull { it.id !in payments }
+        return if (added != null) outcome(SavedRecordKind.LOAN_PAYMENT, added.id) else outcome(SavedRecordKind.LOAN, ledger.state.loans.firstOrNull { it.id !in loans }?.id)
     }
 
     private fun saveTransfer(draft: AssistantEntryDraft): CardOutcome {
@@ -68,13 +64,13 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
         return outcome(SavedRecordKind.TRANSFER, id.takeIf { ledger.state.transfers.any { it.id == id } })
     }
 
-    /** Principal first; anything above the outstanding principal is interest. */
     private fun saveLoanPayment(draft: AssistantEntryDraft, terms: AssistantLoanPaymentTerms): CardOutcome {
         val loan = ledger.state.loans.firstOrNull { it.id == terms.loanId } ?: return CardOutcome(false, "The loan with ${terms.counterparty} no longer exists.")
         if (needsAmount(draft.accountId, referenceCurrency(ledger.state, loan.account))) return amountMissing
-        val principal = minOf(draft.amountMinor, loanOutstandingPrincipal(loan, ledger.state))
+        val parts = splitLoanPayment(loan, ledger.state, draft.amountMinor, draft.date)
         val id = UUID.randomUUID().toString()
-        edits.loans.saveLoanPayment(loan.id, id, draft.amountMinor, principal, draft.amountMinor - principal, draft.accountId, draft.date, draft.note)
+        edits.loans.saveLoanPayment(loan.id, id, draft.amountMinor, parts.principalMinor, parts.interestMinor, draft.accountId, draft.date, draft.note,
+            kind = terms.entryKind(loan))
         return outcome(SavedRecordKind.LOAN_PAYMENT, id.takeIf { ledger.state.loanPayments.any { it.id == id } }, "Check the amount and date against the loan in Review.")
     }
 
@@ -135,7 +131,7 @@ class AssistantCardEdits(private val ledger: LedgerWriter, private val edits: Le
             }
             is LedgerCommand.SaveTransfer -> command.item.let { edits.entries.saveTransfer(it.id, it.amountMinor, it.fromAccount, it.toAccount, LocalDate.ofEpochDay(it.epochDay), it.note, it.receivedMinor) }
             is LedgerCommand.SaveLoanPayment -> command.item.let {
-                edits.loans.saveLoanPayment(it.loanId, it.id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, LocalDate.ofEpochDay(it.epochDay), it.note, it.scheduledDueEpochDay, it.accountAmountMinor)
+                edits.loans.saveLoanPayment(it.loanId, it.id, it.amountMinor, it.principalMinor, it.interestMinor, it.account, LocalDate.ofEpochDay(it.epochDay), it.note, it.scheduledDueEpochDay, it.accountAmountMinor, it.kind)
             }
             is LedgerCommand.SaveLoanDetails -> if (!edits.loans.saveDetails(command.item)) return CardOutcome(false, "That loan no longer exists.")
             is LedgerCommand.SaveInvestmentEntry -> command.item.let {

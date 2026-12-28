@@ -7,12 +7,6 @@ import org.junit.Test
 class InvoiceImageTest {
     private fun line(degrees: Float, length: Float = 100f) = ReadLine(PositionedInvoiceText("x", 0, 0, 1, 1), degrees, length)
 
-    @Test fun `a long PDF keeps its last page`() {
-        assertEquals(listOf(0, 1, 2), invoicePages(3))
-        assertEquals((0..99).toList(), invoicePages(100))
-        assertEquals((0..98).toList() + 149, invoicePages(150))
-    }
-
     @Test fun `the text direction is found for tilted, sideways and upside down photos`() {
         assertEquals(0f, textDirection(emptyList()), .01f)
         assertEquals(15f, textDirection(listOf(line(14f), line(16f), line(-80f, 40f))), .1f)

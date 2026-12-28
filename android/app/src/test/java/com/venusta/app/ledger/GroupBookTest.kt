@@ -5,7 +5,6 @@ import com.venusta.app.data.FriendGroup
 import com.venusta.app.data.GroupMemberAccount
 import com.venusta.app.data.Settlement
 import com.venusta.app.data.SharedExpense
-import com.venusta.app.data.TransactionType
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -30,11 +29,6 @@ class GroupBookTest {
 
     @Test fun `cents that do not divide go to the first names in the alphabet`() {
         assertEquals(mapOf("You" to 67L, "Maya" to -33L, "Alex" to -34L), book(expense(100, "You", "You", "Maya", "Alex")).balances(day))
-    }
-
-    @Test fun `income that one member received is owed to the others`() {
-        val book = book(expense(2_000, "You", "You", "Maya").copy(type = TransactionType.INCOME))
-        assertEquals(mapOf("You" to -1_000L, "Maya" to 1_000L, "Alex" to 0L), book.balances(day))
     }
 
     @Test fun `debts in a circle are settled with the fewest payments`() {

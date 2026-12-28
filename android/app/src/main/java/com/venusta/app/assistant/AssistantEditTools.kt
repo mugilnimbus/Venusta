@@ -5,7 +5,8 @@ import com.venusta.app.data.Loan
 import com.venusta.app.data.TransactionType
 import com.venusta.app.data.accountName
 import com.venusta.app.ledger.homeCurrency
-import com.venusta.app.ledger.loanOutstandingPrincipal
+import com.venusta.app.ledger.ProposedLoanPayment
+import com.venusta.app.ledger.splitLoanPayment
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.referenceCurrency
 import java.time.LocalDate
@@ -63,10 +64,12 @@ internal class AssistantEditTools(private val state: FinanceState, private val t
                 val loan = state.loans.firstOrNull { it.id == p.loanId } ?: unknownRef(ref)
                 keepBothAmounts(p.accountAmountMinor, amount, account)
                 val total = amount ?: p.amountMinor
-                // Principal first, up to what was still owed before this payment; the rest is interest.
-                val principal = minOf(total, loanOutstandingPrincipal(loan, state) + p.principalMinor)
-                val after = p.copy(amountMinor = total, principalMinor = principal, interestMinor = total - principal, account = account?.id ?: p.account,
-                    epochDay = date?.toEpochDay() ?: p.epochDay, note = note ?: p.note)
+                val day = date ?: LocalDate.ofEpochDay(p.epochDay)
+                // The lender's split stays when neither the amount nor the date changes.
+                val parts = if (total == p.amountMinor && day.toEpochDay() == p.epochDay) ProposedLoanPayment(p.principalMinor, p.interestMinor)
+                    else splitLoanPayment(loan, state.copy(loanPayments = state.loanPayments - p), total, day)
+                val after = p.copy(amountMinor = total, principalMinor = parts.principalMinor, interestMinor = parts.interestMinor, account = account?.id ?: p.account,
+                    epochDay = day.toEpochDay(), note = note ?: p.note)
                 row("Amount", p.amountMinor, after.amountMinor, money); row("Interest", p.interestMinor, after.interestMinor, money)
                 row("Account", state.accountName(p.account), state.accountName(after.account)); row("Date", shownDay(p.epochDay), shownDay(after.epochDay)); row("Note", p.note, after.note)
                 Triple("Loan payment", "${loan.counterparty} · ${money(p.amountMinor)} · ${shownDay(p.epochDay)}", LedgerCommand.SaveLoanPayment(after))

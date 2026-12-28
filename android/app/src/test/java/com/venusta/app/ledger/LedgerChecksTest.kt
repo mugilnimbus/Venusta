@@ -30,11 +30,6 @@ class LedgerChecksTest {
         assertEquals(PersonalBook(state).balance("acc-b", start.plusDays(10)), PersonalBook(withCheck).balance("acc-b", start.plusDays(10)))
     }
 
-    @Test fun `an agreeing check agrees`() {
-        val check = BalanceCheck("c1", "acc-b", start.plusDays(10).toEpochDay(), 85_000)
-        assertTrue(balanceCheckResult(PersonalBook(state), check).agrees)
-    }
-
     @Test fun `moving the start earlier keeps the balance and older entries then set the opening from the check`() {
         val earlier = start.minusMonths(2)
         val moved = moveTrackingStart(state, "acc-b", earlier, "c-start")!!

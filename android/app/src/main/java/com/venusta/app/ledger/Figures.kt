@@ -65,7 +65,7 @@ class Figures(private val book: PersonalBook, private val today: LocalDate, priv
     }
 
     private fun loansOf(direction: LoanDirection): Long =
-        loans.filter { it.direction == direction }.sumExact { loanBalanceWithAccruedInterest(it, state, today) }
+        loans.map { loanStanding(it, state, today) }.filter { it.direction == direction }.sumExact { it.owedMinor }
 
     private fun outflow(postings: List<Posting>): Long = -postings.filter { it.amountMinor < 0 && it.account.currency == currency }.sumExact { it.amountMinor }
 }

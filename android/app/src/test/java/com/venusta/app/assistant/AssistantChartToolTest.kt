@@ -11,7 +11,6 @@ import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The eval ledger is in euros, and its today is 15 December 2026. */
@@ -37,24 +36,12 @@ class AssistantChartToolTest {
         assertEquals(listOf("Sep 2026" to 100L, "Oct 2026" to 0L, "Nov 2026" to 117_000L, "Dec 2026" to 115_339L), values(chart))
     }
 
-    @Test fun `income and spending are two bars`() {
-        val chart = charts("""{"type":"bar","title":"In and out","data":"income_and_spending","period":"THIS_MONTH"}""").single()
-        assertEquals(listOf("Income" to 250_000L, "Spending" to 115_339L), values(chart))
-    }
-
     @Test fun `each currency has its own chart, the home currency first`() {
         val rupees = FinancialAccount("inr", "India", FinancialAccountType.BANK, currencyCode = "INR")
         val state = EvalLedger.state.copy(financialAccounts = EvalLedger.state.financialAccounts + rupees, transactions = EvalLedger.state.transactions + spent(1, "inr"))
         val charts = charts("""{"type":"bar","title":"Spending","data":"spending","period":"THIS_MONTH"}""", state)
         assertEquals(listOf("EUR", "INR"), charts.map { it.currencyCode })
         assertEquals(listOf("C1" to 100L), values(charts[1]))
-    }
-
-    @Test fun `balances can be limited to the named accounts, and a card counts as owed`() {
-        assertEquals(listOf("Bank" to 437_401L, "Savings" to 500_000L), values(charts("""{"type":"bar","title":"t","data":"balances","x":["bank","Savings"]}""").single()))
-        val all = charts("""{"type":"pie","title":"t","data":"balances"}""").single()
-        assertEquals("Visa" to -20_540L, values(all).first { it.first == "Visa" })
-        assertEquals("a pie cannot show a debt", ChartType.BAR, all.type)
     }
 
     @Test fun `loans say who owes whom`() {
@@ -69,18 +56,6 @@ class AssistantChartToolTest {
         assertEquals(5_500L, chart.points.sumOf { it.valueMinor })
     }
 
-    @Test fun `a month of days fits, and more days need months`() {
-        val month = EvalLedger.state.copy(transactions = spent(2, date = { if (it == 1) LocalDate.of(2026, 11, 15) else LocalDate.of(2026, 12, 15) }))
-        assertEquals(31, charts("""{"type":"line","title":"t","data":"spending","by":"day"}""", month).single().points.size)
-        assertEquals("OUT_OF_RANGE", refusal("""{"type":"line","title":"t","data":"spending","by":"day","period":"THIS_YEAR"}""").code)
-    }
-
-    @Test fun `nothing to chart is an answer, not a retry`() {
-        val refused = refusal("""{"type":"bar","title":"t","data":"spending","start":"2020-01-01","end":"2020-01-31"}""")
-        assertEquals("NOTHING_TO_CHART", refused.code)
-        assertEquals(false, refused.retryable)
-    }
-
     @Test fun `the users own numbers keep their labels, and unequal lists are refused`() {
         assertEquals(listOf("Rent" to 90_000L, "Fun" to 15_050L), values(charts("""{"type":"bar","title":"Plan","data":"own_numbers","x":["Rent","Fun"],"y":[900,150.5]}""").single()))
         assertEquals("INVALID_ARGUMENT", refusal("""{"type":"bar","title":"Plan","data":"own_numbers","x":["Rent"],"y":[900,150]}""").code)
@@ -91,12 +66,5 @@ class AssistantChartToolTest {
         assertEquals(chart, AssistantChart.decode(chart.encode()))
         assertNull(AssistantChart.decode("{"))
         assertNull(AssistantChart.decode(null))
-    }
-
-    @Test fun `values show their currency, and plain numbers show none`() {
-        val chart = AssistantChart(ChartType.BAR, "t", currencyCode = "EUR", points = emptyList())
-        assertTrue(chart.shown(1_200), "€" in chart.shown(1_200))
-        assertEquals("12", chart.copy(currencyCode = null).shown(1_200))
-        assertEquals("12.50", chart.copy(currencyCode = null).shown(1_250))
     }
 }

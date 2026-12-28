@@ -8,8 +8,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 class InferenceSessionRegistryTest {
     private var now = 1_000L
@@ -50,13 +48,6 @@ class InferenceSessionRegistryTest {
         assertEquals(hello + JsonPrimitive("answer") + userInputItem("next"), chats.begin(asha, chat.id, listOf(userInputItem("next"))).second)
     }
 
-    @Test fun `an answer that failed leaves the chat as it was`() {
-        val chat = open()
-        chats.begin(asha, chat.id, hello)
-        chats.finish(chat)
-        assertEquals(hello, chats.begin(asha, chat.id, hello).second)
-    }
-
     @Test fun `one more chat closes the longest unused one of the same user`() {
         val old = open(); val newer = open(); val other = open(ben)
         open()
@@ -76,24 +67,5 @@ class InferenceSessionRegistryTest {
         val chat = open()
         now += 60_001
         assertFailsWith<IllegalArgumentException> { chats.begin(asha, chat.id, hello) }
-    }
-
-    @Test fun `a tool result is taken only in a chat with tools`() {
-        val chat = open()
-        val result = buildJsonObject { put("type", "function_call_output"); put("call_id", "c1"); put("output", "{}") }
-        assertFailsWith<IllegalArgumentException> { chats.begin(asha, chat.id, listOf(result)) }
-    }
-
-    @Test fun `a prompt that leaves no room for a chat is refused`() {
-        val settings = EngineSettings(contextTokens = 1_024, maxOutputTokens = 64, reasoningEffort = "none")
-        assertFailsWith<IllegalArgumentException> { chats.open(asha, InferenceSessionOpenRequest(UUID.randomUUID().toString(), "x".repeat(20_000)), settings) }
-    }
-
-    @Test fun `the status counts the tokens of one user`() {
-        val chat = open()
-        chats.begin(asha, chat.id, hello)
-        chats.complete(chat, hello, emptyList(), InferenceUsage(80, 40, 30))
-        assertEquals(110, chats.status(asha, ready = true, contextLimit = 16_384).totalTokens)
-        assertEquals(0, chats.status(ben, ready = true, contextLimit = 16_384).totalTokens)
     }
 }

@@ -34,6 +34,13 @@ Every function reads its input and changes nothing. `book` is a `PersonalBook`. 
 | `loanOutstandingPrincipal(loan, state, asOf)` | A loan and a day | The principal still owed, never below zero | — |
 | `loanAccruedInterest(loan, state, asOf)` | A loan and a day | Interest by the day up to `asOf`, less the interest already paid | — |
 | `loanBalanceWithAccruedInterest(loan, state, asOf)` | A loan and a day | The two numbers above, added | — |
+| `loanStanding(loan, state, asOf)` | A loan and a day | What is owed with interest, never below zero, and by whom. A running account turns around when a friend paid back too much | — |
+| `loanPlan(loan, state)`, `agreedLoanPlan(loan)` | A loan | Every payment with its date, principal, interest and the amount left: paid and still due; or as agreed | An empty list for a running account |
+| `loanStatement(book, loan)` | A loan | Each entry of the loan with what is owed after it, the oldest first | — |
+| `splitLoanPayment(loan, state, amount, on)` | An amount that was paid | Interest first, then principal | More than what is owed counts as interest |
+| `calculatedLoanPayment(loan)`, `monthsToRepay(loan)` | The terms | The payment for the months; the months for the payment | `null` when the payment never repays the loan |
+| `loanProblem(loan)`, `smallestLoanPayment(loan, saved)` | The terms | What is wrong, in words; the smallest payment that covers the interest | `null` when the loan can be saved |
+| `runningAccount(state, person, currency)` | A name | The one running account with that person | `null` when there is none |
 | `nextLoanDue(loan, state)` | A loan | The first unpaid due date | `null` when no due date is left |
 | `expectedLoanPayment(loan, state, due)` | A loan and a due date | The amount of that payment | — |
 | `proposedLoanPayment(loan, state, on)` | A loan and the day that the interest runs to | `ProposedLoanPayment`: `principalMinor`, `interestMinor`, and `amountMinor`, which is always their sum | — |
@@ -90,7 +97,7 @@ Money in these examples is in the home currency.
 | 1 | Money is a whole number of hundredths, never a decimal number |
 | 2 | The postings of an entry add up to zero in each currency |
 | 3 | Amounts in two currencies are never added |
-| 4 | Loan interest runs by the day. There is no second way to calculate it |
+| 4 | Loan interest follows the terms of the loan. `LoanTerms` is the only place that calculates it |
 | 5 | A sum that is too large fails. It never gives a wrong amount |
 
 ## Data it owns

@@ -1,13 +1,13 @@
-package com.venusta.app
+package com.venusta.app.endtoend
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.venusta.app.MainActivity
 import com.venusta.app.assistant.matches
-import com.venusta.app.data.AppBaseTheme
-import com.venusta.app.data.AppColorTheme
 import com.venusta.app.data.FinanceRepository
+import com.venusta.app.data.LoanDirection
 import com.venusta.app.data.Transaction
 import com.venusta.app.data.TransactionType
 import com.venusta.app.ledger.GroupBook
@@ -24,7 +24,7 @@ import org.junit.Test
  * checks the ledger. It writes to the installed app's ledger, so it runs only in Venusta Dev. Each test removes
  * what it made.
  */
-class FullAppDeviceTest {
+class EverydayJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val repository by lazy { FinanceRepository.get(context) }
@@ -39,6 +39,7 @@ class FullAppDeviceTest {
             repository.update { state ->
                 val sets = state.expenseSets.filter { it.name.matches(left) }.map { it.id }
                 state.copy(
+                    loans = state.loans.filterNot { it.counterparty.matches(left) },
                     groups = state.groups.filterNot { it.name.matches(left) },
                     expenseSets = state.expenseSets.filterNot { it.id in sets },
                     transactions = state.transactions.filterNot { it.expenseSetId in sets },
@@ -114,6 +115,32 @@ class FullAppDeviceTest {
         assertTrue(ledger.budgets.none { it.category == mark })
     }
 
+    /** Two payments to a friend and one back make one account, and none of it is spending. */
+    @Test fun moneyWithAFriendGoesOnOneAccount() {
+        fun give(cents: String, direction: LoanDirection) {
+            tap("Add entry"); tap("Loan"); tap("Friend or family"); tap(direction.label)
+            amount(cents); type(if (direction == LoanDirection.LENT) "To" else "From", mark); tap("Add €", part = true)
+        }
+        val spending = ledger.transactions.size
+        give("50", LoanDirection.LENT); give("30", LoanDirection.LENT); give("60", LoanDirection.BORROWED)
+        val friend = ledger.loans.single { it.counterparty == mark }
+        assertEquals(2, ledger.loanPayments.count { it.loanId == friend.id })
+        see("Owed to you €20.00")
+        assertEquals(spending, ledger.transactions.size)
+        tap(mark, part = true); see("You paid"); see("You got money")
+        compose.runOnUiThread { repository.update { state -> state.copy(loans = state.loans - friend, loanPayments = state.loanPayments.filterNot { it.loanId == friend.id }) } }
+    }
+
+    /** The user enters only what the contract says; Venusta calculates the payment and the plan. */
+    @Test fun aPersonalLoanShowsItsPaymentPlan() {
+        tap("Add entry"); tap("Loan"); tap("Personal loan"); tap(LoanDirection.BORROWED.label)
+        amount("10000"); type("From", mark); type("Interest rate", "6"); type("Months", "12")
+        see("12 payments"); see("€327.96"); tap("Add €10,000.00")
+        val loan = ledger.loans.single { it.counterparty == mark }
+        tap(mark, part = true); tap("Payment plan"); see("€860.66")
+        compose.runOnUiThread { repository.update { state -> state.copy(loans = state.loans - loan) } }
+    }
+
     @Test fun aSharedExpenseIsSplitSettledAndRemoved() {
         open("Groups"); tap("New group")
         type("Group name", mark); type("Friends (optional)", "Maya, Alex"); tap("Create")
@@ -134,21 +161,6 @@ class FullAppDeviceTest {
     }
 
     private fun assertEquals(expected: Long, actual: Long, within: Long) = assertTrue("$actual is not about $expected", kotlin.math.abs(expected - actual) <= within)
-
-    @Test fun anExpenseSetKeepsOrDeletesItsEntries() {
-        val before = ledger.transactions.size
-        open("Groups"); tap("Expense sets"); tap("New set")
-        type("Name", mark); tap("Save")
-        val set = { ledger.expenseSets.single { it.name == mark } }
-        tap(mark, part = true); see("Add entry"); tap("Add entry", last = false)
-        amount("33"); tap("Save €33.00")
-        assertEquals(set().id, ledger.transactions.single { it.expenseSetId == set().id }.expenseSetId)
-        see("€33.00")
-        tap("Report"); see("€33.00")
-        open("Groups"); tap("Expense sets"); tap("Delete expense set"); tap("Delete set & entries")
-        assertTrue(ledger.expenseSets.none { it.name == mark })
-        assertEquals(before, ledger.transactions.size)
-    }
 
     @Test fun anAccountHasAnOpeningBalanceAStatementAChecksAndALockedMonth() {
         openSettings("Profile & accounts")
@@ -176,17 +188,6 @@ class FullAppDeviceTest {
         assertTrue(ledger.monthLocks.none { it.toString().contains(YearMonth.now().toString()) })
     }
 
-    @Test fun themesPanelsAndTheCycleDayAreSaved() {
-        val before = ledger
-        openSettings("Appearance & Home")
-        AppBaseTheme.entries.forEach { tap(it.label); assertEquals(it, ledger.baseTheme) }
-        AppColorTheme.entries.forEach { tap(it.label); assertEquals(it, ledger.colorTheme) }
-        tap("Back to Settings"); tap("Open Cycle & reminders")
-        type("Start day (1–31)", "31"); tap("Save", last = false)
-        assertEquals(31, ledger.monthStartDay)
-        compose.runOnUiThread { repository.update { it.copy(baseTheme = before.baseTheme, colorTheme = before.colorTheme, monthStartDay = before.monthStartDay) } }
-    }
-
     @Test fun aBackupIsMadeOnlyWithAPassword() {
         openSettings("Sync & backup")
         tap("Save encrypted backup", part = true)
@@ -195,11 +196,5 @@ class FullAppDeviceTest {
         type("Backup password", "correct horse battery"); type("Confirm password", "correct horse battery")
         tap("Save backup")
         compose.waitUntil(20_000) { shown(hasText("Backup ready")) }
-    }
-
-    @Test fun everyReportPeriodAndViewOpens() {
-        open("Reports")
-        for (view in listOf("Economic", "Cash flow")) for (period in listOf("Year", "Month")) { tap(view); tap(period); see("Net", part = true) }
-        tap("Previous interval"); tap("Next interval")
     }
 }

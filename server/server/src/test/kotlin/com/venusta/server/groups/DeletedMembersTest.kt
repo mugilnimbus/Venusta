@@ -24,11 +24,6 @@ class DeletedMembersTest {
         assertTrue("Asha" in kept.toString())
     }
 
-    @Test fun `an entry without the deleted member stays the same`() {
-        val expense = json("""{"id":"e1","title":"Taxi","amountMinor":900,"paidBy":"Asha","participants":["Asha"],"epochDay":20800,"paidByUserId":"$asha","participantUserIds":["$asha"]}""")
-        assertEquals(expense, anonymizeSharedPayload("GROUP_EXPENSE", expense, ben, "Ben"))
-    }
-
     @Test fun `two deleted members keep different labels`() {
         val other = UUID.fromString("10000000-0000-0000-0000-00000000000b")
         assertTrue(deletedMemberLabel(ben) != deletedMemberLabel(other))

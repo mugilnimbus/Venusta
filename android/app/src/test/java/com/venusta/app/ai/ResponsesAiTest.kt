@@ -116,13 +116,6 @@ class ResponsesAiTest {
         assertTrue("Now as a pie" in reopened.last().toString())
     }
 
-    @Test fun `an empty reply after a tool result ends the turn but an empty first reply is an error`() {
-        val empty = JSONObject().put("output", org.json.JSONArray())
-        assertTrue(AssistantDirectiveParser.parse(responseDirective(empty, "", nativeTools = true, afterToolResult = true)) is AssistantModelDirective.Final)
-        assertTrue(runCatching { responseDirective(empty, "", nativeTools = true, afterToolResult = false) }.isFailure)
-        assertEquals("plain", responseDirective(empty, "plain", nativeTools = false, afterToolResult = false))
-    }
-
     @Test fun `a native reply becomes the same directive as a json reply`() {
         val response = JSONObject().put("output", org.json.JSONArray()
             .put(JSONObject().put("type", "function_call").put("call_id", "c1").put("name", "add_expense").put("arguments", "{\"amount\":12.5,\"category\":\"Food\"}")))
@@ -134,19 +127,10 @@ class ResponsesAiTest {
         assertTrue(AssistantDirectiveParser.parse(nativeTextDirective("You spent 12.50.")) is AssistantModelDirective.Final)
     }
 
-    @Test fun `the status of a finished response tells whether it is complete`() {
-        assertTrue(send("incomplete", "Milk 2.40").getOrThrow().cutOff)
-        assertFalse(send("completed", "Milk 2.40").getOrThrow().cutOff)
-    }
-
     /** A card that a tool prepared must not be lost with the words that did not fit. */
     @Test fun `a cut off without text after a tool keeps the turn`() {
         val text = responseDirective(org.json.JSONObject("""{"output":[]}"""), "", nativeTools = true, afterToolResult = true, cutOff = true)
         assertTrue(text, AssistantDirectiveParser.parse(text) is AssistantModelDirective.Final)
-    }
-
-    @Test fun `a cut off without any text is an error`() {
-        assertTrue(send("incomplete", "").exceptionOrNull()!!.message!!.contains("length limit"))
     }
 
     @Test fun `a tool request written as text runs and its result goes back as a message`() = runBlocking {

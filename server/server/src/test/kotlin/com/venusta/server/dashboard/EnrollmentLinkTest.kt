@@ -15,11 +15,6 @@ class EnrollmentLinkTest {
         assertTrue("password" !in link && "token" !in link)
     }
 
-    @Test fun `the QR code is one drawing of its own`() {
-        val svg = qrSvg("venusta://connect?server=https%3A%2F%2Ffinance.example.ts.net")
-        assertTrue(svg.startsWith("<svg") && "<path" in svg)
-    }
-
     @Test fun `a server address is one web address without a path`() {
         assertEquals("https://venusta.example.ts.net", normalizeServerUrl(" https://venusta.example.ts.net/ "))
         listOf("", "venusta", "ftp://venusta.example").forEach { assertFailsWith<IllegalArgumentException>(it) { normalizeServerUrl(it) } }

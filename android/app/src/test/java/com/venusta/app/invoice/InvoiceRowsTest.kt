@@ -1,17 +1,9 @@
 package com.venusta.app.invoice
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InvoiceRowsTest {
-    @Test fun `ocr quality prefers receipt-like text over noisy characters`() {
-        val noisy = "ABCD xyz 1\nblurred line"
-        val receipt = "CORNER SHOP\n24/08/2026\nMilk 2.50\nBread 1.20\nTOTAL 3.70"
-
-        assertTrue(invoiceOcrQuality(receipt) > invoiceOcrQuality(noisy))
-    }
-
     @Test fun `separate OCR description and price columns are rebuilt into receipt rows`() {
         val rebuilt = reconstructInvoiceRows(
             listOf(

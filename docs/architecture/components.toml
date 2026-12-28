@@ -12,7 +12,7 @@ max_file_lines = 500
 [components.records]
 owns = "The shape and the ID of every record, and the change that sync sends"
 not_owns = "Calculating, saving, showing"
-folder = ["android/app/src/main/java/com/venusta/app/data/Models.kt", "android/app/src/main/java/com/venusta/app/data/SyncModels.kt"]
+folder = ["android/app/src/main/java/com/venusta/app/data/Models.kt", "android/app/src/main/java/com/venusta/app/data/LoanModels.kt", "android/app/src/main/java/com/venusta/app/data/SyncModels.kt"]
 uses = []
 
 [components.ledger]

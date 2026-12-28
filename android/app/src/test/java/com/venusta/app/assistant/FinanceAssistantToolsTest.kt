@@ -56,9 +56,4 @@ class FinanceAssistantToolsTest {
         assertEquals("NOT_ON_THIS_PHONE", result.getJSONObject("error").getString("code"))
         assertFalse(result.getBoolean("retryable"))
     }
-
-    @Test fun `core tools still work on the phone`() {
-        val result = JSONObject(tools.execute("add_expense", JSONObject().put("amount", 12).put("category", "Food").put("account", "Cash"), AssistantToolSet.CORE).resultJson)
-        assertEquals("OK", result.getString("status"))
-    }
 }

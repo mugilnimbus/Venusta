@@ -1,5 +1,6 @@
 package com.venusta.app.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
@@ -15,7 +16,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.venusta.app.data.FinanceState
 import com.venusta.app.data.Loan
-import com.venusta.app.ledger.loanBalanceWithAccruedInterest
+import com.venusta.app.data.LoanDirection
+import com.venusta.app.data.LoanPlanType
+import com.venusta.app.data.LoanPurpose
+import com.venusta.app.ledger.LoanStanding
+import com.venusta.app.ledger.loanStanding
 import com.venusta.app.ledger.money
 import com.venusta.app.ledger.referenceCurrency
 import com.venusta.app.ui.AppCard
@@ -28,8 +33,9 @@ import com.venusta.app.ui.theme.IncomeGreen
 @Composable
 internal fun LoansCard(state: FinanceState, numbers: HomeNumbers, onAddLoan: () -> Unit, onEditLoan: (Loan) -> Unit, onDeleteLoan: (String) -> Unit, onRecordLoanPayment: (Loan) -> Unit) {
     val now = LocalToday.current
+    var opened by remember { mutableStateOf<Loan?>(null) }
     var deletingLoan by remember { mutableStateOf<Loan?>(null) }
-    SectionTitle("Loans", "Add", { onAddLoan() }, Icons.Default.AccountBalance, "Remaining liabilities and receivables")
+    SectionTitle("Loans", "Add", { onAddLoan() }, Icons.Default.AccountBalance, "Each loan and each friend is an account; tap one to open it")
     Spacer(Modifier.height(16.dp))
     AppCard(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -39,23 +45,27 @@ internal fun LoansCard(state: FinanceState, numbers: HomeNumbers, onAddLoan: () 
         Text("Personal ${numbers.inEachCurrency(signed = true) { it.figures.netWorth }} is your net worth. A loan adds the same amount to cash and to what is owed, so it changes Personal only through interest and how the money is spent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.loans.isEmpty()) {
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onAddLoan, modifier = Modifier.fillMaxWidth()) { Text("Add borrowing or lending") }
+            OutlinedButton(onClick = onAddLoan, modifier = Modifier.fillMaxWidth()) { Text("Add a loan or a friend") }
         } else {
             Spacer(Modifier.height(10.dp)); HorizontalDivider(); Spacer(Modifier.height(4.dp))
             state.loans.sortedByDescending { it.startEpochDay }.forEach { loan ->
-                val outstanding = loanBalanceWithAccruedInterest(loan, state, now)
-                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                val standing = loanStanding(loan, state, now)
+                val currency = referenceCurrency(state, loan.account)
+                Row(Modifier.fillMaxWidth().clickable { opened = loan }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(loan.counterparty, fontWeight = FontWeight.SemiBold)
-                        Text("${loan.purpose.label} • ${loan.planType.label} • ${money(outstanding, referenceCurrency(state, loan.account))} left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(loan.cashTreatment.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${standing.label()} ${money(standing.owedMinor, currency)}", style = MaterialTheme.typography.bodyMedium)
+                        Text(listOfNotNull(loan.purpose.label.takeIf { loan.purpose != LoanPurpose.CASH }, loan.planType.label).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(enabled = outstanding > 0, onClick = { onRecordLoanPayment(loan) }) { Icon(Icons.Default.Payments, "Record payment") }
+                    IconButton(enabled = standing.owedMinor > 0 || loan.planType == LoanPlanType.OPEN, onClick = { onRecordLoanPayment(loan) }) { Icon(Icons.Default.Payments, "Record payment") }
                     IconButton(onClick = { onEditLoan(loan) }) { Icon(Icons.Default.Edit, "Edit loan") }
                     IconButton(onClick = { deletingLoan = loan }) { Icon(Icons.Default.DeleteOutline, "Delete loan") }
                 }
             }
         }
+    }
+    opened?.let { loan ->
+        LoanAccountSheet(state, loan, onRecordPayment = { opened = null; onRecordLoanPayment(loan) }, onEdit = { opened = null; onEditLoan(loan) }, onDismiss = { opened = null })
     }
     deletingLoan?.let { loan ->
         val paymentCount = state.loanPayments.count { it.loanId == loan.id }
@@ -67,4 +77,10 @@ internal fun LoansCard(state: FinanceState, numbers: HomeNumbers, onAddLoan: () 
             dismissButton = { TextButton(onClick = { deletingLoan = null }) { Text("Cancel") } }
         )
     }
+}
+
+internal fun LoanStanding.label() = when {
+    owedMinor == 0L -> "Settled"
+    direction == LoanDirection.BORROWED -> "You owe"
+    else -> "Owed to you"
 }

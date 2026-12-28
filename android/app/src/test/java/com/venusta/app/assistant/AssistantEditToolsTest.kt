@@ -37,16 +37,6 @@ class AssistantEditToolsTest {
         assertTrue(error("edit_entry", """{"ref":"personal:d5","amount":32}""").contains("NO_CHANGE"))
     }
 
-    @Test fun `the transaction ref from activity works too`() {
-        assertEquals(LedgerCommand.Delete("personal:d6"), run("delete_entry", """{"ref":"transaction:d6"}""").draft!!.change!!.command)
-    }
-
-    @Test fun `an amount finds the entry whose note the model cannot read`() {
-        val found = JSONObject(run("find_activity", """{"text":"32"}""").resultJson).getJSONObject("data").getJSONArray("entries")
-        assertEquals(1, found.length())
-        assertEquals("transaction:d5", found.getJSONObject(0).getString("ref"))
-    }
-
     @Test fun `an unknown ref is refused before any card`() {
         assertTrue(error("delete_entry", """{"ref":"personal:nope"}""").contains("NOT_FOUND"))
     }

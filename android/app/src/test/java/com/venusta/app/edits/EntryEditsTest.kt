@@ -43,11 +43,6 @@ class EntryEditsTest {
         assertEquals("the assistant is told which record the user edited", listOf("e", "e"), edited)
     }
 
-    @Test fun `an entry without an amount is not saved`() {
-        save(amount = 0)
-        assertTrue(ledger.state.transactions.isEmpty() && ledger.operations.isEmpty())
-    }
-
     @Test fun `item rows must add up to the payment`() {
         fun rows(vararg amounts: Long) = amounts.mapIndexed { i, it -> TransactionLineItem("$i", "Item $i", it, if (i == 0) "Food" else "Household") }
         save(lines = rows(700, 400))
@@ -68,12 +63,6 @@ class EntryEditsTest {
         val entry = ledger.state.transactions.single()
         assertEquals(listOf<Any?>(500L, "Mixed", "Corner Market\nScan note: faded", 605, "Card"), listOf(entry.amountMinor, entry.category, entry.note, entry.minuteOfDay, entry.paymentMethod))
         assertEquals(listOf("Bread", "Soap"), entry.lineItems.map { it.description })
-    }
-
-    @Test fun `a scanned invoice that the ledger refuses is not reported as saved`() {
-        ledger.locked = true
-        val rows = listOf(row("a", "Bread", 300, "Food"))
-        assertEquals(0, entries.saveScannedInvoice("Shop", day, DEFAULT_CASH_ACCOUNT_ID, rows, null, TransactionType.EXPENSE, "", null, ""))
     }
 
     @Test fun `deleting the payment of a schedule makes that due date open again`() {

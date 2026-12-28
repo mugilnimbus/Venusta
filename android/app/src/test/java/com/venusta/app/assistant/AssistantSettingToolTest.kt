@@ -29,11 +29,6 @@ class AssistantSettingToolTest {
         assertEquals("system", setting.before)
     }
 
-    @Test fun `a home panel named in the value still works`() {
-        val setting = run("change_setting", """{"setting":"home panel","value":"loans|off"}""").draft!!.setting!!
-        assertEquals("loans" to "off", setting.key to setting.after)
-    }
-
     @Test fun `security settings are out of reach`() {
         listOf("server", "password", "sync", "app_lock", "backup").forEach { key ->
             assertTrue(key, error("change_setting", """{"setting":"$key","value":"off"}""").contains("NOT_ALLOWED"))

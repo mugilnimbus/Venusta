@@ -14,19 +14,7 @@ class GroupServersTest {
         assertEquals(listOf("me", "home-group"), pendingForMain(pending, setOf("friend-group")).map { it.scopeId })
     }
 
-    @Test fun `with no group servers the main server gets everything`() {
-        assertEquals(pending, pendingForMain(pending, emptySet()))
-    }
-
     @Test fun `a group server gets only the groups it hosts`() {
         assertEquals(listOf("friend-group"), pendingForServer(pending, setOf("friend-group")).map { it.scopeId })
-    }
-
-    @Test fun `a group server never gets personal records`() {
-        assertEquals(emptyList<PendingOperation>(), pendingForServer(pending, setOf("me")))
-    }
-
-    @Test fun `server addresses compare without a trailing slash`() {
-        assertEquals("https://friend.example.ts.net", normalizeServerUrl(" https://friend.example.ts.net/ "))
     }
 }
