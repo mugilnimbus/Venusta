@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.venusta.app"
-version = "2.0.0-beta.2"
+version = "2.0.0"
 
 application {
     mainClass.set("com.venusta.server.ApplicationKt")

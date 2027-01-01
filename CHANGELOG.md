@@ -2,7 +2,7 @@
 
 Each version lists what was added, changed, fixed and removed.
 
-## Unreleased
+## 2.0.0
 
 **Breaking for AI on this phone:** Venusta now needs Nimbus AI 2.0 (2.0.0-beta.2 or later), which needs Android 15. Update both apps. The server assistant and everything else work as before.
 
@@ -26,7 +26,6 @@ Each version lists what was added, changed, fixed and removed.
 - Update the server before the app, and update every phone. An older server refuses the new loan plans, and an older app cannot read them.
 - A loan payment that the assistant records now pays the interest first, and then the loan.
 - A monthly payment that does not cover the interest is refused, with the smallest payment that works.
-
 - Venusta connects to Nimbus AI through its SDK instead of a local network address. If you allowed Venusta in Nimbus AI before, it stays allowed.
 - On this phone, a message with several entries is answered faster, because the model no longer reads the whole chat again.
 - The server assistant can also use several tools for one message at once, for example for two charts. Update both the app and the server; an older app or server works as before.
